@@ -119,15 +119,15 @@ On a **cache hit** the endpoint is skipped (response served from Redis). On a **
 
 An entry stores the response's own header fields and replays them on a hit, so `Link`, `Content-Disposition`, `Content-Language` and your own headers survive. Only text representations are stored, and `Date` and `Set-Cookie` are deliberately withheld — see [Cache scope](../guide/architecture.md#cache-scope) and [Headers a hit carries](../guide/architecture.md#headers-a-hit-carries).
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `ttl` | `int \| None` | `settings.default_ttl` | Cache TTL in seconds (`0` = no expiry) |
-| `eviction_group` | `str` | `""` | Namespace segment in the cache key |
-| `cache_prefix` | `str \| None` | `settings.pattern_prefix("cache")` | Key prefix override |
-| `key_builder` | `KeyBuilder \| None` | `default_key_builder` | Custom key builder |
-| `private` | `bool` | `False` | Emit `Cache-Control: private`. Added automatically when `valid_session()` gated the request |
-| `vary_on_session` | `bool \| None` | `None` | `True`: one entry per user, `private` and `Vary: Cookie` on the miss and the hit. `False`: one shared entry, no `Vary: Cookie`. `None`: a response that read the session is served but not stored |
-| `no_store` | `bool` | `False` | Emit `Cache-Control: no-store` on the miss and every hit; the entry is still kept in Redis. Added automatically under `valid_session(issued_within=...)` |
+| Parameter         | Type                 | Default                            | Description                                                                                                                                                                                       |
+|-------------------|----------------------|------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `ttl`             | `int \| None`        | `settings.default_ttl`             | Cache TTL in seconds (`0` = no expiry)                                                                                                                                                            |
+| `eviction_group`  | `str`                | `""`                               | Namespace segment in the cache key                                                                                                                                                                |
+| `cache_prefix`    | `str \| None`        | `settings.pattern_prefix("cache")` | Key prefix override                                                                                                                                                                               |
+| `key_builder`     | `KeyBuilder \| None` | `default_key_builder`              | Custom key builder                                                                                                                                                                                |
+| `private`         | `bool`               | `False`                            | Emit `Cache-Control: private`. Added automatically when `valid_session()` gated the request                                                                                                       |
+| `vary_on_session` | `bool \| None`       | `None`                             | `True`: one entry per user, `private` and `Vary: Cookie` on the miss and the hit. `False`: one shared entry, no `Vary: Cookie`. `None`: a response that read the session is served but not stored |
+| `no_store`        | `bool`               | `False`                            | Emit `Cache-Control: no-store` on the miss and every hit; the entry is still kept in Redis. Added automatically under `valid_session(issued_within=...)`                                          |
 
 ### `cache_evict()`
 
@@ -141,11 +141,11 @@ async def delete_item(item_id: int):
 
 Eviction runs **after** the endpoint succeeds. With a `key_builder`, deletes the matching key. Without one, clears the **entire eviction group**.
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `eviction_group` | `str` | `""` | Namespace to evict from |
-| `key_builder` | `KeyBuilder \| None` | `None` | Specific key; omit to clear eviction group |
-| `prefix` | `str \| None` | `settings.pattern_prefix("cache")` | Key prefix override |
+| Parameter        | Type                 | Default                            | Description                                |
+|------------------|----------------------|------------------------------------|--------------------------------------------|
+| `eviction_group` | `str`                | `""`                               | Namespace to evict from                    |
+| `key_builder`    | `KeyBuilder \| None` | `None`                             | Specific key; omit to clear eviction group |
+| `prefix`         | `str \| None`        | `settings.pattern_prefix("cache")` | Key prefix override                        |
 
 ### `cache_put()`
 
@@ -159,13 +159,13 @@ async def update_item(item_id: int, body: Item):
 
 Write-through: endpoint always executes, response is stored so the next `cache()` read is a HIT.
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `ttl` | `int \| None` | `settings.default_ttl` | Cache TTL in seconds |
-| `eviction_group` | `str` | `""` | Namespace to write into |
-| `key_builder` | `KeyBuilder \| None` | `default_key_builder` | Custom key builder |
-| `prefix` | `str \| None` | `settings.pattern_prefix("cache")` | Key prefix override |
-| `private` | `bool` | `False` | Emit `Cache-Control: private` |
+| Parameter        | Type                 | Default                            | Description                   |
+|------------------|----------------------|------------------------------------|-------------------------------|
+| `ttl`            | `int \| None`        | `settings.default_ttl`             | Cache TTL in seconds          |
+| `eviction_group` | `str`                | `""`                               | Namespace to write into       |
+| `key_builder`    | `KeyBuilder \| None` | `default_key_builder`              | Custom key builder            |
+| `prefix`         | `str \| None`        | `settings.pattern_prefix("cache")` | Key prefix override           |
+| `private`        | `bool`               | `False`                            | Emit `Cache-Control: private` |
 
 ---
 
@@ -419,17 +419,17 @@ name a record that was live in Redis when the request arrived, and nothing
 earlier in the request may have ended it. It does not ask who the session
 belongs to.
 
-| Parameter | Type | Default | Description |
-|---|---|---|---|
-| `issued_within` | `int \| timedelta \| None` | `None` | Also require the session ID to have been issued at most this long ago. Adds the reason `"stale"` and makes the response `Cache-Control: no-store`. Not an authentication check |
-| `on_reject` | `OnReject[SessionRejection]`, or `OnReject[RecencyRejection]` with `issued_within` | `None` | Receives the request and the reason, returns the response (sync or async). Default: `401` |
+| Parameter       | Type                                                                               | Default | Description                                                                                                                                                                    |
+|-----------------|------------------------------------------------------------------------------------|---------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `issued_within` | `int \| timedelta \| None`                                                         | `None`  | Also require the session ID to have been issued at most this long ago. Adds the reason `"stale"` and makes the response `Cache-Control: no-store`. Not an authentication check |
+| `on_reject`     | `OnReject[SessionRejection]`, or `OnReject[RecencyRejection]` with `issued_within` | `None`  | Receives the request and the reason, returns the response (sync or async). Default: `401`                                                                                      |
 
-| Reason | Meaning |
-|---|---|
-| `"missing"` | No usable session: no cookie, a malformed one, or one an earlier dependency revoked or emptied |
-| `"expired"` | A well-formed cookie naming no live session |
-| `"unavailable"` | The read failed and the request continued without a session |
-| `"stale"` | Only with `issued_within`: the session ID was issued longer ago than that |
+| Reason          | Meaning                                                                                        |
+|-----------------|------------------------------------------------------------------------------------------------|
+| `"missing"`     | No usable session: no cookie, a malformed one, or one an earlier dependency revoked or emptied |
+| `"expired"`     | A well-formed cookie naming no live session                                                    |
+| `"unavailable"` | The read failed and the request continued without a session                                    |
+| `"stale"`       | Only with `issued_within`: the session ID was issued longer ago than that                      |
 
 The default rejection is `HTTPException(401, "No valid session")`, with a
 `WWW-Authenticate` header only when the `challenge` setting is configured. For
@@ -442,13 +442,13 @@ The gate marks the session as read. When it passes, a following
 raises that error on a route excluded by `skip`, and raises `TypeError` when
 `on_reject` returns something other than a `Response`.
 
-| Type | Values |
-|---|---|
-| `SessionRejection` | `Literal["missing", "expired", "unavailable"]` |
-| `RecencyRejection` | `SessionRejection` plus `"stale"` |
-| `OnReject[R]` | `Callable[[Request, R], Response \| Awaitable[Response]]` |
-| `Challenge` | `str \| SecurityBase \| Callable[[Request, str], str \| None]` |
-| `SessionRejected` | The exception that carries a rejection response out of the dependency. Control flow, not a `SessionError` |
+| Type               | Values                                                                                                    |
+|--------------------|-----------------------------------------------------------------------------------------------------------|
+| `SessionRejection` | `Literal["missing", "expired", "unavailable"]`                                                            |
+| `RecencyRejection` | `SessionRejection` plus `"stale"`                                                                         |
+| `OnReject[R]`      | `Callable[[Request, R], Response \| Awaitable[Response]]`                                                 |
+| `Challenge`        | `str \| SecurityBase \| Callable[[Request, str], str \| None]`                                            |
+| `SessionRejected`  | The exception that carries a rejection response out of the dependency. Control flow, not a `SessionError` |
 
 ---
 
@@ -470,16 +470,16 @@ FastAPIRedis(app).lifespan().sessions(
 )
 ```
 
-| Argument | Purpose |
-|---|---|
-| `principal_of` / `principal_keys` | What a change to triggers a rotation. Must be pure and return a verified identity. |
-| `subject_of` | What the reverse index is keyed on. `None` leaves the session out of it. |
-| `descriptor_of` | What a device listing shows. Stored beside the session, never inside it. |
-| `cookie_builder` | Renders `Set-Cookie`, for setting **and** clearing. |
-| `skip` | Requests needing no session, at zero Redis cost. |
-| `challenge` | The `WWW-Authenticate` header on a `valid_session()` rejection: a FastAPI security scheme, a string, or a callable of the request and the reason. Omitted by default; `Basic` is refused. |
-| `store` / `store_factory` | Supply a whole store. Mutually exclusive. |
-| `coder`, `encryptor`, `id_factory`, `key_prefix`, `idle_ttl`, `absolute_ttl`, `gc_ttl` | Passed to the store constructor. TTLs accept `int` seconds or `timedelta`. |
+| Argument                                                                               | Purpose                                                                                                                                                                                   |
+|----------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `principal_of` / `principal_keys`                                                      | What a change to triggers a rotation. Must be pure and return a verified identity.                                                                                                        |
+| `subject_of`                                                                           | What the reverse index is keyed on. `None` leaves the session out of it.                                                                                                                  |
+| `descriptor_of`                                                                        | What a device listing shows. Stored beside the session, never inside it.                                                                                                                  |
+| `cookie_builder`                                                                       | Renders `Set-Cookie`, for setting **and** clearing.                                                                                                                                       |
+| `skip`                                                                                 | Requests needing no session, at zero Redis cost.                                                                                                                                          |
+| `challenge`                                                                            | The `WWW-Authenticate` header on a `valid_session()` rejection: a FastAPI security scheme, a string, or a callable of the request and the reason. Omitted by default; `Basic` is refused. |
+| `store` / `store_factory`                                                              | Supply a whole store. Mutually exclusive.                                                                                                                                                 |
+| `coder`, `encryptor`, `id_factory`, `key_prefix`, `idle_ttl`, `absolute_ttl`, `gc_ttl` | Passed to the store constructor. TTLs accept `int` seconds or `timedelta`.                                                                                                                |
 
 ---
 
@@ -489,42 +489,42 @@ Abstract base owning the lifecycle. `RedisSessionStore` is the shipped
 implementation; `SessionStoreProtocol` is the structural type for substituting
 one without inheritance.
 
-| Method | Purpose |
-|---|---|
-| `load(session_id, *, refresh=True)` | Read a session and restart its idle clock. `None` for every way it can be absent. |
-| `load_with_status(session_id, *, refresh=True)` | `load()`, plus whether the read itself failed. |
-| `session_age(state)` | Seconds since the session ID was issued, from the key's TTL. `None` without a stored session, or for one created under a longer `session_absolute_ttl`. |
-| `create(session_id, record)` | Write a session that does not exist yet. The only method that writes the absolute deadline. |
-| `save(session_id, record)` | Update the payload, and only the payload. |
-| `touch(session_id)` | Restart the idle clock alone. |
-| `delete(session_id)` | Remove the session. |
-| `rotate(state, *, subject=None, descriptor=None)` | New identifier, old key deleted first. Returns the new ID. |
-| `reauthenticate(state)` | Ask the middleware to rotate on the way out. |
-| `revoke(state, *, subject=None)` | End this session and drop its index entry. |
-| `revoke_id(session_id, *, subject)` | End one session, refusing an ID not indexed under that subject. |
-| `revoke_all(subject)` | End every session of a subject. Returns keys removed. |
-| `list_for_subject(subject)` | Live sessions, verified before being reported. |
-| `count_for_subject(subject, *, limit=None)` | Upper-bound count; exact only at or above `limit`. Raises rather than failing open. |
-| `index(subject, session_id, record, *, absolute_remaining, extra=None)` | Record a session under its subject. |
-| `new_id()` / `is_valid_id(value)` | Generate and validate identifiers. |
-| `new_record(data, *, created=None)` | Build an envelope, carrying `created` forward. |
-| `session_id(state)` | The current identifier, or `None`. |
+| Method                                                                  | Purpose                                                                                                                                                 |
+|-------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `load(session_id, *, refresh=True)`                                     | Read a session and restart its idle clock. `None` for every way it can be absent.                                                                       |
+| `load_with_status(session_id, *, refresh=True)`                         | `load()`, plus whether the read itself failed.                                                                                                          |
+| `session_age(state)`                                                    | Seconds since the session ID was issued, from the key's TTL. `None` without a stored session, or for one created under a longer `session_absolute_ttl`. |
+| `create(session_id, record)`                                            | Write a session that does not exist yet. The only method that writes the absolute deadline.                                                             |
+| `save(session_id, record)`                                              | Update the payload, and only the payload.                                                                                                               |
+| `touch(session_id)`                                                     | Restart the idle clock alone.                                                                                                                           |
+| `delete(session_id)`                                                    | Remove the session.                                                                                                                                     |
+| `rotate(state, *, subject=None, descriptor=None)`                       | New identifier, old key deleted first. Returns the new ID.                                                                                              |
+| `reauthenticate(state)`                                                 | Ask the middleware to rotate on the way out.                                                                                                            |
+| `revoke(state, *, subject=None)`                                        | End this session and drop its index entry.                                                                                                              |
+| `revoke_id(session_id, *, subject)`                                     | End one session, refusing an ID not indexed under that subject.                                                                                         |
+| `revoke_all(subject)`                                                   | End every session of a subject. Returns keys removed.                                                                                                   |
+| `list_for_subject(subject)`                                             | Live sessions, verified before being reported.                                                                                                          |
+| `count_for_subject(subject, *, limit=None)`                             | Upper-bound count; exact only at or above `limit`. Raises rather than failing open.                                                                     |
+| `index(subject, session_id, record, *, absolute_remaining, extra=None)` | Record a session under its subject.                                                                                                                     |
+| `new_id()` / `is_valid_id(value)`                                       | Generate and validate identifiers.                                                                                                                      |
+| `new_record(data, *, created=None)`                                     | Build an envelope, carrying `created` forward.                                                                                                          |
+| `session_id(state)`                                                     | The current identifier, or `None`.                                                                                                                      |
 
 ---
 
 ## Session data types
 
-| Type | Contents |
-|---|---|
-| `Session` | `dict` subclass with `accessed` / `modified` flags and `raw()`. Nothing else. |
-| `SessionState` | `data`, `session_id`, `subject`, `created`, `absolute_remaining`, `revoked`, `rotated`. |
-| `SessionRecord` | `data` plus `SessionMetadata`. |
-| `SessionMetadata` | `created`, `last_access`. |
-| `SessionInfo` | One listing row: `session_id`, `created`, `last_access`, `descriptor`. |
-| `LoadedSession` | `record` plus `absolute_remaining`, returned by `load()`. |
-| `CookieSpec` | Cookie attributes; `cleared()` returns the deletion form. |
-| `Outcome` | What a response owes the session. Eight members. |
-| `Deadline` | `ABSENT` / `UNBOUNDED` — a deadline that is not a number. |
+| Type              | Contents                                                                                |
+|-------------------|-----------------------------------------------------------------------------------------|
+| `Session`         | `dict` subclass with `accessed` / `modified` flags and `raw()`. Nothing else.           |
+| `SessionState`    | `data`, `session_id`, `subject`, `created`, `absolute_remaining`, `revoked`, `rotated`. |
+| `SessionRecord`   | `data` plus `SessionMetadata`.                                                          |
+| `SessionMetadata` | `created`, `last_access`.                                                               |
+| `SessionInfo`     | One listing row: `session_id`, `created`, `last_access`, `descriptor`.                  |
+| `LoadedSession`   | `record` plus `absolute_remaining`, returned by `load()`.                               |
+| `CookieSpec`      | Cookie attributes; `cleared()` returns the deletion form.                               |
+| `Outcome`         | What a response owes the session. Eight members.                                        |
+| `Deadline`        | `ABSENT` / `UNBOUNDED` — a deadline that is not a number.                               |
 
 ---
 
@@ -579,9 +579,9 @@ FastAPIRedis(app).lifespan().streams(coder=None)
 add_redis_streams(app, coder=None)
 ```
 
-| Argument | Purpose |
-|---|---|
-| `coder` | Serializer for event payloads. Defaults to `JsonableCoder`: JSON that also takes Pydantic models, dataclasses and datetimes. |
+| Argument | Purpose                                                                                                                      |
+|----------|------------------------------------------------------------------------------------------------------------------------------|
+| `coder`  | Serializer for event payloads. Defaults to `JsonableCoder`: JSON that also takes Pydantic models, dataclasses and datetimes. |
 
 Creates the backend, registers one handler for `StreamError` that turns
 stream errors into status codes, and marks the app so the lifespan detects
@@ -597,17 +597,17 @@ subclass wins for that subclass. Calling it twice is a no-op. Raises
 
 ## `StreamBackend`
 
-| Method | Purpose |
-|---|---|
-| `await start(fn, *, scope, stream_id=None) -> StreamWriter` | `open()`, then `spawn(writer, fn)` unless the run already existed. The usual start route in one call. |
-| `await open(*, scope, stream_id=None) -> StreamWriter` | Create a run, one transaction giving it its lifetime, `stream_max_run`, and return its `StreamWriter`. A retried start with the same `stream_id`, while the stream exists, returns a writer whose `created` is `False`. Raises `StreamStoreError` when the key holds something other than a stream. |
-| `spawn(writer, fn) -> asyncio.Task` | Run `fn(writer)` as a task the backend owns, with `writer.keepalive()` around it. Writes a final `stream.end` with the reason unless `fn` called `finish()`. Raises `ValueError` for a writer whose `created` is `False`, or one already spawned. |
-| `await sse(stream_id, *, request, scope, after=None, expires_at=None) -> Response` | Prepare an SSE response. Every check that decides the status runs first. Reads `Last-Event-ID` and `?after=` itself; `after` overrides both. Ends at `expires_at` with `stream.error` `credential_expired`. |
-| `await follow(stream_id, *, scope, after=None) -> StreamReader` | The same read without HTTP. Every check runs at the `await`, before any event. |
-| `await finished(stream_id, *, scope) -> bool \| None` | Whether the run ended: `True` once the stream holds its final event, `False` while it runs, `None` when there is no such stream in this scope. Reads the stream from its end, `stream_replay_page` entries at a time. For an application that keeps a pointer to its current run (guide: [One run at a time](../guide/streams.md#one-run-at-a-time)). |
-| `await cancel(stream_id, *, scope) -> None` | End the run now with `stream.end` `{"reason": "cancelled"}`, and cancel its producer if `spawn()` started it in this process. A producer in another process is not told. A run that already ended is left as it is. Raises `StreamNotFound`. |
-| `await detect() -> bool \| None` | Detect server support. The lifespan calls it at startup; the result is cached. |
-| `supported` | `True`, `False`, or `None` while unknown. |
+| Method                                                                             | Purpose                                                                                                                                                                                                                                                                                                                                               |
+|------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `await start(fn, *, scope, stream_id=None) -> StreamWriter`                        | `open()`, then `spawn(writer, fn)` unless the run already existed. The usual start route in one call.                                                                                                                                                                                                                                                 |
+| `await open(*, scope, stream_id=None) -> StreamWriter`                             | Create a run, one transaction giving it its lifetime, `stream_max_run`, and return its `StreamWriter`. A retried start with the same `stream_id`, while the stream exists, returns a writer whose `created` is `False`. Raises `StreamStoreError` when the key holds something other than a stream.                                                   |
+| `spawn(writer, fn) -> asyncio.Task`                                                | Run `fn(writer)` as a task the backend owns, with `writer.keepalive()` around it. Writes a final `stream.end` with the reason unless `fn` called `finish()`. Raises `ValueError` for a writer whose `created` is `False`, or one already spawned.                                                                                                     |
+| `await sse(stream_id, *, request, scope, after=None, expires_at=None) -> Response` | Prepare an SSE response. Every check that decides the status runs first. Reads `Last-Event-ID` and `?after=` itself; `after` overrides both. Ends at `expires_at` with `stream.error` `credential_expired`.                                                                                                                                           |
+| `await follow(stream_id, *, scope, after=None) -> StreamReader`                    | The same read without HTTP. Every check runs at the `await`, before any event.                                                                                                                                                                                                                                                                        |
+| `await finished(stream_id, *, scope) -> bool \| None`                              | Whether the run ended: `True` once the stream holds its final event, `False` while it runs, `None` when there is no such stream in this scope. Reads the stream from its end, `stream_replay_page` entries at a time. For an application that keeps a pointer to its current run (guide: [One run at a time](../guide/streams.md#one-run-at-a-time)). |
+| `await cancel(stream_id, *, scope) -> None`                                        | End the run now with `stream.end` `{"reason": "cancelled"}`, and cancel its producer if `spawn()` started it in this process. A producer in another process is not told. A run that already ended is left as it is. Raises `StreamNotFound`.                                                                                                          |
+| `await detect() -> bool \| None`                                                   | Detect server support. The lifespan calls it at startup; the result is cached.                                                                                                                                                                                                                                                                        |
+| `supported`                                                                        | `True`, `False`, or `None` while unknown.                                                                                                                                                                                                                                                                                                             |
 
 Every method except `spawn()` and `detect()` raises `StreamUnsupported` when
 the server lacks support, and `StreamStoreError` when Redis fails. Scopes match
@@ -618,14 +618,14 @@ the server lacks support, and `StreamStoreError` when Redis fails. Scopes match
 
 ## `StreamWriter`
 
-| Member | Purpose |
-|---|---|
-| `stream_id`, `scope` | The run's identity. |
-| `created` | `True` when `open()` created the run; `False` for a retried start. Start a producer only when `True`. |
-| `await append(type, data) -> str` | Store one event and return its entry ID: one `XADD`. Retried safely after a timeout. Appends from one writer go out one at a time. Raises `ValueError` for an invalid or reserved type, an event over `stream_max_event_bytes`, a writer that already appended `stream_maxlen` events, or a retried start's handle; `StreamFinished` after this writer's final event; `StreamExpired` when the run outlived `stream_max_run`. |
+| Member                                 | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+|----------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `stream_id`, `scope`                   | The run's identity.                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `created`                              | `True` when `open()` created the run; `False` for a retried start. Start a producer only when `True`.                                                                                                                                                                                                                                                                                                                                                                                         |
+| `await append(type, data) -> str`      | Store one event and return its entry ID: one `XADD`. Retried safely after a timeout. Appends from one writer go out one at a time. Raises `ValueError` for an invalid or reserved type, an event over `stream_max_event_bytes`, a writer that already appended `stream_maxlen` events, or a retried start's handle; `StreamFinished` after this writer's final event; `StreamExpired` when the run outlived `stream_max_run`.                                                                 |
 | `await finish(type, data=None) -> str` | Write the final event and end the stream; the stream then lives `stream_done_ttl`. Returns its ID; if the stream already ended, by a cancel or a reader, returns that final event's ID and adds nothing. Raises `ValueError` for an invalid or reserved type, an event over `stream_max_event_bytes`, or a retried start's handle; `StreamFinished` after this writer's final event; `StreamExpired` when the run outlived `stream_max_run`; `StreamStoreError` when Redis cannot be reached. |
-| `keepalive()` | Async context manager that writes a hidden `stream.ping` while the producer is quiet, so readers do not end the run as `producer_lost`. `spawn()` runs it. |
-| `finished` | Whether this writer wrote the final event. |
+| `keepalive()`                          | Async context manager that writes a hidden `stream.ping` while the producer is quiet, so readers do not end the run as `producer_lost`. `spawn()` runs it.                                                                                                                                                                                                                                                                                                                                    |
+| `finished`                             | Whether this writer wrote the final event.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 Event types are 1 to 128 characters with no CR, LF or NUL. Types starting with
 `stream.` are reserved: `stream.end` (a final event the SDK writes),
@@ -636,9 +636,9 @@ Event types are 1 to 128 characters with no CR, LF or NUL. Types starting with
 
 ## Stream data types
 
-| Type | Contents |
-|---|---|
-| `StreamEvent` | `id` (the entry ID, the cursor; `None` for the reader's own events), `type`, `data` (decoded), `final`. |
+| Type           | Contents                                                                                                                                                                                                                                       |
+|----------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `StreamEvent`  | `id` (the entry ID, the cursor; `None` for the reader's own events), `type`, `data` (decoded), `final`.                                                                                                                                        |
 | `StreamReader` | What `follow()` returns: an async iterator of `StreamEvent` and an async context manager that closes it. It reads nothing until iterated, and is empty when the cursor is the final event. `await aclose()` stops it. It takes no reader slot. |
 
 ---
@@ -678,17 +678,17 @@ Each class carries its `status_code` and a stable `code`. The handler
 `{"detail": ..., "code": ...}`; a `503` carries `Retry-After`. Branch on
 `code`, not on `detail`.
 
-| Class | `code` |
-|---|---|
-| `StreamNotFound` | `stream_not_found` |
-| `StreamExpired` | `stream_expired` |
-| `StreamCursorAhead` | `cursor_ahead` |
-| `StreamFinished` | `stream_finished` |
-| `StreamInvalidCursor` | `invalid_cursor` |
-| `StreamInvalidName` | `invalid_stream_name` |
-| `StreamCredentialExpired` | `credential_expired` |
-| `StreamUnsupported` | `stream_unsupported` |
-| `StreamStoreError` | `stream_unavailable` |
+| Class                      | `code`                       |
+|----------------------------|------------------------------|
+| `StreamNotFound`           | `stream_not_found`           |
+| `StreamExpired`            | `stream_expired`             |
+| `StreamCursorAhead`        | `cursor_ahead`               |
+| `StreamFinished`           | `stream_finished`            |
+| `StreamInvalidCursor`      | `invalid_cursor`             |
+| `StreamInvalidName`        | `invalid_stream_name`        |
+| `StreamCredentialExpired`  | `credential_expired`         |
+| `StreamUnsupported`        | `stream_unsupported`         |
+| `StreamStoreError`         | `stream_unavailable`         |
 | `StreamConfigurationError` | `stream_configuration_error` |
 
 Over `stream_max_readers`, the SSE response answers `503` with code

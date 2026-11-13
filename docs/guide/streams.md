@@ -34,7 +34,7 @@ async def events(chat_id: str, stream_id: str, request: Request,
 ```
 
 `require_chat_access` is your own access check; the SDK has none (see
-[Access](#access)). In the browser, an `EventSource` on the events route is
+[Access](#access)). An `EventSource` on the events route is
 all a client needs: it reconnects by itself and sends the last event ID.
 
 ---
@@ -43,7 +43,7 @@ all a client needs: it reconnects by itself and sends the last event ID.
 
 One Redis Stream holds one run, and it is the only key a run has. Each event
 is a stream entry, and the entry ID is the cursor: it goes out as the SSE
-`id:`, and the browser sends it back in `Last-Event-ID` when it reconnects.
+`id:`, and the client sends it back in `Last-Event-ID` when it reconnects.
 The response replays the entries after the cursor and then waits for new ones,
 in one read loop, so nothing is spliced from two sources. Everything else
 about the run is an entry too: one when it starts, and exactly one final
@@ -52,7 +52,7 @@ entry when it ends.
 The producer and the reader share nothing but Redis. The producer is a task
 that `spawn()` starts outside the request, and any process of the application
 can serve the reader. When a client disconnects, only its reader ends. When an
-API process restarts, the browser reconnects to another one.
+API process restarts, the client reconnects to another one.
 
 ---
 
@@ -62,9 +62,11 @@ API process restarts, the browser reconnects to another one.
 FastAPIRedis(app).lifespan().streams()
 ```
 
-The feature needs **Redis 8.6.2 or later**: it uses idempotent `XADD … IDMP`
-and `XCFGSET`. Caching, rate limiting and sessions keep their own, lower
-requirements.
+!!! warning "The feature needs **Redis 8.6.2 or later**"
+
+    The feature needs **Redis 8.6.2 or later**: it uses idempotent `XADD … IDMP`
+    and `XCFGSET`. Other features in the SDK could come with a more relaxed 
+    requirements about the Redis version.
 
 At startup the SDK asks the server whether it has the commands, the way the
 rate limiter and sessions check for theirs (`COMMAND INFO XCFGSET DELEX`).
@@ -80,10 +82,11 @@ The check confirms the command set, not the patch release. Redis 8.6.0 and
 ### Redis client response modes
 
 The SDK requires redis-py 7.2.0, the oldest release that imports; CI does not
-install it. Streaming is tested with redis-py 8.0.1 and 8.1.0 using the protocol unset,
-explicit RESP2, and explicit RESP3 with both legacy and modern responses.
-Both binary and decoded responses are covered. The reader accepts the
-corresponding XREAD layouts without requiring a particular response mode.
+install it. Streaming is tested with the redis-py version pinned in `uv.lock`
+using the protocol unset, explicit RESP2, and explicit RESP3 with both legacy
+and modern responses where the client offers them. Both binary and decoded
+responses are covered. The reader accepts the corresponding XREAD layouts
+without requiring a particular response mode.
 
 Initial replay uses a nonblocking XRANGE inside the check transaction; live
 delivery uses XREAD. Both return events strictly after the cursor.
@@ -104,7 +107,7 @@ writer = await streams.start(run_agent, scope="chat:42", stream_id=run_id)
 - **`scope`** names what the run belongs to, usually the resource your access
   check just authorized, such as a chat. It is part of every key (see
   [Access](#access)).
-- **`stream_id`** is optional. Let the browser generate one before it sends
+- **`stream_id`** is optional. Let the client generate one before it sends
   the request, and a retried `POST` finds the same run: `start()` starts no
   second producer, and the writer it returns has `created` set to `False`.
   This holds for as long as the stream exists: while the run goes on, and for
@@ -215,7 +218,7 @@ repeated header or query parameter are refused with `422`.
 
 The response sends a `: ping` comment every `stream_heartbeat_interval`, sets
 `Cache-Control: no-store` and `X-Accel-Buffering: no`, and closes after the
-final event. Its `retry:` hint asks the browser to reconnect after one to three
+final event. Its `retry:` hint asks the client to reconnect after one to three
 seconds, chosen at random per connection, so clients that a deploy closed at
 the same moment do not all return at once. Never put the SSE route behind `cache()`, and exclude it from
 compression middleware that buffers the body.
@@ -312,7 +315,7 @@ return await streams.sse(stream_id, request=request, scope=scope,
 other credentials, pass your own, for example a JWT's `exp`. At the deadline
 the response sends a `stream.error` event with code `credential_expired` and
 closes. Every connection also closes after `stream_max_connection_duration`,
-with no event. The browser then reconnects through your dependency, so a
+with no event. The client then reconnects through your dependency, so a
 revoked session keeps reading for at most that long.
 
 ---
@@ -396,7 +399,7 @@ The four example apps in
 [`examples/agent_sdks/`](https://github.com/redis/fastapi-redis-sdk/tree/main/examples/agent_sdks)
 - one file each for the OpenAI Agents SDK, PydanticAI, Google ADK and
 LangGraph, with the start, events and cancel routes - map each SDK's events
-to the same four event types, so the browser code is the same whichever SDK
+to the same four event types, so the client code is the same whichever SDK
 you use:
 
 | Type          | Data                                    | Written with |
@@ -428,7 +431,7 @@ the version you run. Checked with `openai-agents` 0.24, `pydantic-ai-slim`
 - **Map events, do not store them whole.** An SDK event often holds the agent
   and its tools, which no coder can encode. The ones that can be encoded are
   large: an ADK event is about 1.6 KB for a three-word chunk, and PydanticAI's
-  final event holds the whole message history. Pick the fields the browser
+  final event holds the whole message history. Pick the fields the client
   needs. Values such as a tool's Pydantic or dataclass result can go in as
   they are, because the default coder encodes them.
 - **Send deltas, not snapshots.** Every event must fit in
@@ -480,7 +483,7 @@ dependency answers `401` or `403` before the SDK runs.
 `503` carries `Retry-After`. Branch on `code`, not on `detail`. A handler you
 register for `StreamError`, or for one of its subclasses, takes precedence.
 
-A browser `EventSource` fails the connection on any status other than `200`
+An `EventSource` fails the connection on any status other than `200`
 and does not retry, so it never sees `Retry-After`. To recover from a `503`,
 open a new `EventSource` after a pause, as the incident triage example does.
 
@@ -508,7 +511,7 @@ a request with no cursor. Reload the state from your own database then.
 
 ---
 
-## The browser side
+## The client side
 
 ```javascript
 const events = new EventSource(`/chats/${chatId}/runs/${runId}/events`);
@@ -526,7 +529,7 @@ events.addEventListener("stream.error", (e) => {
 ```
 
 - The client need not know which event is last. The server closes after the
-  final event, the browser reconnects with its cursor, gets `204`, and stops.
+  final event, the client reconnects with its cursor, gets `204`, and stops.
 - `EventSource` hides the status of a refused connection. To show why a
   stream failed, ask a normal endpoint, or use a `fetch`-based SSE client.
 - `EventSource` cannot send an `Authorization` header. Cookie sessions work as

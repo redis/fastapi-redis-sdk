@@ -39,7 +39,7 @@ Idiomatic Redis integration for FastAPI - connection management and DI-based cac
 | Redis server | 7.4+ (8.6.2+ for resumable streams) |
 
 redis-py 7.2.0 is the oldest release that imports; CI tests the SDK with
-8.0.1 and 8.1.0.
+the version pinned in `uv.lock`.
 
 ## Installation
 
@@ -144,9 +144,9 @@ async def events(chat_id: str, stream_id: str, request: Request, streams: Stream
     return await streams.sse(stream_id, request=request, scope=f"chat:{chat_id}")
 ```
 
-A browser `EventSource` on the events route reconnects with `Last-Event-ID` and gets exactly the events after it. A second tab or device follows the same run, `cancel()` stops it, and a producer that dies is detected and its stream ended. Resumable streams need Redis 8.6.2 or later; on an older server the feature turns itself off and the rest of the application runs.
+An `EventSource` on the events route reconnects with `Last-Event-ID` and gets exactly the events after it. A second tab or device follows the same run, `cancel()` stops it, and a producer that dies is detected and its stream ended. Resumable streams need Redis 8.6.2 or later; on an older server the feature turns itself off and the rest of the application runs.
 
-See the [Resumable Streams Guide](docs/guide/streams.md) for access control, cursors, error handling, the browser side and the settings.
+See the [Resumable Streams Guide](docs/guide/streams.md) for access control, cursors, error handling, the client side and the settings.
 
 ## Configuration
 

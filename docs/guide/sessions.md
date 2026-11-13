@@ -627,7 +627,7 @@ async def events(chat_id: str, stream_id: str, request: Request,
 `session_expiry()` returns the absolute deadline, or `None` when the session
 has none. At the deadline the stream sends a `stream.error` event with code
 `credential_expired` and closes. A session that ends earlier, by sign-out or
-revocation, is caught when the browser reconnects, which happens at least
+revocation, is caught when the client reconnects, which happens at least
 every `stream_max_connection_duration`: the dependency then answers `401`.
 See [Ending a connection with the credential](streams.md#ending-a-connection-with-the-credential)
 in the streams guide.
@@ -676,11 +676,6 @@ Load once at accept time and hold the identity for the connection. Nothing
 closes the socket when the session ends - by sign-out, revocation or expiry -
 so a socket that must not outlive its session has to check it again itself,
 for example with `store.load(raw, refresh=False)` on a timer.
-
-The same boundary applies to a WebSocket reader of
-[resumable streams](streams.md#reading-without-http), which the SDK does not
-ship in this release; `follow()` is the starting point, and the handshake
-above is where the session would be checked.
 
 ---
 

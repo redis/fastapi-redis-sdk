@@ -13,7 +13,7 @@ offering?
 ## Short answer
 
 WebSockets are a minority transport for agent output. Real systems use them in
-a few niches. For browser-facing text and tool-event streams, SSE is the
+a few niches. For client-facing text and tool-event streams, SSE is the
 common choice. The absence is a real but narrow gap. The SDK has no stream
 feature yet, so the question is about the design. The SDK already documents
 that WebSockets get no session in this release (`docs/guide/sessions.md`,
@@ -53,12 +53,12 @@ effectively bidirectional for this reason.
 | Long-lived, bidirectional sessions | A WebSocket proposal for MCP ([issue #1288](https://github.com/modelcontextprotocol/modelcontextprotocol/issues/1288)) was closed as dormant on 2026-06-26, with no maintainer sponsor. MCP is moving toward stateless operation, and the 2026-07-28 revision removed resumability ([SEP-2575](https://modelcontextprotocol.io/seps/2575-stateless-mcp)). |
 
 The OpenAI WebSocket mode is a link between your server and the model. It cuts
-round-trip cost inside your agent loop. It does not replace the browser-facing
+round-trip cost inside your agent loop. It does not replace the client-facing
 stream, so it is a different layer from end-user resumption.
 
 ## Is it common?
 
-For browser-facing text and tool-event streaming, no. SSE is the usual choice,
+For client-facing text and tool-event streaming, no. SSE is the usual choice,
 and both the Vercel and Glance designs assume it. WebSockets appear in
 persistent server-to-server links and in tool-call-heavy agent loops.
 
@@ -119,7 +119,7 @@ The gap is at the transport edge. It is not an architecture gap.
 Recommendation: ship SSE first and keep the cursor and the log
 transport-neutral, so a WebSocket reader can be added later. Treat WebSocket
 as a later addition, driven by a measured need that SSE plus a control stream
-cannot meet. Do not make it a launch requirement. The evidence for browser
+cannot meet. Do not make it a launch requirement. The evidence for client-facing
 text agents, including the measurements below, is against it.
 
 ## Gaps in the evidence
@@ -152,7 +152,7 @@ also offer a WebSocket product, both for persistent or real-time use, not as the
 default path.
 
 Limit: this shows the upstream convention. It does not measure what
-applications use between their own server and browser.
+applications use between their own server and client.
 
 ### Argument 2: agent protocols pick HTTP transports
 
@@ -191,7 +191,7 @@ Limit: the 40% is a vendor figure for one provider's server-to-model link.
 ### Argument 4: SSE has resume in the protocol; WebSocket has none
 
 The HTML specification defines the `Last-Event-ID` header: the client reports
-its last event ID on reconnect, and the browser reconnects on its own
+its last event ID on reconnect, and the client reconnects on its own
 ([spec](https://html.spec.whatwg.org/multipage/server-sent-events.html),
 [MDN](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events)).
 The MDN WebSocket page describes no reconnection or replay. Teams that need
@@ -421,7 +421,7 @@ channel. Redis carries both directions, so it works across processes and does
 not depend on which worker holds the connection.
 
 ```
-agent (producer)                 Redis                                      browser
+agent (producer)                 Redis                                      client
   |-- ask("Which region?") ---> XADD stream  {t:input_required, id:r1} --> SSE event
   |   waits on XREAD BLOCK         |                                          |
   |   stream-ctl:{id}              |      POST /streams/{id}/input {r1, "EU"} |

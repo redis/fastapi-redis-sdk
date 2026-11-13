@@ -9,7 +9,7 @@ Setup::
 
 Then inject :data:`~redis_fastapi.deps.StreamBackendDep`, start a run with
 ``open()`` and ``spawn()``, and return ``await streams.sse(...)`` from the
-route a browser's ``EventSource`` connects to.  The storage side lives in
+route a client's ``EventSource`` connects to.  The storage side lives in
 :mod:`redis_fastapi.stream_backend`.
 """
 
@@ -116,7 +116,7 @@ def session_expiry(request: Request) -> datetime | None:
 def encode_frame(event_type: str, data: str, event_id: str | None = None) -> str:
     """One SSE frame.  Data with line breaks becomes several ``data:`` lines.
 
-    JSON never holds a raw line break, but a custom coder might; the browser
+    JSON never holds a raw line break, but a custom coder might; the client
     joins the ``data:`` lines back with ``\\n``.
     """
     head = f"id: {event_id}\n" if event_id else ""
@@ -226,7 +226,7 @@ async def sse(
     The response then replays the entries after the cursor and follows the
     live stream.  It ends after the final entry, at *expires_at* with a
     ``stream.error`` event whose code is ``credential_expired``, or after
-    ``stream_max_connection_duration`` with no event, so the browser reconnects
+    ``stream_max_connection_duration`` with no event, so the client reconnects
     through the application's access check.
 
     Do not copy the ``?after=`` query into *after*: the response reads it

@@ -798,7 +798,7 @@ class StreamBackend:
         One transaction writes the run's first entry, sets how long the stream
         remembers idempotency keys, and gives the stream its lifetime,
         ``stream_max_run``.  A client-supplied *stream_id* - for
-        example an idempotency key the browser generated - makes a retried
+        example an idempotency key the client generated - makes a retried
         ``POST`` safe: the second call finds the same run and returns a writer
         whose ``created`` is ``False``.  Start a producer only for a writer
         whose ``created`` is ``True``, or use :meth:`start`, which does both.

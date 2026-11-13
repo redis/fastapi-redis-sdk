@@ -36,7 +36,7 @@ workers outside FastAPI, a sync writer, relay buckets.
 | FastAPI / Starlette | `fastapi>=0.115.0`. Starlette 1.3.1 installed; the 0.115 floor pins Starlette 0.37–0.38 |
 | Redis | 8.6.2+ for streams, 7.4+ otherwise. CI runs 8.8 and 7.4 |
 | redis-py | `>=6.2.0`; 8.0.1 installed |
-| Others | Pydantic Settings v2, browser SSE / `EventSource`, Python 3.10–3.14, MkDocs Material with Mermaid, nox, coverage.py |
+| Others | Pydantic Settings v2, SSE / `EventSource`, Python 3.10–3.14, MkDocs Material with Mermaid, nox, coverage.py |
 
 ## Summary
 

@@ -86,7 +86,7 @@ Non-goals:
 ## 4. Architecture
 
 ```
- browser ──POST /api/session──────────────▶ sessions: sign in, rotate ID
+ client  ──POST /api/session──────────────▶ sessions: sign in, rotate ID
          ──POST /api/triage/runs──────────▶ rate_limit (per engineer) ─▶ streams.open() ─▶ spawn(planner)
          ◀─202 {stream_id}─────────────────
          ──GET /api/streams/{id}/events───▶ streams.sse() ◀── XREAD BLOCK ◀── Redis Stream
@@ -135,7 +135,7 @@ a request, and a long SSE response does not refresh the idle clock. The
 stream endpoint passes `session_expiry(request)` to `sse()`, so a response
 ends at the session's absolute deadline with a `stream.error` event whose code is
 `credential_expired`. Every response also ends after 60 seconds
-(`stream_max_connection_duration`), with no event. The browser then reconnects
+(`stream_max_connection_duration`), with no event. The client then reconnects
 by itself, and `subject_of` runs again. A reconnect after the idle clock runs
 out, or after a sign-out, gets a `401`, and the UI sends the engineer back to
 sign-in. The stream TTL does not follow the session: a run goes on after its
@@ -229,7 +229,7 @@ Every endpoint depends on `subject_of`, so access is checked before any SDK
 call. The routes need no chat ID, unlike the design's example, because the
 scope comes from the session, not from the URL.
 
-The browser makes `run_id` before it sends, so a double click or a retried
+The client makes `run_id` before it sends, so a double click or a retried
 `POST` returns the same stream. The scope allows one active run per engineer.
 Cancel is the way out of a run with the wrong question; without it, the
 engineer waits for the run to end before asking again.
@@ -356,7 +356,7 @@ How the SDK behaves here:
 - **`fail_closed=True`.** If Redis cannot be reached, the hit counts as
   rejected, so an outage never leads to unbounded spend. The demo cannot
   stream without Redis anyway.
-- **A retried start costs nothing more.** The browser's `run_id` makes a
+- **A retried start costs nothing more.** The client's `run_id` makes a
   repeated `POST` return the same stream: `open()` returns a writer whose
   `created` is `False`, and the handler returns before `hit()`, so a retry
   starts no second planner and takes no second claim.
@@ -468,13 +468,13 @@ not set `REDIS_PREFIX`. `GET /api/lens` reads them and returns only the caller's
   sign-in; the run goes on.
 - **Slow clients.** The SDK sends every chunk under a 10-second limit. A
   device whose tab freezes in the middle of a replay is closed, its reader
-  slot is freed at once, and the browser resumes from `Last-Event-ID` when it
+  slot is freed at once, and the client resumes from `Last-Event-ID` when it
   wakes. With only 8 reader slots (section 8.2), this keeps one frozen phone
   from taking a slot for the full connection cap.
 - **Dead producers.** If a planner task dies, for example in a redeploy, the
   reader sees no entry for `stream_silence_timeout` and writes the
   `stream.end` entry the planner never wrote, with `reason` `producer_lost`. The page shows "The agent stopped
-  unexpectedly", and the reconnect gets `204`, so the browser stops retrying.
+  unexpectedly", and the reconnect gets `204`, so the client stops retrying.
   The engineer asks again, which starts a new run. The demo has no worker
   process to avoid this: the streams design supports producers inside the
   FastAPI application only in this release, so a redeploy ends an answer in
@@ -569,7 +569,7 @@ Risks:
 | 5 | An in-process call through `ASGITransport` shares the event loop with the SSE readers. | Tool latency is simulated with `asyncio.sleep`, so nothing blocks the loop. |
 | 6 | A crashed producer holds the engineer's current-run claim until a reader ends its run or the claim goes stale, so its engineer cannot start a new run at once. | The page follows the active run on load, and its reader ends a dead producer's stream (`producer_lost`), which releases the slot within the heartbeat key's 15 seconds. With no reader, the slot lasts until its TTL. |
 | 7 | An open SSE response does not check the session again. After "sign out everywhere", the phone keeps reading until the connection ends. | Taken into the streams design (decision 2): the response ends at the session's deadline and after `stream_max_connection_duration`, 60 seconds here, and the reconnect gets `401`. The page's 4-second poll still shows the `401` sooner. |
-| 8 | `StreamEvent` has no `q`, so the browser cannot prove that no entry was lost on a resume. | The page reports the entries since the cursor and any repeats by entry ID. Feed back to the streams design if a "0 lost" check is wanted. |
+| 8 | `StreamEvent` has no `q`, so the client cannot prove that no entry was lost on a resume. | The page reports the entries since the cursor and any repeats by entry ID. Feed back to the streams design if a "0 lost" check is wanted. |
 
 Decisions:
 

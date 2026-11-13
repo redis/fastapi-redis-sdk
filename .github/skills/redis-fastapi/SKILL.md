@@ -163,8 +163,20 @@ See `docs/guide/architecture.md` § Telemetry for span names and metrics.
   83 integration tests alone cover ~78% of `src/`.
 - CI runs the two suites in **separate jobs**: `unit-tests` runs
   `tests_unit` across 3 OSes x 5 Pythons, `integration-tests` runs
-  `tests_integration` against Redis 8.8 and 7.4. See
+  `tests_integration` against Redis 8.8, 8.6.2 and 7.4. See
   `docs/guide/compatibility.md` § 4.
+- CI installs one redis-py version: the one pinned in `uv.lock`. When you
+  change the stream code (`src/fastapi_redis_sdk/streams/`), run the
+  response-mode test once by hand against the newest redis-py release
+  before you open the PR, because redis-py versions differ in how they
+  shape XREAD, HGETALL and RESP3 replies (see #97). The `legacy_responses`
+  cases skip on versions without that option, so only the newest client
+  covers the modern-response path:
+
+  ```bash
+  uv run --with 'redis==8.1.0' pytest tests/integration/test_streams_integration.py \
+    -k client_response_modes -o addopts= -q -rs
+  ```
 - `asyncio_mode = "auto"` — no need for `@pytest.mark.asyncio`.
 
 ### Test fixtures

@@ -408,7 +408,7 @@ class RedisSettings(BaseSettings):
         default=300,
         gt=0,
         description=(
-            "Longest SSE connection, in seconds.  The browser then reconnects and the "
+            "Longest SSE connection, in seconds.  The client then reconnects and the "
             "application's access check runs again."
         ),
     )

@@ -672,7 +672,7 @@ sequenceDiagram
 
 The second diagram shows the consuming side. The reader replays the entries
 already in the stream, then follows new ones, with the same `XREAD`. When the
-connection drops, the browser reconnects with the last entry ID it got, and
+connection drops, the client reconnects with the last entry ID it got, and
 the reader starts after it.
 
 ```mermaid

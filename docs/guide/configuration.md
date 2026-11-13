@@ -394,8 +394,9 @@ Two of the values above do not work with `.streams()`, which refuses them at
 startup. Each live SSE reader holds a pool connection for a blocking read of
 up to `REDIS_STREAM_HEARTBEAT_INTERVAL` seconds (15 by default), so the
 socket timeout must be longer than the heartbeat, and the pool must have
-more connections than `REDIS_STREAM_MAX_READERS` (256 by default) so
-producers can still write:
+more connections than `REDIS_STREAM_MAX_READERS` (256 by default) so the SDK
+could still have free connections to allow any of the other functionalities
+(including writing to the streams).
 
 ```bash
 # .env, in addition to the production values

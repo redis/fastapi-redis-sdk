@@ -515,7 +515,7 @@ class TestHttp:
     ) -> None:
         # An append that fails after it was numbered leaves a hole in the
         # sequence (test_an_append_after_a_failed_one_is_not_dropped shows the
-        # number is kept).  The browser sees it as one stream.gap frame.
+        # number is kept).  The client sees it as one stream.gap frame.
         async def produce(writer: StreamWriter) -> None:
             await writer.append("delta", {"i": 0})
             writer._seq += 1  # what a failed append leaves behind
@@ -538,7 +538,7 @@ class TestHttp:
         self, settings_env: Callable[..., None], real_redis: Any
     ) -> None:
         # Access is checked when a connection opens; a session revoked while
-        # it is open is caught when the browser reconnects, which happens at
+        # it is open is caught when the client reconnects, which happens at
         # least every stream_max_connection_duration.
         settings_env(stream_max_connection_duration=1, session_cookie_https_only=False)
         app = FastAPI()
