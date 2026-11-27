@@ -25,6 +25,11 @@ src/redis_fastapi/       # Library source (single flat package)
   config.py              # RedisSettings (pydantic-settings)
   cache.py               # cache(), cache_evict(), cache_put() + middleware
   cache_backend.py       # CacheBackend (async) + SyncCacheBackend
+  stream_backend.py      # StreamBackend: read any Redis Stream, resume from a cursor (Redis only)
+  streams.py             # RedisStreams(StreamBackend): cursor, SSE framing, the response, setup
+  task_backend.py        # TaskBackend, TaskWriter, the Lua scripts: agent tasks (Redis only)
+  tasks.py               # Tasks(TaskBackend): the SSE response, setup
+  a2a.py                 # A2A v1.0 Pydantic models used by tasks
   telemetry.py           # Optional OpenTelemetry instrumentation
   types.py               # Coder, KeyBuilder protocols
 tests/
@@ -137,6 +142,88 @@ Namespace deletion uses `SCAN` + `DEL`. Hash-based storage (faster
 eviction-group deletion via single `DEL`) is a future opt-in gated on
 Redis ≥ 8.0. See `docs/guide/architecture.md` § Storage model.
 
+### Redis Streams over SSE
+
+`FastAPIRedis(app).lifespan().streams()` creates one `RedisStreams` per
+process (`StreamsDep`). It serves any Redis Stream the application names as
+an SSE response. The entry ID is the SSE `id:`, and a client that reconnects
+with `Last-Event-ID` resumes after it. Readers only read; anything that runs
+`XADD` is a producer. Works on Redis 7.4+, with no capability probe.
+
+```python
+from redis_fastapi import FastAPIRedis, StreamsDep
+
+FastAPIRedis(app).lifespan().streams()
+
+@app.get("/users/{user_id}/notifications")
+async def notifications(user_id: str, request: Request, streams: StreamsDep):
+    # Authorize first: the key is not a credential.
+    return await streams.sse(streams.key("notify", user_id), request=request,
+                             start="last", if_missing="wait")
+
+# The SDK only reads.  A producer is any XADD, from any process:
+await redis.xadd(streams.key("notify", "42"),
+                 {"event": "mention", "data": '{"from":"ana"}'})
+```
+
+- `sse()` reads the cursor from the request (`Last-Event-ID`, then
+  `?after=`). It takes no cursor argument. Every check that decides the
+  status runs before the first byte: 422, 401, 503, 404, 500, 409, 204.
+- `read()` is the same read without HTTP; it returns a `StreamSubscription`.
+  `respond(items)` frames an application's own `SSEEvent` / `StreamTick`
+  iterator. `sse()` is `read()` plus `respond()`.
+- The SDK never trims a stream and sends no signal for trimmed entries.
+- Errors derive from `StreamError`; each class has a `status_code` and a
+  stable `code`.
+
+### Agent tasks
+
+`.streams().tasks()` creates one `Tasks` per process (`TasksDep`). A task is
+one Redis Stream of A2A v1.0 events plus a status hash. The SDK implements
+A2A's data model only: no endpoints, no Agent Card, no push notifications.
+
+```python
+from redis_fastapi import (FastAPIRedis, Message, Part, TaskRequest, TasksDep,
+                           TaskWriter)
+
+FastAPIRedis(app).lifespan().streams().tasks()
+
+async def answer(task: TaskWriter, request: TaskRequest) -> None:
+    first = True
+    async for chunk in model.stream(request.message.text()):
+        await task.artifact("answer", [Part(text=chunk)], append=not first)
+        first = False
+
+@app.post("/contexts/{context_id}/messages")
+async def send(context_id: str, body: Message, tasks: TasksDep):
+    result = await tasks.send(answer, body, context_id=context_id,
+                              task_id=body.task_id)
+    return {"taskId": result.task_id}
+
+@app.get("/contexts/{context_id}/tasks/{task_id}/events")
+async def events(context_id: str, task_id: str, request: Request, tasks: TasksDep):
+    return await tasks.sse(task_id, context_id=context_id, request=request)
+```
+
+- `send()` creates the task and runs the producer outside the request. A
+  retried send with the same `message_id` starts nothing
+  (`SendResult.created` is `False`). With `task_id` it continues a task that
+  waits for input.
+- How the producer finishes sets the state: return is `COMPLETED`, an
+  exception `FAILED`, a cancel `CANCELED`; `require_input()`,
+  `require_auth()` and `reject()` choose another state for a producer that
+  then returns.
+- Lua scripts in `task_backend.py` make every status change. Do not write a task's
+  state any other way.
+- `artifact()`, `message()` and `status()` are not retried: a second `XADD`
+  could store the event twice.
+- Readers never write. A lost producer is reported by each reader and stored
+  nowhere.
+- The task ID is `<contextId>-<32 hex>`. Every call but a new `send()` finds
+  the keys from the task ID alone.
+
+See `docs/guide/streams.md` and `docs/guide/tasks.md`.
+
 ### Telemetry
 
 Three independent OTel layers (each opt-in):
@@ -152,9 +239,9 @@ See `docs/guide/architecture.md` § Telemetry for span names and metrics.
 ## Testing conventions
 
 - **Unit tests** (`tests/unit/`): no real Redis. They use `fakeredis.aioredis`
-  where it supports the commands; the stream unit tests use stubs instead,
-  because fakeredis lacks `XADD ... IDMP`, `XCFGSET` and `DELEX`, and every
-  Redis behaviour of streams is proven in the integration suite.
+  where it supports the commands. The stream and task unit tests make no
+  Redis call: every Redis behaviour of streams and tasks is proven in the
+  integration suite.
 - **Integration tests** (`tests/integration/`): real Redis, decorated with
   `@requires_redis` (auto-skip if server unreachable).
 - `filterwarnings = ["error"]` in pytest config — all warnings are errors.
@@ -163,10 +250,12 @@ See `docs/guide/architecture.md` § Telemetry for span names and metrics.
   83 integration tests alone cover ~78% of `src/`.
 - CI runs the two suites in **separate jobs**: `unit-tests` runs
   `tests_unit` across 3 OSes x 5 Pythons, `integration-tests` runs
-  `tests_integration` against Redis 8.8, 8.6.2 and 7.4. See
+  `tests_integration` against Redis 8.8 and 7.4. The stream and task tests
+  run on both. See
   `docs/guide/compatibility.md` § 4.
 - CI installs one redis-py version: the one pinned in `uv.lock`. When you
-  change the stream code (`src/fastapi_redis_sdk/streams/`), run the
+  change the stream or task code (`src/redis_fastapi/stream_backend.py`,
+  `streams.py`, `task_backend.py`, `tasks.py`), run the
   response-mode test once by hand against the newest redis-py release
   before you open the PR, because redis-py versions differ in how they
   shape XREAD, HGETALL and RESP3 replies (see #97). The `legacy_responses`

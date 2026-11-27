@@ -1,12 +1,12 @@
-"""Integration tests for resumable streams against a real Redis server.
+"""Integration tests for Redis Streams over SSE against a real Redis server.
 
-The feature needs Redis 8.6.2 or later (``XADD ... IDMP``, ``DELEX``,
-``SET ... IFEQ``).  On a server that has them every test here runs; on an
-older one (the 7.4 CI entry) only :class:`TestUnsupportedServer` runs, and
-checks that the feature turns itself off while the application keeps running.
+Every test runs on Redis 7.4 and later: the feature has no capability probe.
 
-Apps are driven through ``TestClient``; a few tests use the backend directly
-with a real async client, where an HTTP round trip would only add noise.
+Responses that end by themselves (an ``until`` entry, a deadline, the longest
+connection time) are driven through ``TestClient``.  ``TestClient`` runs a
+streaming response to its end before it returns, so a live response is served
+on the test's own event loop instead and read as it arrives (``_Live``).  A
+few tests use ``read()`` directly, where HTTP would only add noise.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import json
 import os
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -25,50 +25,33 @@ import pytest
 import redis.asyncio as async_redis
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
-from redis.exceptions import TimeoutError as RedisTimeoutError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import NoPermissionError
 
 from redis_fastapi import (
     FastAPIRedis,
+    RedisStreams,
     SessionDep,
     SessionStoreDep,
-    StreamBackend,
-    StreamBackendDep,
-    StreamExpired,
-    StreamFinished,
+    SSEEvent,
+    StreamCapacityExceeded,
+    StreamCredentialExpired,
+    StreamCursorAhead,
+    StreamEntry,
+    StreamInvalidCursor,
     StreamNotFound,
-    StreamWriter,
+    StreamsDep,
+    StreamStoreError,
+    StreamSubscription,
+    StreamTick,
+    StreamWrongType,
     session_expiry,
 )
 from redis_fastapi.config import get_settings
-from redis_fastapi.stream_backend import _key, probe_streams_support
-from tests.conftest import REDIS_URL, about, aexpire_now, requires_redis
-from tests.stream_support import collect, stream_backend
+from tests.conftest import REDIS_URL, requires_redis
+from tests.stream_support import add, collect, drop_connection, parse_sse
 
-
-def _server_supports_streams() -> bool | None:
-    """The SDK's own probe: ``True`` / ``False``, or ``None`` when unreachable."""
-
-    async def ask() -> bool | None:
-        client = async_redis.Redis.from_url(REDIS_URL)
-        try:
-            await client.ping()
-        except Exception:
-            return None
-        try:
-            return await probe_streams_support(client)
-        finally:
-            await client.aclose()
-
-    return asyncio.run(ask())
-
-
-_SUPPORT = _server_supports_streams()
-requires_streams = pytest.mark.skipif(
-    _SUPPORT is not True, reason="Redis without resumable-stream support"
-)
-requires_old_redis = pytest.mark.skipif(
-    _SUPPORT is not False, reason="needs a Redis without stream support"
-)
+pytestmark = [pytest.mark.integration, requires_redis]
 
 
 # ---------------------------------------------------------------------------
@@ -77,113 +60,92 @@ requires_old_redis = pytest.mark.skipif(
 
 
 @pytest.fixture()
-def scope() -> str:
-    return f"chat:{uuid.uuid4().hex[:8]}"
+def name() -> str:
+    """A feed name of the test's own."""
+    return uuid.uuid4().hex[:12]
 
 
 @pytest.fixture()
-async def backend(
+def key(name: str) -> str:
+    """A stream key of the test's own, outside the SDK's prefix."""
+    return f"it-streams:{name}"
+
+
+@pytest.fixture()
+async def streams(
     settings_env: Callable[..., None], real_async_redis: async_redis.Redis
-) -> AsyncIterator[StreamBackend]:
-    """A backend on a real async client, outside any app."""
-    instance = StreamBackend(lambda: real_async_redis)
-    assert await instance.detect() is True
+) -> AsyncIterator[RedisStreams]:
+    """A ``RedisStreams`` on a real async client, outside any app."""
+    instance = RedisStreams(lambda: real_async_redis)
     yield instance
     await instance.aclose()
 
 
-Producer = Callable[[StreamWriter], Awaitable[None]]
+def _is_end(entry: StreamEntry) -> bool:
+    return entry.fields.get("event") == "end"
 
 
-def _app(producer: Producer | None = None) -> FastAPI:
-    """An app with a start route, an events route and a cancel route."""
+def _app(**options: Any) -> FastAPI:
+    """An app with one feed route.  *options* go to ``sse()``."""
     app = FastAPI()
     FastAPIRedis(app).lifespan().streams()
 
-    @app.post("/{scope}/runs/{run_id}")
-    async def start(scope: str, run_id: str, streams: StreamBackendDep) -> Any:
-        if producer is None:
-            writer = await streams.open(scope=scope, stream_id=run_id)
-        else:
-            writer = await streams.start(producer, scope=scope, stream_id=run_id)
-        return {"stream_id": writer.stream_id, "created": writer.created}
-
-    @app.get("/{scope}/runs/{run_id}/events")
-    async def events(
-        scope: str,
-        run_id: str,
+    @app.get("/feeds/{name}")
+    async def feed(
+        name: str,
         request: Request,
-        streams: StreamBackendDep,
-        override: str | None = None,
+        streams: StreamsDep,
         expires_in: float | None = None,
     ) -> Any:
-        expires_at = (
+        deadline = (
             datetime.now(timezone.utc) + timedelta(seconds=expires_in)
             if expires_in is not None
             else None
         )
         return await streams.sse(
-            run_id,
-            request=request,
-            scope=scope,
-            after=override,
-            expires_at=expires_at,
+            streams.key("feed", name), request=request, deadline=deadline, **options
         )
-
-    @app.post("/{scope}/runs/{run_id}/cancel", status_code=204)
-    async def cancel(scope: str, run_id: str, streams: StreamBackendDep) -> None:
-        await streams.cancel(run_id, scope=scope)
 
     return app
 
 
+def _feed_key(name: str) -> str:
+    """The key the app's route reads for *name*."""
+    return f"{get_settings().prefix}:feed:{name}"
+
+
+def _seed(redis: Any, key: str, count: int, end: bool = True) -> list[str]:
+    """Add *count* ``delta`` entries, then an ``end`` entry.  Returns the IDs."""
+    ids = [
+        redis.xadd(key, {"event": "delta", "data": json.dumps({"i": i})})
+        for i in range(count)
+    ]
+    if end:
+        ids.append(redis.xadd(key, {"event": "end", "data": "{}"}))
+    return ids
+
+
 def _read(
     client: TestClient, url: str, headers: dict[str, str] | None = None
-) -> tuple[int, list[dict[str, Any]]]:
-    """Read an SSE response to its end.  Returns the status and the frames."""
-    frames: list[dict[str, Any]] = []
-    with client.stream("GET", url, headers=headers or {}) as response:
-        status = response.status_code
-        current: dict[str, Any] = {}
-        for line in response.iter_lines():
-            if not line:
-                if current:
-                    frames.append(current)
-                current = {}
-                continue
-            if line.startswith(":"):
-                current.setdefault("comment", line)
-                continue
-            name, _, value = line.partition(": ")
-            if name == "data":
-                current["data"] = json.loads(value)
-            else:
-                current[name] = value
-        if current:
-            frames.append(current)
-    return status, [f for f in frames if "event" in f]
+) -> tuple[int, list[dict[str, str]]]:
+    """Read a response to its end.  Returns the status and the frames.
+
+    The ``retry:`` frame every SSE response begins with is left out.
+    """
+    response = client.get(url, headers=headers or {})
+    frames = parse_sse(response.text) if response.status_code == 200 else []
+    if response.status_code == 200:
+        assert "retry" in frames[0]
+    return response.status_code, frames[1:]
 
 
-def _deltas(count: int, final: bool = True) -> Producer:
-    async def produce(writer: StreamWriter) -> None:
-        for i in range(count):
-            await writer.append("delta", {"i": i})
-        if final:
-            await writer.finish("message", {"count": count})
-
-    return produce
+def _events(frames: list[dict[str, str]]) -> list[dict[str, str]]:
+    """The frames a client dispatches: those with data."""
+    return [frame for frame in frames if "data" in frame]
 
 
-async def _drain(reader: Any) -> list[Any]:
-    return [event async for event in reader]
-
-
-async def _flatten(pages: Any) -> list[Any]:
-    """Every entry the read loop yields, with ``None`` for each keepalive."""
-    seen: list[Any] = []
-    async for page in pages:
-        seen.extend(page or [None])
-    return seen
+def _ids(frames: list[dict[str, str]]) -> list[str]:
+    return [frame["id"] for frame in frames if "id" in frame]
 
 
 _ASGI = {"type": "http", "asgi": {"spec_version": "2.4"}}
@@ -193,45 +155,73 @@ async def _wait_forever() -> Any:
     await asyncio.sleep(3600)
 
 
-def _get(query: bytes = b"") -> Request:
-    return Request({"type": "http", "headers": [], "query_string": query})
+def _get(query: str = "", last_event_id: str | None = None) -> Request:
+    headers = (
+        [(b"last-event-id", last_event_id.encode())]
+        if last_event_id is not None
+        else []
+    )
+    return Request({"type": "http", "headers": headers, "query_string": query.encode()})
 
 
-def _wait_for_entries(redis: Any, key: str, count: int, timeout: float = 5) -> None:
-    """Block until the stream holds at least *count* entries."""
-    deadline = time.monotonic() + timeout
-    while redis.xlen(key) < count:
-        assert time.monotonic() < deadline, f"{key} never reached {count} entries"
-        time.sleep(0.01)
+class _Live:
+    """One SSE response served on the test's event loop, read as it arrives.
+
+    Leaving the ``async with`` drops the connection, as a client would.
+    """
+
+    def __init__(self, response: Any) -> None:
+        self.response = response
+        self.status: int | None = None
+        self.chunks: list[str] = []
+        self._changed = asyncio.Event()
+        self.task: asyncio.Future[Any] | None = None
+
+    async def _send(self, message: Any) -> None:
+        if message["type"] == "http.response.start":
+            self.status = message["status"]
+        elif message.get("body"):
+            self.chunks.append(message["body"].decode())
+        self._changed.set()
+
+    async def __aenter__(self) -> _Live:
+        self.task = asyncio.ensure_future(
+            self.response(_ASGI, _wait_forever, self._send)
+        )
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        assert self.task is not None
+        await drop_connection(self.task)
+
+    @property
+    def frames(self) -> list[dict[str, str]]:
+        """Every frame so far, without the ``retry:`` frame."""
+        return [f for f in parse_sse("".join(self.chunks)) if "retry" not in f]
+
+    async def until(
+        self, ready: Callable[[list[dict[str, str]]], bool], timeout: float = 5
+    ) -> list[dict[str, str]]:
+        """Wait until *ready* accepts the frames so far, and return them."""
+        deadline = time.monotonic() + timeout
+        while not ready(self.frames):
+            self._changed.clear()
+            left = deadline - time.monotonic()
+            assert left > 0, f"never ready; frames so far: {self.frames}"
+            try:
+                await asyncio.wait_for(self._changed.wait(), left)
+            except asyncio.TimeoutError:
+                pass
+        return self.frames
+
+    async def ended(self, timeout: float = 5) -> None:
+        """Wait for the server to end the response."""
+        assert self.task is not None
+        await asyncio.wait_for(asyncio.shield(self.task), timeout)
 
 
-# ---------------------------------------------------------------------------
-# Server without support
-# ---------------------------------------------------------------------------
-
-
-@requires_redis
-@requires_old_redis
-@pytest.mark.integration
-class TestUnsupportedServer:
-    def test_feature_turns_off_and_the_app_runs(
-        self,
-        settings_env: Callable[..., None],
-        caplog: pytest.LogCaptureFixture,
-        scope: str,
-    ) -> None:
-        app = _app()
-
-        @app.get("/health")
-        async def health() -> Any:
-            return {"ok": True}
-
-        with TestClient(app) as client:
-            assert client.get("/health").status_code == 200
-            assert client.post(f"/{scope}/runs/r1").status_code == 503
-            assert client.get(f"/{scope}/runs/r1/events").status_code == 503
-            assert client.post(f"/{scope}/runs/r1/cancel").status_code == 503
-        assert "Resumable streams are off" in caplog.text
+async def _next(subscription: StreamSubscription, timeout: float = 5) -> Any:
+    return await asyncio.wait_for(subscription.__anext__(), timeout)
 
 
 # ---------------------------------------------------------------------------
@@ -239,88 +229,125 @@ class TestUnsupportedServer:
 # ---------------------------------------------------------------------------
 
 
-@requires_redis
-@requires_streams
-@pytest.mark.integration
 class TestHttp:
-    def test_live_read_then_exact_resume(
-        self, settings_env: Callable[..., None], real_redis: Any, scope: str
+    def test_replay_then_exact_resume(
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
     ) -> None:
-        with TestClient(_app(_deltas(5))) as client:
-            assert client.post(f"/{scope}/runs/r1").json()["created"] is True
-            status, frames = _read(client, f"/{scope}/runs/r1/events")
+        settings_env()
+        ids = _seed(real_redis, _feed_key(name), 5)
+        with TestClient(_app(until=_is_end)) as client:
+            response = client.get(f"/feeds/{name}")
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/event-stream")
+            assert response.headers["cache-control"] == "no-store"
+            retry = parse_sse(response.text)[0]["retry"]
+            assert 1000 <= int(retry) <= 3000
+
+            status, frames = _read(client, f"/feeds/{name}")
             assert status == 200
-            assert [f["event"] for f in frames] == ["delta"] * 5 + ["message"]
-            assert [f["data"]["i"] for f in frames[:5]] == [0, 1, 2, 3, 4]
-            ids = [f["id"] for f in frames]
+            assert [f["event"] for f in frames] == ["delta"] * 5 + ["end"]
+            assert [json.loads(f["data"]) for f in frames[:5]] == [
+                {"i": i} for i in range(5)
+            ]
+            assert _ids(frames) == ids  # the entry ID is the SSE id
 
-            _, resumed = _read(
-                client, f"/{scope}/runs/r1/events", {"Last-Event-ID": ids[1]}
-            )
-            assert [f["id"] for f in resumed] == ids[2:]
+            _, resumed = _read(client, f"/feeds/{name}", {"Last-Event-ID": ids[1]})
+            assert _ids(resumed) == ids[2:]  # exactly the rest, no repeat
 
-    def test_cursor_order(
-        self, settings_env: Callable[..., None], real_redis: Any, scope: str
+    def test_header_beats_query_and_query_works_alone(
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
     ) -> None:
-        with TestClient(_app(_deltas(4))) as client:
-            client.post(f"/{scope}/runs/r1")
-            _, frames = _read(client, f"/{scope}/runs/r1/events")
-            ids = [f["id"] for f in frames]
-            url = f"/{scope}/runs/r1/events"
-
+        settings_env()
+        ids = _seed(real_redis, _feed_key(name), 4)
+        url = f"/feeds/{name}"
+        with TestClient(_app(until=_is_end)) as client:
             # A newer header beats an older query: nothing replays twice.
             _, by_header = _read(
                 client, f"{url}?after={ids[0]}", {"Last-Event-ID": ids[2]}
             )
-            assert [f["id"] for f in by_header] == ids[3:]
-            # The query alone.
+            assert _ids(by_header) == ids[3:]
+            # The query is used only without the header.
             _, by_query = _read(client, f"{url}?after={ids[2]}")
-            assert [f["id"] for f in by_query] == ids[3:]
-            # A value the handler passes beats both.
-            _, by_handler = _read(
-                client,
-                f"{url}?after={ids[2]}&override={ids[0]}",
-                {"Last-Event-ID": ids[2]},
+            assert _ids(by_query) == ids[3:]
+            _, by_older_header = _read(
+                client, f"{url}?after={ids[2]}", {"Last-Event-ID": ids[0]}
             )
-            assert [f["id"] for f in by_handler] == ids[1:]
+            assert _ids(by_older_header) == ids[1:]
 
-    def test_reconnect_after_the_end_is_204(
-        self, settings_env: Callable[..., None], real_redis: Any, scope: str
+    def test_every_page_arrives_once_and_in_order(
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
     ) -> None:
-        with TestClient(_app(_deltas(2))) as client:
-            client.post(f"/{scope}/runs/r1")
-            _, frames = _read(client, f"/{scope}/runs/r1/events")
-            final = frames[-1]["id"]
-            status, again = _read(
-                client, f"/{scope}/runs/r1/events", {"Last-Event-ID": final}
-            )
-            assert status == 204 and again == []
+        # The first page comes from the connect transaction and the rest from
+        # the read loop: a full first page must not end the read or repeat.
+        settings_env(stream_replay_page=2)
+        ids = _seed(real_redis, _feed_key(name), 6)
+        with TestClient(_app(until=_is_end)) as client:
+            _, frames = _read(client, f"/feeds/{name}")
+            assert _ids(frames) == ids
+            _, resumed = _read(client, f"/feeds/{name}", {"Last-Event-ID": ids[1]})
+            assert _ids(resumed) == ids[2:]
 
-    def test_unknown_and_foreign_streams_are_404(
-        self, settings_env: Callable[..., None], real_redis: Any, scope: str
+    def test_until_sends_the_event_then_204_on_reconnect(
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
     ) -> None:
-        with TestClient(_app(_deltas(1))) as client:
-            client.post(f"/{scope}/runs/r1")
-            _read(client, f"/{scope}/runs/r1/events")
-            other = f"chat:{uuid.uuid4().hex[:8]}"
-            assert client.get(f"/{other}/runs/r1/events").status_code == 404
-            assert client.post(f"/{other}/runs/r1/cancel").status_code == 404
-            assert client.get(f"/{scope}/runs/nope/events").status_code == 404
-            missing = client.get(f"/{scope}/runs/nope/events").json()
-            assert missing["code"] == "stream_not_found"
+        settings_env()
+        ids = _seed(real_redis, _feed_key(name), 2)
+        after_end = real_redis.xadd(_feed_key(name), {"event": "late", "data": "{}"})
+        app = _app(until=_is_end)
+        with TestClient(app) as client:
+            _, frames = _read(client, f"/feeds/{name}")
+            assert frames[-1]["event"] == "end" and frames[-1]["id"] == ids[-1]
+            assert after_end not in _ids(frames)  # nothing after the last entry
 
-    def test_an_invalid_id_is_422_on_every_route(
-        self, settings_env: Callable[..., None], real_redis: Any, scope: str
+            response = client.get(f"/feeds/{name}", headers={"Last-Event-ID": ids[-1]})
+            assert response.status_code == 204 and response.content == b""
+            assert app.state._redis_streams._readers == 0
+
+    def test_a_missing_key_is_404(
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
     ) -> None:
+        settings_env()
         with TestClient(_app()) as client:
-            for response in (
-                client.post(f"/{scope}/runs/bad.id"),
-                client.get(f"/{scope}/runs/bad.id/events"),
-                client.post(f"/{scope}/runs/bad.id/cancel"),
-                client.get("/bad scope/runs/r1/events"),
-            ):
-                assert response.status_code == 422
-                assert response.json()["code"] == "invalid_stream_name"
+            response = client.get(f"/feeds/{name}")
+            assert response.status_code == 404
+            assert response.json()["code"] == "stream_not_found"
+            assert set(response.json()) == {"detail", "code"}
+            # Also with a cursor: the key decides, not the cursor.
+            assert client.get(f"/feeds/{name}?after=1-0").status_code == 404
+
+    def test_a_key_of_another_type_is_500(
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
+    ) -> None:
+        settings_env()
+        real_redis.set(_feed_key(name), "not-a-stream")
+        with TestClient(_app()) as client:
+            response = client.get(f"/feeds/{name}")
+            assert response.status_code == 500
+            assert response.json()["code"] == "stream_wrong_type"
+            # "wait" is for a key that does not exist, not for a wrong one.
+        with TestClient(_app(if_missing="wait", start="last")) as client:
+            assert client.get(f"/feeds/{name}").status_code == 500
+
+    def test_a_cursor_ahead_of_the_stream_is_409(
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
+    ) -> None:
+        settings_env()
+        ids = _seed(real_redis, _feed_key(name), 1)
+        ms, seq = ids[-1].split("-")
+        with TestClient(_app(until=_is_end)) as client:
+            far = f"{int(time.time() * 1000) + 10**9}-0"
+            response = client.get(f"/feeds/{name}?after={far}")
+            assert response.status_code == 409
+            assert response.json()["code"] == "cursor_ahead"
+            # One past the last entry is ahead too; the last entry is not.
+            just_ahead = f"{ms}-{int(seq) + 1}"
+            assert (
+                client.get(
+                    f"/feeds/{name}", headers={"Last-Event-ID": just_ahead}
+                ).status_code
+                == 409
+            )
+            assert client.get(f"/feeds/{name}?after={ids[-1]}").status_code == 204
 
     @pytest.mark.parametrize(
         ("query", "headers"),
@@ -331,211 +358,269 @@ class TestHttp:
             (f"after={2**64}-0", {}),
             ("after=1-0&after=2-0", {}),
             ("", {"Last-Event-ID": "junk"}),
+            ("after=junk", {"Last-Event-ID": "1-0"}),  # the loser is checked too
         ],
     )
     def test_invalid_cursors_are_422(
         self,
         settings_env: Callable[..., None],
         real_redis: Any,
-        scope: str,
+        name: str,
         query: str,
         headers: dict[str, str],
     ) -> None:
-        with TestClient(_app(_deltas(1))) as client:
-            client.post(f"/{scope}/runs/r1")
-            response = client.get(f"/{scope}/runs/r1/events?{query}", headers=headers)
+        settings_env()
+        _seed(real_redis, _feed_key(name), 1)
+        with TestClient(_app(until=_is_end)) as client:
+            response = client.get(f"/feeds/{name}?{query}", headers=headers)
             assert response.status_code == 422
+            assert response.json()["code"] == "invalid_cursor"
 
-    def test_cursor_ahead_is_409(
-        self, settings_env: Callable[..., None], real_redis: Any, scope: str
+    def test_an_invalid_key_part_is_422(
+        self, settings_env: Callable[..., None], real_redis: Any
     ) -> None:
-        far = f"{int(time.time() * 1000) + 10**9}-0"
+        settings_env()
         with TestClient(_app()) as client:
-            client.post(f"/{scope}/runs/r1")  # no producer: no events yet
-            assert client.get(f"/{scope}/runs/r1/events?after={far}").status_code == 409
+            for bad in ("bad name", "a:b", "{tag}"):
+                response = client.get(f"/feeds/{bad}")
+                assert response.status_code == 422
+                assert response.json()["code"] == "invalid_stream_name"
 
-        other = f"{scope}-b"  # r1 still holds the first scope's slot
-        with TestClient(_app(_deltas(1))) as client:
-            client.post(f"/{other}/runs/r2")
-            _read(client, f"/{other}/runs/r2/events")
-            assert client.get(f"/{other}/runs/r2/events?after={far}").status_code == 409
-
-    def test_retried_start_returns_the_same_run(
-        self, settings_env: Callable[..., None], real_redis: Any, scope: str
+    def test_trimmed_history_continues_from_the_oldest_entry(
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
     ) -> None:
-        with TestClient(_app(_deltas(3))) as client:
-            first = client.post(f"/{scope}/runs/r1").json()
-            second = client.post(f"/{scope}/runs/r1").json()
-            assert first == {"stream_id": "r1", "created": True}
-            assert second == {"stream_id": "r1", "created": False}
-            _, frames = _read(client, f"/{scope}/runs/r1/events")
-            assert [f["event"] for f in frames].count("delta") == 3  # one producer
+        settings_env()
+        key = _feed_key(name)
+        ids = _seed(real_redis, key, 5)
+        assert real_redis.xtrim(key, maxlen=3, approximate=False) == 3
+        with TestClient(_app(until=_is_end)) as client:
+            # A cursor older than the oldest entry: 200, not an error.
+            status, frames = _read(client, f"/feeds/{name}", {"Last-Event-ID": ids[0]})
+            assert status == 200 and _ids(frames) == ids[3:]
+            # A cursor that was itself trimmed, and no cursor at all.
+            _, frames = _read(client, f"/feeds/{name}", {"Last-Event-ID": ids[2]})
+            assert _ids(frames) == ids[3:]
+            _, frames = _read(client, f"/feeds/{name}")
+            assert _ids(frames) == ids[3:]
 
-    def test_cancel_stops_a_spawned_producer(
-        self, settings_env: Callable[..., None], real_redis: Any, scope: str
+    def test_a_deleted_entry_is_not_sent(
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
     ) -> None:
-        async def forever(writer: StreamWriter) -> None:
-            while True:
-                await writer.append("delta", {})
-                await asyncio.sleep(0.02)
+        settings_env()
+        key = _feed_key(name)
+        ids = _seed(real_redis, key, 5)
+        assert real_redis.xdel(key, ids[2]) == 1
+        with TestClient(_app(until=_is_end)) as client:
+            status, frames = _read(client, f"/feeds/{name}", {"Last-Event-ID": ids[0]})
+            assert status == 200
+            assert _ids(frames) == [ids[1], ids[3], ids[4], ids[5]]
+            # The deleted entry as the cursor: the rest still follows it.
+            _, frames = _read(client, f"/feeds/{name}", {"Last-Event-ID": ids[2]})
+            assert _ids(frames) == ids[3:]
 
-        with TestClient(_app(forever)) as client:
-            client.post(f"/{scope}/runs/r1")
-            _wait_for_entries(real_redis, _key(scope, "r1"), 3)  # start + 2 deltas
-            assert client.post(f"/{scope}/runs/r1/cancel").status_code == 204
-            _, frames = _read(client, f"/{scope}/runs/r1/events")
-            assert frames[-1]["event"] == "stream.end"
-            assert frames[-1]["data"] == {"reason": "cancelled"}
-            # A second cancel changes nothing.
-            assert client.post(f"/{scope}/runs/r1/cancel").status_code == 204
-            _, again = _read(client, f"/{scope}/runs/r1/events")
-            assert [f["data"] for f in again if f.get("data", {}).get("reason")] == [
-                {"reason": "cancelled"}
-            ]
+    def test_the_default_format(
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
+    ) -> None:
+        settings_env()
+        key = _feed_key(name)
+        named = real_redis.xadd(key, {"event": "delta", "data": '{"text":"hi"}'})
+        plain = real_redis.xadd(key, {"data": "just data"})
+        other = real_redis.xadd(key, {"kind": "raw", "n": "1"})
+        real_redis.xadd(key, {"event": "end", "data": ""})
+        with TestClient(_app(until=_is_end)) as client:
+            response = client.get(f"/feeds/{name}")
+            # The exact frame the design promises for an event/data entry.
+            assert f'id: {named}\nevent: delta\ndata: {{"text":"hi"}}\n\n' in (
+                response.text
+            )
+            frames = parse_sse(response.text)[1:]
+            assert frames[1] == {"id": plain, "data": "just data"}  # no event line
+            assert frames[2]["id"] == other and "event" not in frames[2]
+            assert json.loads(frames[2]["data"]) == {"kind": "raw", "n": "1"}
+            assert frames[3]["event"] == "end" and frames[3]["data"] == ""
 
-    @pytest.mark.parametrize(
-        ("raises", "expected"),
-        [
-            (None, {"reason": "done"}),
-            (RuntimeError("boom"), {"reason": "error", "code": "producer_error"}),
-        ],
-    )
-    def test_spawn_writes_the_end_with_its_reason(
+    def test_a_custom_format(
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
+    ) -> None:
+        settings_env()
+        key = _feed_key(name)
+        ids = [
+            real_redis.xadd(key, {"kind": "note", "text": f"n{i}"}) for i in range(2)
+        ]
+        ids.append(real_redis.xadd(key, {"event": "end"}))
+
+        def shout(entry: StreamEntry) -> SSEEvent:
+            # The id it sets is ignored: the SDK always sends the entry ID.
+            return SSEEvent(
+                entry.fields.get("text", "").upper(),
+                entry.fields.get("kind", "end"),
+                id="9-9",
+            )
+
+        with TestClient(_app(until=_is_end, format=shout)) as client:
+            _, frames = _read(client, f"/feeds/{name}")
+        assert frames == [
+            {"id": ids[0], "event": "note", "data": "N0"},
+            {"id": ids[1], "event": "note", "data": "N1"},
+            {"id": ids[2], "event": "end", "data": ""},
+        ]
+
+    def test_a_skipped_last_entry_still_ends_the_stream(
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
+    ) -> None:
+        settings_env()
+        ids = _seed(real_redis, _feed_key(name), 2)
+
+        def no_end(entry: StreamEntry) -> SSEEvent | None:
+            return None if _is_end(entry) else SSEEvent(entry.fields["data"])
+
+        with TestClient(_app(until=_is_end, format=no_end)) as client:
+            _, frames = _read(client, f"/feeds/{name}")
+            assert _ids(frames) == ids and "data" not in frames[-1]
+            again = client.get(f"/feeds/{name}", headers={"Last-Event-ID": ids[-1]})
+            assert again.status_code == 204
+
+    def test_an_entry_cannot_inject_a_frame(
         self,
         settings_env: Callable[..., None],
         real_redis: Any,
-        scope: str,
-        raises: Exception | None,
-        expected: dict[str, Any],
+        name: str,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
-        async def produce(writer: StreamWriter) -> None:
-            await writer.append("delta", {})
-            if raises is not None:
-                raise raises
+        # Another producer wrote these: the reader cannot refuse them.
+        settings_env()
+        key = _feed_key(name)
+        text = "line one\nid: 9-9\n\nevent: forged\r\ndata: more"
+        multi = real_redis.xadd(key, {"event": "note", "data": text})
+        bad = real_redis.xadd(key, {"event": "x\nid: 9-9\n\ndata: forged", "data": "d"})
+        long = real_redis.xadd(key, {"event": "e" * 129, "data": "d"})
+        end = real_redis.xadd(key, {"event": "end", "data": "{}"})
+        with TestClient(_app(until=_is_end)) as client:
+            response = client.get(f"/feeds/{name}")
+        frames = parse_sse(response.text)[1:]
+        # The data arrives whole, as one event, with CRLF read as one break.
+        assert frames[0] == {
+            "id": multi,
+            "event": "note",
+            "data": text.replace("\r\n", "\n"),
+        }
+        # An entry with an unsafe name is reduced to its ID: no event, and
+        # the client's cursor still moves past it.
+        assert frames[1:] == [
+            {"id": bad},
+            {"id": long},
+            {"id": end, "event": "end", "data": "{}"},
+        ]
+        # Nothing an entry carried became a line of its own.
+        lines = response.text.split("\n")
+        for forged in ("id: 9-9", "event: forged", "data: forged", "data: more"):
+            assert forged not in lines
+        assert caplog.text.count("event name would break its frame") == 2
 
-        with TestClient(_app(produce)) as client:
-            client.post(f"/{scope}/runs/r1")
-            _, frames = _read(client, f"/{scope}/runs/r1/events")
-            assert frames[-1]["event"] == "stream.end"
-            assert frames[-1]["data"] == expected
-
-    def test_an_error_code_attribute_is_reported(
-        self, settings_env: Callable[..., None], real_redis: Any, scope: str
+    def test_a_deadline_already_passed_is_401(
+        self,
+        settings_env: Callable[..., None],
+        real_redis: Any,
+        name: str,
+        sent: dict[str, int],
     ) -> None:
-        class ModelError(Exception):
-            code = "model_error"
-
-        async def produce(writer: StreamWriter) -> None:
-            raise ModelError
-
-        with TestClient(_app(produce)) as client:
-            client.post(f"/{scope}/runs/r1")
-            _, frames = _read(client, f"/{scope}/runs/r1/events")
-            assert frames[-1]["data"] == {"reason": "error", "code": "model_error"}
-
-    def test_own_finish_means_no_extra_end(
-        self, settings_env: Callable[..., None], real_redis: Any, scope: str
-    ) -> None:
-        with TestClient(_app(_deltas(1))) as client:
-            client.post(f"/{scope}/runs/r1")
-            _, frames = _read(client, f"/{scope}/runs/r1/events")
-            assert [f["event"] for f in frames] == ["delta", "message"]
-
-    def test_credential_deadline_and_connection_cap(
-        self, settings_env: Callable[..., None], real_redis: Any, scope: str
-    ) -> None:
+        settings_env()
+        _seed(real_redis, _feed_key(name), 1)
         with TestClient(_app()) as client:
-            client.post(f"/{scope}/runs/r1")
-            # A deadline already passed: 401 before the first byte.
-            assert (
-                client.get(f"/{scope}/runs/r1/events?expires_in=-1").status_code == 401
-            )
-            # A deadline during the stream: a credential_expired event.
-            _, frames = _read(client, f"/{scope}/runs/r1/events?expires_in=0.5")
-            assert frames[-1]["event"] == "stream.error"
-            assert frames[-1]["data"] == {"code": "credential_expired"}
+            sent.clear()
+            response = client.get(f"/feeds/{name}?expires_in=-1")
+            assert response.status_code == 401
+            assert response.json()["code"] == "credential_expired"
+            assert sent == {}  # answered before Redis
 
-        settings_env(stream_max_connection_duration=1)
-        other = f"{scope}-b"  # r1 still holds the first scope's slot
-        with TestClient(_app()) as client:
-            client.post(f"/{other}/runs/r2")
-            started = time.monotonic()
-            status, frames = _read(client, f"/{other}/runs/r2/events")
-            assert status == 200 and frames == []  # the cap closes with no event
-            assert time.monotonic() - started < 5
-
-    def test_deadlines_are_kept_between_heartbeats(
-        self, settings_env: Callable[..., None], real_redis: Any, scope: str
+    def test_a_deadline_ends_the_response_with_no_event(
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
     ) -> None:
         # The default 15 s heartbeat: the deadline cuts the blocking read
-        # short, so the stream closes on time and not at the next heartbeat.
+        # short, so the response closes on time and not at the next heartbeat.
+        settings_env()
+        ids = _seed(real_redis, _feed_key(name), 2, end=False)
+        app = _app()
+        with TestClient(app) as client:
+            started = time.monotonic()
+            status, frames = _read(client, f"/feeds/{name}?expires_in=0.5")
+            assert 0.4 <= time.monotonic() - started < 3
+            assert status == 200
+            # Nothing but the entries: no closing event, and no ping.
+            assert frames == _events(frames) and _ids(frames) == ids
+            assert app.state._redis_streams._readers == 0
+
+    def test_the_longest_connection_time_ends_the_response_with_no_event(
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
+    ) -> None:
         settings_env(stream_max_connection_duration=1)
-        with TestClient(_app()) as client:
-            client.post(f"/{scope}/runs/r1")
+        ids = _seed(real_redis, _feed_key(name), 2, end=False)
+        app = _app()
+        with TestClient(app) as client:
             started = time.monotonic()
-            _, frames = _read(client, f"/{scope}/runs/r1/events?expires_in=0.3")
-            assert frames[-1]["data"] == {"code": "credential_expired"}
-            assert time.monotonic() - started < 2
+            status, frames = _read(client, f"/feeds/{name}")
+            assert 0.9 <= time.monotonic() - started < 4
+            assert status == 200 and _ids(frames) == ids and len(frames) == 2
+            assert app.state._redis_streams._readers == 0
 
-            started = time.monotonic()
-            status, frames = _read(client, f"/{scope}/runs/r1/events")
-            assert status == 200 and frames == []
-            assert time.monotonic() - started < 2
-
-    def test_shutdown_ends_spawned_producers(
-        self, settings_env: Callable[..., None], real_redis: Any, scope: str
+    def test_at_the_reader_cap_503_costs_redis_nothing(
+        self,
+        settings_env: Callable[..., None],
+        real_redis: Any,
+        name: str,
+        sent: dict[str, int],
     ) -> None:
-        async def forever(writer: StreamWriter) -> None:
-            while True:
-                await writer.append("delta", {})
-                await asyncio.sleep(0.05)
+        settings_env(stream_max_readers=2)
+        _seed(real_redis, _feed_key(name), 1)
+        app = _app(until=_is_end)
+        with TestClient(app) as client:
+            assert client.get(f"/feeds/{name}").status_code == 200
+            app.state._redis_streams._readers = 2  # two live readers
+            sent.clear()
+            response = client.get(f"/feeds/{name}")
+            assert response.status_code == 503
+            assert response.headers["retry-after"] == "5"
+            assert response.json()["code"] == "stream_capacity_exceeded"
+            assert sent == {}  # not one command
+            # The count itself works: a reader under the cap does reach Redis.
+            app.state._redis_streams._readers = 0
+            assert client.get(f"/feeds/{name}").status_code == 200
+            assert sent["type"] == 1 and sent["exec"] == 1
+            assert app.state._redis_streams._readers == 0
 
-        with TestClient(_app(forever)) as client:
-            client.post(f"/{scope}/runs/r1")
-            _wait_for_entries(real_redis, _key(scope, "r1"), 2)  # the run is going
-        keys = _key(scope, "r1")
-        last = real_redis.xrevrange(keys, count=1)
-        assert last[0][1]["t"] == "stream.end"
-        assert json.loads(last[0][1]["d"]) == {"reason": "cancelled"}
-
-    def test_keys_follow_the_prefix_setting(
-        self, settings_env: Callable[..., None], real_redis: Any, scope: str
+    def test_refused_requests_hold_no_slot(
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
     ) -> None:
-        settings_env(prefix="myapp")
-        with TestClient(_app(_deltas(1))) as client:
-            client.post(f"/{scope}/runs/r1")
-            _read(client, f"/{scope}/runs/r1/events")
-        assert real_redis.exists(f"myapp:stream:{scope}:r1")
-        assert not real_redis.exists(f"redis:fastapi:stream:{scope}:r1")
-        # One key per run: nothing else under the prefix.
-        assert list(real_redis.scan_iter("myapp:*")) == [f"myapp:stream:{scope}:r1"]
+        settings_env(stream_max_readers=1)
+        ids = _seed(real_redis, _feed_key(name), 1)
+        real_redis.set(_feed_key(f"{name}x"), "not-a-stream")
+        app = _app(until=_is_end)
+        with TestClient(app) as client:
+            for _ in range(2):  # each would take the only slot for good
+                assert client.get(f"/feeds/{name}-none").status_code == 404
+                assert client.get(f"/feeds/{name}x").status_code == 500
+                assert client.get(
+                    f"/feeds/{name}?after=9999999999999-0"
+                ).status_code == (409)
+                assert client.get(f"/feeds/{name}?after=junk").status_code == 422
+                assert client.get(f"/feeds/{name}?expires_in=-1").status_code == 401
+                assert client.get(f"/feeds/{name}?after={ids[-1]}").status_code == 204
+                assert client.get(f"/feeds/{name}").status_code == 200
+            assert app.state._redis_streams._readers == 0
 
-    def test_a_number_that_never_landed_is_a_gap_frame(
-        self, settings_env: Callable[..., None], real_redis: Any, scope: str
+    def test_a_restarted_lifespan_serves_again(
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
     ) -> None:
-        # An append that fails after it was numbered leaves a hole in the
-        # sequence (test_an_append_after_a_failed_one_is_not_dropped shows the
-        # number is kept).  The client sees it as one stream.gap frame.
-        async def produce(writer: StreamWriter) -> None:
-            await writer.append("delta", {"i": 0})
-            writer._seq += 1  # what a failed append leaves behind
-            await writer.append("delta", {"i": 2})
-            await writer.finish("message", {})
-
-        with TestClient(_app(produce)) as client:
-            client.post(f"/{scope}/runs/r1")
-            _, frames = _read(client, f"/{scope}/runs/r1/events")
-        assert [f["event"] for f in frames] == [
-            "delta",
-            "stream.gap",
-            "delta",
-            "message",
-        ]
-        assert frames[1]["data"] == {"missing": 1}
-        assert "id" not in frames[1]  # the reader's own event is no cursor
+        settings_env()
+        _seed(real_redis, _feed_key(name), 1)
+        app = _app(until=_is_end)
+        for _ in range(2):
+            with TestClient(app) as client:
+                assert client.get(f"/feeds/{name}").status_code == 200
+            assert app.state._redis_streams._closing is True
 
     def test_a_revoked_session_fails_on_the_reconnect(
-        self, settings_env: Callable[..., None], real_redis: Any
+        self, settings_env: Callable[..., None], real_redis: Any, name: str
     ) -> None:
         # Access is checked when a connection opens; a session revoked while
         # it is open is caught when the client reconnects, which happens at
@@ -555,25 +640,16 @@ class TestHttp:
             session["user_id"] = "alex"
             return {}
 
-        @app.post("/runs/{run_id}")
-        async def start(
-            run_id: str, streams: StreamBackendDep, subject: str = Depends(subject_of)
-        ) -> Any:
-            writer = await streams.open(scope=f"user:{subject}", stream_id=run_id)
-            return {"stream_id": writer.stream_id}
-
-        @app.get("/runs/{run_id}/events")
-        async def events(
-            run_id: str,
-            request: Request,
-            streams: StreamBackendDep,
-            subject: str = Depends(subject_of),
+        @app.get("/notifications")
+        async def notifications(
+            request: Request, streams: StreamsDep, subject: str = Depends(subject_of)
         ) -> Any:
             return await streams.sse(
-                run_id,
+                streams.key("notify", name, subject),
                 request=request,
-                scope=f"user:{subject}",
-                expires_at=session_expiry(request),
+                start="last",
+                if_missing="wait",
+                deadline=session_expiry(request),
             )
 
         @app.delete("/sessions")
@@ -581,517 +657,564 @@ class TestHttp:
             return {"revoked": await store.revoke_all("alex")}
 
         with TestClient(app) as client:
+            assert client.get("/notifications").status_code == 401
             client.post("/sign-in")
-            assert client.post("/runs/r1").status_code == 200
-            status, frames = _read(client, "/runs/r1/events")
-            assert status == 200 and frames == []  # closed at the connection cap
+            status, frames = _read(client, "/notifications")
+            assert status == 200 and _events(frames) == []  # closed at the cap
             assert client.delete("/sessions").json()["revoked"] >= 1
-            assert client.get("/runs/r1/events").status_code == 401
+            assert client.get("/notifications").status_code == 401
 
 
 # ---------------------------------------------------------------------------
-# The backend directly
+# Live responses, read as they arrive
 # ---------------------------------------------------------------------------
 
 
-@requires_redis
-@requires_streams
-@pytest.mark.integration
-class TestBackend:
-    async def test_follow_reads_everything_and_stops_at_the_end(
-        self, backend: StreamBackend, scope: str
-    ) -> None:
-        writer = await backend.open(scope=scope, stream_id="r1")
-        for i in range(3):
-            await writer.append("delta", {"i": i})
-        final = await writer.finish("message", {"ok": True})
-        events = await collect(backend, "r1", scope)
-        assert [e.type for e in events] == ["delta"] * 3 + ["message"]
-        assert events[-1].final and events[-1].id == final
-        assert [e.data for e in events[:3]] == [{"i": 0}, {"i": 1}, {"i": 2}]
-
-    async def test_a_start_retried_after_the_run_ended_is_not_created(
-        self, backend: StreamBackend, scope: str, real_async_redis: Any
-    ) -> None:
-        writer = await backend.open(scope=scope, stream_id="r1")
-        await writer.append("delta", {})
-        await writer.finish("message", {})
-        keys = _key(scope, "r1")
-        ttl = await real_async_redis.ttl(keys)
-        retry = await backend.open(scope=scope, stream_id="r1")
-        assert retry.created is False
-        assert await real_async_redis.ttl(keys) <= ttl  # not extended again
-        with pytest.raises(ValueError, match="retried start"):
-            await retry.append("delta", {})
-        # Another run can start in the scope.
-        assert (await backend.open(scope=scope, stream_id="r2")).created is True
-
-    async def test_a_start_retried_while_the_run_goes_on_is_not_created(
-        self, backend: StreamBackend, scope: str, real_async_redis: Any
-    ) -> None:
-        writer = await backend.open(scope=scope, stream_id="r1")
-        await writer.append("delta", {})
-        retry = await backend.open(scope=scope, stream_id="r1")
-        assert retry.created is False
-        with pytest.raises(ValueError, match="retried start"):
-            await retry.append("delta", {})
-        await writer.append("delta", {})  # the run's own writer is unaffected
-        entries = await real_async_redis.xrange(_key(scope, "r1"))
-        shown = [f["t"] for _, f in entries if f["t"] != "stream.start"]
-        assert shown == ["delta", "delta"]
-
-    async def test_a_start_whose_reply_was_lost_is_not_created_twice(
-        self, backend: StreamBackend, scope: str, real_async_redis: Any
-    ) -> None:
-        # EXEC applied but its reply was lost: the retry finds the stream it
-        # made, so it reports a retried start; its second start entry is one
-        # readers skip.
-        original = real_async_redis.pipeline
-        calls = {"n": 0}
-
-        def pipeline(*args: Any, **kwargs: Any) -> Any:
-            pipe = original(*args, **kwargs)
-            calls["n"] += 1
-            if calls["n"] == 1:
-                execute = pipe.execute
-
-                async def flaky(*a: Any, **kw: Any) -> Any:
-                    await execute(*a, **kw)
-                    raise RedisTimeoutError("reply lost")  # applied, but unseen
-
-                pipe.execute = flaky
-            return pipe
-
-        real_async_redis.pipeline = pipeline  # type: ignore[method-assign]
-        try:
-            writer = await backend.open(scope=scope, stream_id="r1")
-        finally:
-            real_async_redis.pipeline = original  # type: ignore[method-assign]
-        assert calls["n"] == 2
-        assert writer.created is False
-        entries = await real_async_redis.xrange(_key(scope, "r1"))
-        assert {f["t"] for _, f in entries} == {"stream.start"}
-
-    async def test_concurrent_starts_of_one_run_create_it_once(
-        self, backend: StreamBackend, scope: str
-    ) -> None:
-        writers = await asyncio.gather(
-            *(backend.open(scope=scope, stream_id="r1") for _ in range(8))
-        )
-        assert sum(w.created for w in writers) == 1
-
-    async def test_shutdown_survives_a_lost_cancel(
-        self, backend: StreamBackend, scope: str, real_async_redis: Any
-    ) -> None:
-        # Python 3.10 and 3.11 asyncio.wait_for can lose a cancel that lands as
-        # a socket write completes; this producer loses the first one on purpose.
-        lost = {"n": 0}
-
-        async def loses_a_cancel(writer: StreamWriter) -> None:
-            while True:
-                try:
-                    await asyncio.sleep(0.02)
-                except asyncio.CancelledError:
-                    lost["n"] += 1
-                    if lost["n"] > 1:
-                        raise
-
-        writer = await backend.open(scope=scope, stream_id="r1")
-        backend.spawn(writer, loses_a_cancel)
-        await asyncio.sleep(0.05)
-        await asyncio.wait_for(backend.aclose(), 5)
-        assert lost["n"] == 2
-        last = await real_async_redis.xrevrange(_key(scope, "r1"), count=1)
-        assert last[0][1]["t"] == "stream.end"
-        assert json.loads(last[0][1]["d"]) == {"reason": "cancelled"}
-
-    async def test_shutdown_right_after_spawn_still_ends_the_stream(
-        self, backend: StreamBackend, scope: str, real_async_redis: Any
-    ) -> None:
-        async def forever(writer: StreamWriter) -> None:
-            while True:
-                await asyncio.sleep(0.02)
-
-        writer = await backend.open(scope=scope, stream_id="r1")
-        backend.spawn(writer, forever)
-        await asyncio.wait_for(backend.aclose(), 5)  # before the task has run
-        last = await real_async_redis.xrevrange(_key(scope, "r1"), count=1)
-        assert last[0][1]["t"] == "stream.end"
-        assert json.loads(last[0][1]["d"]) == {"reason": "cancelled"}
-
-    async def test_shutdown_gives_up_on_a_producer_that_never_stops(
+class TestLive:
+    async def test_replay_then_live_in_one_response(
         self,
-        backend: StreamBackend,
-        scope: str,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
+        streams: RedisStreams,
+        real_async_redis: Any,
+        key: str,
+        sent: dict[str, int],
     ) -> None:
-        import redis_fastapi.stream_backend as stream_backend
+        old = [await add(real_async_redis, key, {"data": f"old{i}"}) for i in range(3)]
+        sent.clear()
+        async with _Live(await streams.sse(key, request=_get())) as live:
+            frames = await live.until(lambda f: len(f) >= 3)
+            assert live.status == 200
+            assert _ids(frames) == old
+            # The replay page the connect transaction read is one send.
+            assert live.chunks[0].startswith("retry: ")
+            assert live.chunks[1].count("data: ") == 3
 
-        monkeypatch.setattr(stream_backend, "_SHUTDOWN_GRACE_SECONDS", 0.5)
-        stop = asyncio.Event()
+            new = [
+                await add(real_async_redis, key, {"data": f"new{i}"}) for i in range(2)
+            ]
+            frames = await live.until(lambda f: len(f) >= 5)
+            assert _ids(frames) == old + new
+            assert [f["data"] for f in frames[3:]] == ["new0", "new1"]
+            assert streams._readers == 1
+        assert streams._readers == 0  # the client dropped: the slot is free
+        # One transaction for the checks and the first page, then XREAD only:
+        # no second lookup between the replay and the live tail.
+        reads = sent.pop("xread")
+        assert 1 <= reads <= 4
+        assert sent == {
+            "multi": 1,
+            "type": 1,
+            "xinfo|stream": 1,
+            "xrange": 2,
+            "exec": 1,
+            "xadd": 2,
+        }
 
-        async def stubborn(writer: StreamWriter) -> None:
-            while not stop.is_set():
-                try:
-                    await asyncio.sleep(0.02)
-                except asyncio.CancelledError:
-                    pass  # never stops
+    async def test_the_longest_connection_time_ends_an_idle_response_by_itself(
+        self,
+        settings_env: Callable[..., None],
+        streams: RedisStreams,
+        real_async_redis: Any,
+        key: str,
+        sent: dict[str, int],
+    ) -> None:
+        # The HTTP test of the limit, in TestHttp, checks the response.  This
+        # one checks how it ends on a quiet stream with the default 15 s
+        # heartbeat: the blocking read gets the limit as its deadline and
+        # returns by itself, so no command is cancelled.
+        settings_env(stream_max_connection_duration=1)
+        assert get_settings().stream_heartbeat_interval == 15
+        old = await add(real_async_redis, key, {"data": "old"})
+        connection = await real_async_redis.client_id()
+        sent.clear()
 
-        writer = await backend.open(scope=scope, stream_id="r1")
-        task = backend.spawn(writer, stubborn)
-        await asyncio.sleep(0.05)  # the producer is running
         started = time.monotonic()
-        await asyncio.wait_for(backend.aclose(), 5)
-        assert time.monotonic() - started < 3
-        assert "did not stop" in caplog.text
-        stop.set()
-        await asyncio.wait_for(task, 5)
+        async with _Live(await streams.sse(key, request=_get())) as live:
+            await live.ended(timeout=5)
+            elapsed = time.monotonic() - started
+            assert live.task is not None
+            assert not live.task.cancelled() and live.task.exception() is None
 
-    async def test_append_after_finish_raises(
-        self, backend: StreamBackend, scope: str
+        assert 0.9 <= elapsed < 5
+        assert live.status == 200
+        assert _events(live.frames) == [{"id": old, "data": "old"}]  # no closing event
+        assert streams._readers == 0
+        # One read waited out the limit; it did not loop.
+        assert 1 <= sent.pop("xread") <= 2
+        assert sent == {
+            "multi": 1,
+            "type": 1,
+            "xinfo|stream": 1,
+            "xrange": 2,
+            "exec": 1,
+        }
+        # redis-py drops a connection whose command was cancelled.  The next
+        # command runs at once, on the connection the read used.
+        sent.clear()
+        started = time.monotonic()
+        assert await real_async_redis.client_id() == connection
+        assert await real_async_redis.xlen(key) == 1
+        assert time.monotonic() - started < 1
+        assert sent == {"xlen": 1}
+
+    async def test_start_last_sends_only_what_comes_after(
+        self, real_async_redis: Any, streams: RedisStreams, key: str
     ) -> None:
-        writer = await backend.open(scope=scope)
-        first = await writer.finish("message", {})
-        with pytest.raises(StreamFinished):
-            await writer.append("delta", {})
-        assert await writer.finish("message", {}) == first  # idempotent
+        old = [await add(real_async_redis, key, {"data": f"old{i}"}) for i in range(3)]
+        async with _Live(await streams.sse(key, request=_get(), start="last")) as live:
+            frames = await live.until(lambda f: len(f) >= 1)
+            assert frames == [{"id": old[-1]}]  # the resolved cursor, no event
+            new = await add(real_async_redis, key, {"data": "new"})
+            frames = await live.until(lambda f: len(f) >= 2)
+            assert frames[1] == {"id": new, "data": "new"}
 
-    async def test_a_producer_whose_end_failed_is_reported_lost(
-        self, settings_env: Callable[..., None], real_async_redis: Any, scope: str
+    async def test_start_last_a_client_that_drops_early_misses_nothing(
+        self, real_async_redis: Any, streams: RedisStreams, key: str
     ) -> None:
-        from redis_fastapi import StreamStoreError
+        await add(real_async_redis, key, {"data": "old"})
+        async with _Live(await streams.sse(key, request=_get(), start="last")) as live:
+            (frame,) = await live.until(lambda f: len(f) >= 1)
+            assert "data" not in frame
+            resolved = frame["id"]
+        # The client dropped before its first event.  Entries arrive now.
+        between = [
+            await add(real_async_redis, key, {"data": f"b{i}"}) for i in range(2)
+        ]
+        # It reconnects with the only ID it has, and gets what it missed.
+        request = _get(last_event_id=resolved)
+        async with _Live(await streams.sse(key, request=request, start="last")) as live:
+            frames = await live.until(lambda f: len(f) >= 2)
+            assert _ids(frames) == between
+        # Without that ID, "last" would resolve again, past those entries.
+        async with _Live(await streams.sse(key, request=_get(), start="last")) as live:
+            assert await live.until(lambda f: len(f) >= 1) == [{"id": between[-1]}]
 
-        settings_env(stream_heartbeat_interval=1, stream_silence_timeout=3)
-        backend = stream_backend(real_async_redis)
-        try:
-            writer = await backend.open(scope=scope, stream_id="r1")
-
-            async def unreachable(type: str, data: Any) -> str:
-                raise StreamStoreError("Redis did not answer")
-
-            writer._end = unreachable  # type: ignore[method-assign]
-            await asyncio.wait_for(backend.spawn(writer, _deltas(1, final=False)), 5)
-            events = await asyncio.wait_for(collect(backend, "r1", scope), 5)
-        finally:
-            await backend.aclose()
-        assert events[-1].data == {"reason": "producer_lost"}
-
-    async def test_finish_after_a_reader_ended_the_run_adds_nothing(
-        self, settings_env: Callable[..., None], real_async_redis: Any, scope: str
+    async def test_skipped_entries_move_the_cursor_and_are_not_replayed(
+        self, real_async_redis: Any, streams: RedisStreams, key: str
     ) -> None:
-        settings_env(stream_heartbeat_interval=1, stream_silence_timeout=3)
-        stalled = stream_backend(real_async_redis)
-        writer = await stalled.open(scope=scope, stream_id="r1")
-        reader = stream_backend(real_async_redis)
-        events = await asyncio.wait_for(collect(reader, "r1", scope), 10)
-        assert events[-1].data == {"reason": "producer_lost"}
-        # The stalled producer comes back: it gets the reader's end.
-        assert await writer.finish("message", {"late": True}) == events[-1].id
-        entries = await real_async_redis.xrange(_key(scope, "r1"))
-        assert [f["t"] for _, f in entries if f.get("f") == "1"] == ["stream.end"]
+        kept = await add(real_async_redis, key, {"event": "delta", "data": "a"})
+        await add(real_async_redis, key, {"event": "internal", "data": "x"})
+        hidden = await add(real_async_redis, key, {"event": "internal", "data": "y"})
+        formatted: list[str] = []
 
-    async def test_a_retried_append_after_a_timeout_stores_one_entry(
-        self, backend: StreamBackend, scope: str, real_async_redis: Any
+        def public(entry: StreamEntry) -> SSEEvent | None:
+            formatted.append(entry.id)
+            if entry.fields["event"] == "internal":
+                return None
+            return SSEEvent(entry.fields["data"], entry.fields["event"])
+
+        response = await streams.sse(key, request=_get(), format=public)
+        async with _Live(response) as live:
+            frames = await live.until(lambda f: len(f) >= 2)
+            # The event, then one id-only frame for the skipped entries.
+            assert frames == [
+                {"id": kept, "event": "delta", "data": "a"},
+                {"id": hidden},
+            ]
+            assert len(formatted) == 3
+
+            # Skipped live entries move the cursor too, one frame per read.
+            live_hidden = await add(
+                real_async_redis, key, {"event": "internal", "data": "z"}
+            )
+            frames = await live.until(lambda f: len(f) >= 3)
+            assert frames[2] == {"id": live_hidden}
+
+        # The client's cursor is the last entry read, so a reconnect reads
+        # none of the skipped entries again.
+        formatted.clear()
+        later = await add(real_async_redis, key, {"event": "delta", "data": "b"})
+        request = _get(last_event_id=live_hidden)
+        response = await streams.sse(key, request=request, format=public)
+        async with _Live(response) as live:
+            frames = await live.until(lambda f: len(f) >= 1)
+            assert frames == [{"id": later, "event": "delta", "data": "b"}]
+        assert formatted == [later]
+
+    async def test_a_cursor_beats_start_last(
+        self, real_async_redis: Any, streams: RedisStreams, key: str
     ) -> None:
-        writer = await backend.open(scope=scope, stream_id="r1")
-        original = real_async_redis.execute_command
-        calls = {"n": 0}
+        ids = [await add(real_async_redis, key, {"data": str(i)}) for i in range(3)]
+        request = _get(query=f"after={ids[0]}")
+        async with _Live(await streams.sse(key, request=request, start="last")) as live:
+            frames = await live.until(lambda f: len(f) >= 2)
+            assert _ids(frames) == ids[1:]  # and no id-only frame first
 
-        async def flaky(*args: Any, **kwargs: Any) -> Any:
-            result = await original(*args, **kwargs)
-            calls["n"] += 1
-            if calls["n"] == 1:
-                raise RedisTimeoutError("reply lost")  # applied, but unseen
-            return result
-
-        real_async_redis.execute_command = flaky  # type: ignore[method-assign]
-        try:
-            entry_id = await writer.append("delta", {"once": True})
-        finally:
-            real_async_redis.execute_command = original  # type: ignore[method-assign]
-        assert calls["n"] == 2
-        entries = await real_async_redis.xrange(_key(scope, "r1"))
-        events = [stored for stored, f in entries if f["t"] != "stream.start"]
-        assert events == [entry_id]
-
-    async def test_an_append_after_a_failed_one_is_not_dropped(
-        self, backend: StreamBackend, scope: str, real_async_redis: Any
+    async def test_if_missing_wait_follows_a_key_that_appears_later(
+        self, streams: RedisStreams, real_async_redis: Any, key: str
     ) -> None:
-        # The first append lands but every reply is lost, so it fails.  The
-        # next append must not reuse its sequence number: Redis would return
-        # the first event's ID and drop the second.
-        from redis_fastapi import StreamStoreError
+        with pytest.raises(StreamNotFound):
+            await streams.sse(key, request=_get())
+        response = await streams.sse(key, request=_get(), if_missing="wait")
+        async with _Live(response) as live:
+            await live.until(lambda f: live.status == 200)
+            assert live.frames == []
+            assert await real_async_redis.exists(key) == 0  # a reader never writes
+            first = await add(real_async_redis, key, {"data": "first"})
+            frames = await live.until(lambda f: len(f) >= 1)
+            assert frames == [{"id": first, "data": "first"}]
 
-        writer = await backend.open(scope=scope, stream_id="r1")
-        original = real_async_redis.execute_command
-
-        async def unanswered(*args: Any, **kwargs: Any) -> Any:
-            await original(*args, **kwargs)
-            raise RedisTimeoutError("reply lost")
-
-        real_async_redis.execute_command = unanswered  # type: ignore[method-assign]
-        try:
-            with pytest.raises(StreamStoreError):
-                await writer.append("delta", {"n": 1})
-        finally:
-            real_async_redis.execute_command = original  # type: ignore[method-assign]
-        await writer.append("delta", {"n": 2})
-        entries = await real_async_redis.xrange(_key(scope, "r1"))
-        events = [json.loads(f["d"]) for _, f in entries if f["t"] == "delta"]
-        assert events == [{"n": 1}, {"n": 2}]
-
-    async def test_a_redis_outage_is_not_the_producers_silence(
-        self, settings_env: Callable[..., None], real_async_redis: Any, scope: str
+    async def test_wait_with_start_last_on_a_missing_key(
+        self, real_async_redis: Any, streams: RedisStreams, key: str
     ) -> None:
-        from redis.exceptions import ConnectionError as RedisConnectionError
+        response = await streams.sse(
+            key, request=_get(), if_missing="wait", start="last"
+        )
+        async with _Live(response) as live:
+            assert await live.until(lambda f: len(f) >= 1) == [{"id": "0-0"}]
+        first = await add(real_async_redis, key, {"data": "first"})
+        request = _get(last_event_id="0-0")
+        response = await streams.sse(
+            key, request=request, if_missing="wait", start="last"
+        )
+        async with _Live(response) as live:
+            frames = await live.until(lambda f: len(f) >= 1)
+            assert frames == [{"id": first, "data": "first"}]
 
-        settings_env(stream_heartbeat_interval=1, stream_silence_timeout=3)
-        backend = stream_backend(real_async_redis)
-        writer = await backend.open(scope=scope, stream_id="r1")
+    async def test_wait_keeps_the_cursor_of_a_missing_key(
+        self, streams: RedisStreams, key: str
+    ) -> None:
+        # The key expired or is not there yet: no 409, whatever the cursor.
+        far = f"{int(time.time() * 1000) + 10**9}-0"
+        async with await streams.read(key, after=far, if_missing="wait") as waiting:
+            assert waiting.cursor == far and waiting.ended_by is None
+
+    async def test_a_quiet_stream_gets_pings(
+        self,
+        real_async_redis: Any,
+        settings_env: Callable[..., None],
+        streams: RedisStreams,
+        key: str,
+    ) -> None:
+        settings_env(stream_heartbeat_interval=1)
+        first = await add(real_async_redis, key, {"data": "a"})
+        async with _Live(await streams.sse(key, request=_get())) as live:
+            started = time.monotonic()
+            frames = await live.until(lambda f: len(f) >= 2)
+            assert frames == [{"id": first, "data": "a"}, {"comment": ": ping"}]
+            assert 0.8 <= time.monotonic() - started < 3
+            assert live.chunks[-1] == ": ping\n\n"
+
+    async def test_a_slow_consumer_is_closed_and_resumes_from_its_last_entry(
+        self,
+        real_async_redis: Any,
+        settings_env: Callable[..., None],
+        streams: RedisStreams,
+        key: str,
+    ) -> None:
+        # Closed by the send timeout, a client reconnects with the last ID it
+        # received and gets exactly what came after it.
+        settings_env(stream_send_timeout=1)
+        for i in range(3):
+            await add(real_async_redis, key, {"data": str(i)})
+        received: list[bytes] = []
+        got_page = asyncio.Event()
+
+        async def stalled(message: Any) -> None:
+            if message["type"] == "http.response.body" and message.get("body"):
+                received.append(message["body"])
+                if len(received) == 2:  # the retry line, then the replay page
+                    got_page.set()
+                if len(received) == 3:
+                    await asyncio.sleep(3600)  # the client stopped reading
+
+        response = await streams.sse(key, request=_get())
+        serving = asyncio.ensure_future(response(_ASGI, _wait_forever, stalled))
+        await asyncio.wait_for(got_page.wait(), 5)
+        missed = await add(real_async_redis, key, {"data": "3"})  # the send that stalls
+        started = time.monotonic()
+        await asyncio.wait_for(serving, 5)  # closed by the send timeout
+        assert 0.8 <= time.monotonic() - started < 4
+        assert streams._readers == 0
+
+        last_seen = _ids(parse_sse(received[1].decode()))[-1]
+        entries = await collect(streams, key, 1, after=last_seen)
+        assert [(e.id, e.fields["data"]) for e in entries] == [(missed, "3")]
+
+    async def test_shutdown_ends_a_live_response_at_its_next_read(
+        self,
+        real_async_redis: Any,
+        settings_env: Callable[..., None],
+        streams: RedisStreams,
+        key: str,
+    ) -> None:
+        settings_env(stream_heartbeat_interval=1)
+        first = await add(real_async_redis, key, {"data": "a"})
+        async with _Live(await streams.sse(key, request=_get())) as live:
+            await live.until(lambda f: len(f) >= 1)
+            await streams.aclose()
+            started = time.monotonic()
+            await live.ended()  # at most one blocking read later
+            assert time.monotonic() - started < 3
+            assert _ids(live.frames) == [first]
+            assert _events(live.frames)[-1]["data"] == "a"  # no closing event
+        assert streams._readers == 0
+        with pytest.raises(StreamCapacityExceeded):
+            await streams.sse(key, request=_get())
+
+    async def test_a_reader_cap_refuses_then_frees(
+        self,
+        real_async_redis: Any,
+        settings_env: Callable[..., None],
+        streams: RedisStreams,
+        key: str,
+    ) -> None:
+        settings_env(stream_max_readers=1)
+        await add(real_async_redis, key, {"data": "a"})
+        async with _Live(await streams.sse(key, request=_get())) as live:
+            await live.until(lambda f: len(f) >= 1)
+            with pytest.raises(StreamCapacityExceeded):
+                await streams.sse(key, request=_get())
+            with pytest.raises(StreamCapacityExceeded):
+                await streams.read(key)
+        # The first client dropped: the slot is free again.
+        async with _Live(await streams.sse(key, request=_get())) as live:
+            await live.until(lambda f: len(f) >= 1)
+            assert live.status == 200
+
+    async def test_redis_down_past_the_retry_window_closes_with_no_event(
+        self,
+        settings_env: Callable[..., None],
+        streams: RedisStreams,
+        real_async_redis: Any,
+        key: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # The outage is simulated: the client's xread raises ConnectionError.
+        # No connection to Redis is dropped.
+        settings_env(stream_read_retry_window=0)
+        first = await add(real_async_redis, key, {"data": "a"})
+        response = await streams.sse(key, request=_get())
+
+        async def down(*args: Any, **kwargs: Any) -> Any:
+            raise RedisConnectionError("Redis is down")
+
+        monkeypatch.setattr(real_async_redis, "xread", down)
+        async with _Live(response) as live:
+            await live.ended()  # no error reaches the server
+            assert live.frames == [{"id": first, "data": "a"}]
+        assert streams._readers == 0
+
+
+# ---------------------------------------------------------------------------
+# read(): the transport-neutral iterator
+# ---------------------------------------------------------------------------
+
+
+class TestRead:
+    async def test_replay_then_live_in_one_iterator(
+        self, real_async_redis: Any, streams: RedisStreams, key: str
+    ) -> None:
+        old = [await add(real_async_redis, key, {"n": str(i)}) for i in range(2)]
+        async with await streams.read(key) as entries:
+            assert entries.cursor == "0-0"
+            assert [(await _next(entries)).id for _ in old] == old
+            waiting = asyncio.ensure_future(_next(entries))
+            await asyncio.sleep(0.05)
+            assert not waiting.done()  # caught up: it waits for the next entry
+            live = await add(real_async_redis, key, {"n": "2"})
+            entry = await waiting
+            assert entry == StreamEntry(live, {"n": "2"})
+            assert entries.cursor == live and entries.ended_by is None
+        assert entries.ended_by == "closed" and streams._readers == 0
+
+    async def test_resume_after_a_cursor(
+        self, real_async_redis: Any, streams: RedisStreams, key: str
+    ) -> None:
+        ids = [await add(real_async_redis, key, {"n": str(i)}) for i in range(4)]
+        entries = await collect(streams, key, 2, after=ids[1])
+        assert [e.id for e in entries] == ids[2:]
+        # The last entry as the cursor is not ahead: it waits for the next.
+        async with await streams.read(key, after=ids[-1]) as waiting:
+            assert waiting.cursor == ids[-1]
+            with pytest.raises(asyncio.TimeoutError):
+                await _next(waiting, timeout=0.1)
+
+    async def test_start_last_begins_at_the_last_generated_id(
+        self,
+        streams: RedisStreams,
+        real_async_redis: Any,
+        key: str,
+        sent: dict[str, int],
+    ) -> None:
+        ids = [await add(real_async_redis, key, {"n": str(i)}) for i in range(3)]
+        # The last entry is gone, but its ID is still the stream's last.
+        await real_async_redis.xdel(key, ids[-1])
+        sent.clear()
+        async with await streams.read(key, start="last") as entries:
+            # The cursor is known before the first read: no "$".
+            assert entries.cursor == ids[-1]
+            assert sent == {"multi": 1, "type": 1, "xinfo|stream": 1, "exec": 1}
+            new = await add(real_async_redis, key, {"n": "new"})
+            assert (await _next(entries)).id == new
+
+    async def test_the_checks_run_before_the_first_entry(
+        self, streams: RedisStreams, real_async_redis: Any, key: str
+    ) -> None:
+        with pytest.raises(StreamNotFound):
+            await streams.read(key)
+        with pytest.raises(StreamInvalidCursor):
+            await streams.read(key, after="$")
+        with pytest.raises(StreamCredentialExpired):
+            await streams.read(
+                key, deadline=datetime.now(timezone.utc) - timedelta(seconds=1)
+            )
+        last = await add(real_async_redis, key, {"n": "0"})
+        ms, seq = last.split("-")
+        with pytest.raises(StreamCursorAhead):
+            await streams.read(key, after=f"{ms}-{int(seq) + 1}")
+        await real_async_redis.set(f"{key}:text", "not-a-stream")
+        with pytest.raises(StreamWrongType):
+            await streams.read(f"{key}:text")
+        with pytest.raises(StreamWrongType):
+            await streams.read(f"{key}:text", if_missing="wait", start="last")
+        assert streams._readers == 0  # no refused read holds a slot
+
+    async def test_until_yields_the_entry_then_ends(
+        self, real_async_redis: Any, streams: RedisStreams, key: str
+    ) -> None:
+        ids = [await add(real_async_redis, key, {"event": "delta", "data": "x"})]
+        ids.append(await add(real_async_redis, key, {"event": "end", "data": "x"}))
+        await add(real_async_redis, key, {"event": "late", "data": "x"})
+        subscription = await streams.read(key, until=_is_end)
+        seen = [entry.id async for entry in subscription]  # type: ignore[union-attr]
+        assert seen == ids
+        assert subscription.ended_by == "until" and subscription.cursor == ids[-1]
+        assert streams._readers == 0
+
+        # A reconnect whose cursor is that entry is over before it begins.
+        again = await streams.read(key, after=ids[-1], until=_is_end)
+        assert again.ended_by == "until" and streams._readers == 0
+        assert [entry async for entry in again] == []
+        # Without until, the same cursor just reads on.
+        (late,) = await collect(streams, key, 1, after=ids[-1])
+        assert late.fields["event"] == "late"
+
+    async def test_until_matches_a_live_entry(
+        self, real_async_redis: Any, streams: RedisStreams, key: str
+    ) -> None:
+        await add(real_async_redis, key, {"event": "delta", "data": "x"})
+        subscription = await streams.read(key, until=_is_end)
+        await _next(subscription)
+        waiting = asyncio.ensure_future(_next(subscription))
+        end = await add(real_async_redis, key, {"event": "end", "data": "x"})
+        assert (await waiting).id == end
+        with pytest.raises(StopAsyncIteration):
+            await _next(subscription)
+        assert subscription.ended_by == "until" and streams._readers == 0
+
+    async def test_skip_hides_entries_and_moves_the_cursor(
+        self, real_async_redis: Any, streams: RedisStreams, key: str
+    ) -> None:
+        ids = [
+            await add(real_async_redis, key, {"event": event, "data": "x"})
+            for event in ("delta", "internal", "internal")
+        ]
+
+        def internal(entry: StreamEntry) -> bool:
+            return entry.fields["event"] == "internal"
+
+        async with await streams.read(key, skip=internal) as entries:
+            assert (await _next(entries)).id == ids[0]
+            with pytest.raises(asyncio.TimeoutError):
+                await _next(entries, timeout=0.2)
+            assert entries.cursor == ids[-1]  # the last entry read
+
+    async def test_a_deadline_ends_the_iteration_between_heartbeats(
+        self, real_async_redis: Any, streams: RedisStreams, key: str
+    ) -> None:
+        # The default 15 s heartbeat: the deadline bounds the blocking read.
+        await add(real_async_redis, key, {"n": "0"})
+        deadline = datetime.now(timezone.utc) + timedelta(seconds=0.4)
+        started = time.monotonic()
+        subscription = await streams.read(key, deadline=deadline, ticks=True)
+        items = [item async for item in subscription]
+        assert 0.3 <= time.monotonic() - started < 3
+        # The read the deadline cut short yields no tick.
+        assert [type(item) for item in items] == [StreamEntry]
+        assert subscription.ended_by == "deadline" and streams._readers == 0
+
+    async def test_fields_of_any_supported_type_come_back_as_text(
+        self, real_async_redis: Any, streams: RedisStreams, key: str
+    ) -> None:
+        entry_id = await add(
+            real_async_redis,
+            key,
+            {"text": "ä", "raw": b"\xc3\xa4", "count": 3, "ratio": 0.5},
+        )
+        (entry,) = await collect(streams, key, 1)
+        assert entry == StreamEntry(
+            entry_id, {"text": "ä", "raw": "ä", "count": "3", "ratio": "0.5"}
+        )
+
+    async def test_leaving_early_closes_for_good(
+        self, real_async_redis: Any, streams: RedisStreams, key: str
+    ) -> None:
+        for i in range(3):
+            await add(real_async_redis, key, {"n": str(i)})
+        subscription = await streams.read(key)
+        async with subscription:
+            async for entry in subscription:
+                assert isinstance(entry, StreamEntry) and entry.fields == {"n": "0"}
+                break
+        assert [entry async for entry in subscription] == []
+        assert streams._readers == 0
+
+
+class TestTicks:
+    @pytest.fixture()
+    async def quiet(
+        self,
+        real_async_redis: Any,
+        settings_env: Callable[..., None],
+        streams: RedisStreams,
+        key: str,
+    ) -> AsyncIterator[StreamSubscription]:
+        """A subscription on a quiet stream, with a one-second heartbeat."""
+        settings_env(stream_heartbeat_interval=1)
+        await add(real_async_redis, key, {"n": "0"})
+        subscription = await streams.read(key, start="last", ticks=True)
+        yield subscription
+        await subscription.aclose()
+
+    async def test_one_tick_per_empty_read_growing_until_an_entry(
+        self,
+        quiet: StreamSubscription,
+        streams: RedisStreams,
+        real_async_redis: Any,
+        key: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # Counted here and not on the server: over two seconds, any other
+        # user of the server would change its command statistics.
         original = real_async_redis.xread
-        outage_ends = time.monotonic() + 4  # longer than the silence timeout
+        reads = 0
 
-        async def flaky(*args: Any, **kwargs: Any) -> Any:
-            if time.monotonic() < outage_ends:
-                raise RedisConnectionError("unreachable")
+        async def counted(*args: Any, **kwargs: Any) -> Any:
+            nonlocal reads
+            reads += 1
             return await original(*args, **kwargs)
 
-        async def produce_after_the_outage() -> None:
-            # Long after the last entry, but within a silence timeout of
-            # reachable Redis: only the reset after the outage keeps it alive.
-            await asyncio.sleep(max(0.0, outage_ends - time.monotonic()) + 2)
-            await writer.append("delta", {})
-            await writer.finish("message", {})
+        monkeypatch.setattr(real_async_redis, "xread", counted)
+        first, second = await _next(quiet), await _next(quiet)
+        assert isinstance(first, StreamTick) and isinstance(second, StreamTick)
+        assert reads == 2  # one tick per empty read
+        assert 0.8 <= first.quiet_for < 1.7
+        assert 1.8 <= second.quiet_for < 2.7  # it grows across empty reads
 
-        real_async_redis.xread = flaky  # type: ignore[method-assign]
-        try:
-            producing = asyncio.create_task(produce_after_the_outage())
-            events = await asyncio.wait_for(collect(backend, "r1", scope), 15)
-            await producing
-        finally:
-            real_async_redis.xread = original  # type: ignore[method-assign]
-            await backend.aclose()
-        assert [e.type for e in events] == ["delta", "message"]
+        await add(real_async_redis, key, {"n": "1"})
+        assert isinstance(await _next(quiet), StreamEntry)
+        after = await _next(quiet)
+        # Three seconds since the read began, but one since the entry.
+        assert isinstance(after, StreamTick) and 0.8 <= after.quiet_for < 1.7
 
-    async def test_a_writer_stops_at_stream_maxlen(
-        self, settings_env: Callable[..., None], real_async_redis: Any, scope: str
-    ) -> None:
-        settings_env(stream_maxlen=3)
-        backend = stream_backend(real_async_redis)
-        writer = await backend.open(scope=scope, stream_id="r1")
-        for n in range(3):
-            await writer.append("delta", {"n": n})
-        with pytest.raises(ValueError, match="stream_maxlen"):
-            await writer.append("delta", {"n": 3})
-        await writer.finish("message", {})  # the end always fits
-        events = await collect(backend, "r1", scope)
-        assert [e.type for e in events] == ["delta"] * 3 + ["message"]
-
-    async def test_a_runaway_spawned_producer_ends_as_an_error(
-        self, settings_env: Callable[..., None], real_async_redis: Any, scope: str
-    ) -> None:
-        settings_env(stream_maxlen=5)
-        backend = stream_backend(real_async_redis)
-
-        async def runaway(writer: StreamWriter) -> None:
-            while True:
-                await writer.append("delta", {})
-
-        try:
-            writer = await backend.start(runaway, scope=scope, stream_id="r1")
-            assert writer._task is not None
-            await asyncio.wait_for(writer._task, 5)
-        finally:
-            await backend.aclose()
-        events = await collect(backend, "r1", scope)
-        assert events[-1].data == {"reason": "error", "code": "producer_error"}
-
-    async def test_a_held_retry_never_duplicates_an_event(
-        self, backend: StreamBackend, scope: str, real_async_redis: Any
-    ) -> None:
-        # The first append lands, its reply is held, then lost.  Redis keeps
-        # 100 IDMP pairs per writer: had 150 other appends from this writer
-        # passed it meanwhile, its pair would be gone and the retry would
-        # store the event twice.  Appends go one at a time, so none pass it.
-        writer = await backend.open(scope=scope, stream_id="r1")
-        original = real_async_redis.execute_command
-        held = {"done": False}
-
-        async def held_then_lost(*args: Any, **kwargs: Any) -> Any:
-            result = await original(*args, **kwargs)
-            if not held["done"] and args[0] == "XADD":
-                held["done"] = True
-                await asyncio.sleep(0.3)  # others would run here
-                raise RedisTimeoutError("reply lost")
-            return result
-
-        real_async_redis.execute_command = held_then_lost  # type: ignore[method-assign]
-        try:
-            await asyncio.gather(
-                writer.append("delta", {"n": -1}),
-                *(writer.append("delta", {"n": n}) for n in range(150)),
-            )
-        finally:
-            real_async_redis.execute_command = original  # type: ignore[method-assign]
-        entries = await real_async_redis.xrange(_key(scope, "r1"))
-        payloads = [json.loads(f["d"]) for _, f in entries if f["t"] == "delta"]
-        assert payloads.count({"n": -1}) == 1
-        assert len(payloads) == 151
-
-    async def test_a_late_append_after_expiry_does_not_recreate_the_stream(
-        self, backend: StreamBackend, scope: str, real_async_redis: Any
-    ) -> None:
-        writer = await backend.open(scope=scope, stream_id="r1")
-        await writer.append("delta", {})
-        keys = _key(scope, "r1")
-        await real_async_redis.delete(keys)
-        with pytest.raises(StreamExpired):
-            await writer.append("delta", {})
-        assert not await real_async_redis.exists(keys)
-
-    async def test_an_expired_run_is_404(
+    async def test_a_failed_read_resets_quiet_for_and_yields_no_tick(
         self,
-        settings_env: Callable[..., None],
+        quiet: StreamSubscription,
         real_async_redis: Any,
-        scope: str,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        settings_env()
-        backend = StreamBackend(lambda: real_async_redis)
-        backend._supported = True
-        writer = await backend.open(scope=scope, stream_id="r1")
-        await writer.append("delta", {})
-        await writer.finish("message", {})
-        keys = _key(scope, "r1")
-        assert about(await real_async_redis.ttl(keys), 120)
-        await aexpire_now(real_async_redis, keys)  # stream_done_ttl ran out
-        with pytest.raises(StreamNotFound):
-            await collect(backend, "r1", scope)
-
-    async def test_a_run_with_no_events_yet_shows_nothing_before_the_first(
-        self, backend: StreamBackend, scope: str
-    ) -> None:
-        # The start entry is in the stream and never shown: a reader on a
-        # fresh run waits, and its first event is the producer's first.
-        writer = await backend.open(scope=scope, stream_id="r1")
-        async with await backend.follow("r1", scope=scope) as reader:
-            waiting = asyncio.create_task(anext(reader))
-            await asyncio.sleep(0.1)
-            assert not waiting.done()
-            await writer.append("delta", {"i": 0})
-            assert (await asyncio.wait_for(waiting, 5)).data == {"i": 0}
-
-    async def test_history_removed_outside_the_sdk_is_410(
-        self, backend: StreamBackend, real_async_redis: Any, scope: str
-    ) -> None:
-        # The SDK never trims a run; something else - an operator's XTRIM -
-        # still can, and a reader must not replay a history with a hole in it.
-        writer = await backend.open(scope=scope, stream_id="r1")
-        first = await writer.append("delta", {"n": 0})
-        for n in range(1, 300):
-            await writer.append("delta", {"n": n})
-        await writer.finish("message", {})
-        await real_async_redis.xtrim(_key(scope, "r1"), maxlen=10, approximate=False)
-        with pytest.raises(StreamExpired):
-            await collect(backend, "r1", scope, after=first)
-        with pytest.raises(StreamExpired):
-            await collect(backend, "r1", scope)  # no cursor means 0-0
-
-    async def test_a_trim_during_the_read_is_a_gap_event(
-        self,
-        settings_env: Callable[..., None],
-        real_async_redis: Any,
-        scope: str,
-    ) -> None:
-        settings_env(stream_replay_page=2)
-        backend = StreamBackend(lambda: real_async_redis)
-        backend._supported = True
-        writer = await backend.open(scope=scope, stream_id="r1")
-        for n in range(6):
-            await writer.append("delta", {"n": n})
-        plan = await backend._prepare("r1", scope=scope, after=None)
-        assert plan is not None and len(plan.first) == 2
-        # Entries 3 and 4 vanish while the reader is between pages.
-        keys = _key(scope, "r1")
-        entries = await real_async_redis.xrange(keys)
-        # entries[0] is stream.start, so these are the third and fourth deltas.
-        await real_async_redis.xdel(keys, entries[3][0], entries[4][0])
-        await writer.finish("message", {})
-        seen = [backend._event(e) for e in await _flatten(backend._pages(plan)) if e]
-        assert [(e.type, e.data) for e in seen[:3]] == [
-            ("delta", {"n": 0}),
-            ("delta", {"n": 1}),
-            ("stream.gap", {"missing": 2}),
-        ]
-        assert seen[-1].final
-
-    async def test_open_gives_the_run_its_lifetime(
-        self, backend: StreamBackend, scope: str, real_async_redis: Any
-    ) -> None:
-        await backend.open(scope=scope, stream_id="r1")
-        lifetime = get_settings().stream_max_run
-        assert about(await real_async_redis.ttl(_key(scope, "r1")), lifetime)
-
-    async def test_an_append_leaves_the_ttls_alone(
-        self, backend: StreamBackend, scope: str, real_async_redis: Any
-    ) -> None:
-        writer = await backend.open(scope=scope, stream_id="r1")
-        keys = _key(scope, "r1")
-        await real_async_redis.expire(keys, 2000)
-        await writer.append("delta", {})
-        assert about(await real_async_redis.ttl(keys), 2000)
-
-    async def test_max_readers_answers_503(
-        self,
-        settings_env: Callable[..., None],
-        real_async_redis: Any,
-        scope: str,
-    ) -> None:
-        # TestClient runs a streaming response to its end before returning,
-        # so two readers cannot overlap through it; drive ASGI directly.
-        settings_env(stream_max_readers=1)
-        backend = StreamBackend(lambda: real_async_redis)
-        backend._supported = True
-        await backend.open(scope=scope, stream_id="r1")
-        request = _get()
-        first = await backend.sse("r1", request=request, scope=scope)
-        second = await backend.sse("r1", request=request, scope=scope)
-        asgi = _ASGI
-        sent: list[Any] = []
-        receive = _wait_forever
-
-        async def discard(message: Any) -> None:
-            return None
-
-        async def keep(message: Any) -> None:
-            sent.append(message)
-
-        running = asyncio.create_task(first(asgi, receive, discard))
-        await asyncio.sleep(0.1)
-        await second(asgi, receive, keep)
-        assert sent[0]["status"] == 503
-        running.cancel()
-        await asyncio.gather(running, return_exceptions=True)
-        # The slot is free again: a third reader streams.
-        third = await backend.sse("r1", request=request, scope=scope)
-        assert third.status_code == 200
-        sent.clear()
-        serving = asyncio.create_task(third(asgi, receive, keep))
-        await asyncio.sleep(0.1)
-        assert sent[0]["status"] == 200
-        serving.cancel()
-        await asyncio.gather(serving, return_exceptions=True)
-
-    async def test_a_failed_read_is_retried(
-        self, backend: StreamBackend, scope: str, real_async_redis: Any
-    ) -> None:
-        from redis.exceptions import ConnectionError as RedisConnectionError
-
-        writer = await backend.open(scope=scope, stream_id="r1")
-        await writer.append("delta", {"n": 0})
-        # follow() reads its first page now; the final entry comes later, so
-        # the reader must XREAD for it, and that read is the one that fails.
-        reader = await backend.follow("r1", scope=scope)
+        # The outage is simulated: the client's xread raises ConnectionError.
+        # No connection to Redis is dropped.
         original = real_async_redis.xread
         failures = {"left": 1}
 
@@ -1101,262 +1224,151 @@ class TestBackend:
                 raise RedisConnectionError("blip")
             return await original(*args, **kwargs)
 
-        real_async_redis.xread = flaky  # type: ignore[method-assign]
-        try:
-            await writer.finish("message", {})
-            async with reader:
-                events = await asyncio.wait_for(
-                    asyncio.ensure_future(_drain(reader)), 5
-                )
-        finally:
-            real_async_redis.xread = original  # type: ignore[method-assign]
+        monkeypatch.setattr(real_async_redis, "xread", flaky)
+        started = time.monotonic()
+        await asyncio.sleep(0.6)  # quiet time before the read fails
+        tick = await _next(quiet)
+        waited = time.monotonic() - started
+        assert failures["left"] == 0
+        # The failed read gave no tick: the first item is the tick of the
+        # good read after it, a retry wait and a heartbeat later.
+        assert isinstance(tick, StreamTick) and waited >= 2.4
+        # And quiet_for began again at the failure.
+        assert 0.8 <= tick.quiet_for < waited - 0.4
+
+
+# ---------------------------------------------------------------------------
+# Redis failures
+# ---------------------------------------------------------------------------
+
+
+class TestFailures:
+    async def test_a_failed_read_is_retried_inside_the_window(
+        self,
+        streams: RedisStreams,
+        real_async_redis: Any,
+        key: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # The outage is simulated: the client's xread raises ConnectionError.
+        # No connection to Redis is dropped.
+        first = await add(real_async_redis, key, {"n": "0"})
+        # read() reads its first page now; the next entry comes later, so the
+        # reader must XREAD for it, and that read is the one that fails.
+        subscription = await streams.read(key)
+        original = real_async_redis.xread
+        failures = {"left": 1}
+
+        async def flaky(*args: Any, **kwargs: Any) -> Any:
+            if failures["left"]:
+                failures["left"] -= 1
+                raise RedisConnectionError("blip")
+            return await original(*args, **kwargs)
+
+        monkeypatch.setattr(real_async_redis, "xread", flaky)
+        second = await add(real_async_redis, key, {"n": "1"})
+        async with subscription:
+            seen = [(await _next(subscription)).id, (await _next(subscription)).id]
         assert failures["left"] == 0  # the failure happened, and was retried
-        assert [e.type for e in events] == ["delta", "message"]
+        assert seen == [first, second]  # nothing lost, nothing twice
 
-    async def test_follow_closes_when_left_early(
-        self, backend: StreamBackend, scope: str
-    ) -> None:
-        writer = await backend.open(scope=scope, stream_id="r1")
-        for i in range(3):
-            await writer.append("delta", {"i": i})
-        reader = await backend.follow("r1", scope=scope)
-        async with reader:
-            async for event in reader:
-                assert event.data == {"i": 0}
-                break
-        assert [e async for e in reader] == []  # closed for good
-
-    async def test_follow_checks_before_the_first_event(
-        self, backend: StreamBackend, scope: str
-    ) -> None:
-        # The checks run at the await, so a WebSocket can refuse before accept.
-        with pytest.raises(StreamNotFound):
-            await backend.follow("nope", scope=scope)
-        writer = await backend.open(scope=scope, stream_id="r1")
-        final = await writer.finish("message", {})
-        assert [
-            e async for e in await backend.follow("r1", scope=scope, after=final)
-        ] == []
-
-    async def test_the_end_marker_alone_stops_a_reconnect(
-        self, backend: StreamBackend, scope: str, real_async_redis: Any
-    ) -> None:
-        writer = await backend.open(scope=scope, stream_id="r1")
-        await writer.append("delta", {})
-        final = await writer.finish("message", {})
-        response = await backend.sse("r1", request=_get(), scope=scope, after=final)
-        assert response.status_code == 204
-
-    async def test_a_cursor_past_the_final_entry_reads_nothing(
-        self, settings_env: Callable[..., None], real_async_redis: Any, scope: str
-    ) -> None:
-        # Only a hand-made cursor gets here: readers stop at the final entry,
-        # so no client is ever sent an ID after it.
-        settings_env(stream_heartbeat_interval=1, stream_silence_timeout=3)
-        backend = stream_backend(real_async_redis)
-        writer = await backend.open(scope=scope, stream_id="r1")
-        await writer.append("delta", {})
-        await writer.finish("message", {})
-        keys = _key(scope, "r1")
-        await real_async_redis.xadd(keys, {"t": "delta", "d": "{}", "q": "9"})
-        last = await real_async_redis.xrevrange(keys, count=1)
-        past = last[0][0]
-        assert last[0][1].get("f") is None  # the late entry, not the end
-        events = await asyncio.wait_for(collect(backend, "r1", scope, after=past), 10)
-        assert events == []
-
-    async def test_a_full_first_page_does_not_end_the_read(
+    async def test_a_read_that_fails_past_the_window_is_a_store_error(
         self,
         settings_env: Callable[..., None],
+        streams: RedisStreams,
         real_async_redis: Any,
-        scope: str,
+        key: str,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        settings_env(stream_replay_page=2)
-        backend = StreamBackend(lambda: real_async_redis)
-        backend._supported = True
-        writer = await backend.open(scope=scope, stream_id="r1")
-        first = await writer.append("delta", {"i": 0})
-        for i in range(1, 4):
-            await writer.append("delta", {"i": i})
-        await writer.finish("message", {})
-        # Two pages of entries after the cursor, the final one in the second.
-        events = await collect(backend, "r1", scope, after=first)
-        assert [e.data for e in events] == [{"i": 1}, {"i": 2}, {"i": 3}, {}]
-        assert events[-1].final
+        settings_env(stream_read_retry_window=0)
+        await add(real_async_redis, key, {"n": "0"})
+        subscription = await streams.read(key)
+        attempts = 0
 
-    async def test_a_cancel_during_the_final_write_leaves_one_end(
-        self, backend: StreamBackend, scope: str, real_async_redis: Any
+        async def down(*args: Any, **kwargs: Any) -> Any:
+            nonlocal attempts
+            attempts += 1
+            raise RedisConnectionError("Redis is down")
+
+        monkeypatch.setattr(real_async_redis, "xread", down)
+        assert isinstance(await _next(subscription), StreamEntry)
+        with pytest.raises(StreamStoreError):
+            await _next(subscription)
+        assert attempts == 2  # one retry, then the window was over
+        assert subscription.ended_by == "closed" and streams._readers == 0
+
+    async def test_redis_unreachable_at_connect_is_a_store_error(
+        self, settings_env: Callable[..., None], key: str
     ) -> None:
-        writer = await backend.open(scope=scope, stream_id="r1")
-        entered, gate = asyncio.Event(), asyncio.Event()
-        end = writer._end
-
-        async def slow_end(type: str, data: Any) -> str:
-            entered.set()
-            await gate.wait()  # a task cancel here would drop the final write
-            return await end(type, data)
-
-        writer._end = slow_end  # type: ignore[method-assign]
-        task = backend.spawn(writer, _deltas(1, final=False))
-        await asyncio.wait_for(entered.wait(), 5)
-        # cancel() writes its own end first; the producer's end, which the
-        # cancel must not interrupt, then finds it and adds nothing.
-        await backend.cancel("r1", scope=scope)
-        gate.set()
-        await asyncio.wait_for(task, 5)
-        assert not task.cancelled()
-        events = await collect(backend, "r1", scope)
-        assert events[-1].data == {"reason": "cancelled"}
-        entries = await real_async_redis.xrange(_key(scope, "r1"))
-        assert sum(f.get("f") == "1" for _, f in entries) == 1
-
-    async def test_shutdown_never_interrupts_a_done_final_write(
-        self, backend: StreamBackend, scope: str
-    ) -> None:
-        writer = await backend.open(scope=scope, stream_id="r1")
-        entered, gate = asyncio.Event(), asyncio.Event()
-        end = writer._end
-
-        async def slow_end(type: str, data: Any) -> str:
-            entered.set()
-            await gate.wait()
-            return await end(type, data)
-
-        writer._end = slow_end  # type: ignore[method-assign]
-        backend.spawn(writer, _deltas(1, final=False))
-        await asyncio.wait_for(entered.wait(), 5)
-        closing = asyncio.create_task(backend.aclose())
-        await asyncio.sleep(0.6)  # past at least one repeated cancel
-        gate.set()
-        await asyncio.wait_for(closing, 5)
-        backend._closing = False
-        events = await collect(backend, "r1", scope)
-        assert events[-1].data == {"reason": "done"}
-
-    async def test_a_replay_page_is_one_send(
-        self, backend: StreamBackend, scope: str
-    ) -> None:
-        writer = await backend.open(scope=scope, stream_id="r1")
-        for i in range(5):
-            await writer.append("delta", {"i": i})
-        await writer.finish("message", {})
-        response = await backend.sse("r1", request=_get(), scope=scope)
-        bodies: list[bytes] = []
-
-        async def keep(message: Any) -> None:
-            if message["type"] == "http.response.body" and message.get("body"):
-                bodies.append(message["body"])
-
-        await response(_ASGI, _wait_forever, keep)
-        assert bodies[0].startswith(b"retry: ")
-        assert 1000 <= int(bodies[0].split()[1]) <= 3000
-        assert bodies[1].count(b"event: ") == 6  # every frame in one chunk
-
-    async def test_a_read_only_reader_reports_a_lost_producer_as_an_error(
-        self, settings_env: Callable[..., None], real_async_redis: Any, scope: str
-    ) -> None:
-        # A reader whose ACL forbids writes cannot end the run for everyone;
-        # it tells its own client with a stream.error and closes.
-        settings_env(stream_heartbeat_interval=1, stream_silence_timeout=3)
-        await real_async_redis.execute_command(
-            "ACL",
-            "SETUSER",
-            "stream-reader",
-            "on",
-            "nopass",
-            "~*",
-            "+@read",
-            "+@connection",
-            "+@transaction",
+        settings_env()
+        client = async_redis.Redis.from_url(
+            "redis://127.0.0.1:1/0", socket_connect_timeout=1
         )
-        reader_client = async_redis.Redis.from_url(
-            REDIS_URL, username="stream-reader", decode_responses=True
-        )
-        producer, reader = (
-            stream_backend(real_async_redis),
-            stream_backend(reader_client),
-        )
+        streams = RedisStreams(lambda: client)
         try:
-            writer = await producer.open(scope=scope, stream_id="r1")
-            await writer.append("delta", {})  # then silence
-            events = await asyncio.wait_for(collect(reader, "r1", scope), 10)
-            assert [e.type for e in events] == ["delta", "stream.error"]
-            assert events[-1].data == {"code": "producer_lost"}
-            assert events[-1].id is None
-            # Nothing ended the run: the producer can still finish it.
-            assert await writer.finish("message", {})
+            with pytest.raises(StreamStoreError):
+                await streams.read(key)
+            assert streams._readers == 0
+        finally:
+            await client.aclose()
+
+
+# ---------------------------------------------------------------------------
+# The minimal reader ACL
+# ---------------------------------------------------------------------------
+
+
+class TestReaderAcl:
+    async def test_a_user_with_only_the_reader_commands_can_read(
+        self,
+        settings_env: Callable[..., None],
+        streams: RedisStreams,
+        real_async_redis: Any,
+        key: str,
+    ) -> None:
+        user = f"reader-{uuid.uuid4().hex[:8]}"
+        await real_async_redis.execute_command(
+            "ACL", "SETUSER", user, "on", ">secret", "~*", "-@all",
+            "+xread", "+xrange", "+xinfo|stream", "+type", "+multi", "+exec",
+        )  # fmt: skip
+        client = async_redis.Redis.from_url(
+            REDIS_URL, username=user, password="secret", decode_responses=True
+        )
+        reader = RedisStreams(lambda: client)
+        try:
+            ids = [await add(real_async_redis, key, {"data": str(i)}) for i in range(3)]
+            # Replay, resume and "last", each through its connect transaction.
+            assert [e.id for e in await collect(reader, key, 3)] == ids
+            assert [e.id for e in await collect(reader, key, 1, after=ids[1])] == (
+                ids[2:]
+            )
+            async with await reader.read(key, start="last", ticks=True) as entries:
+                assert entries.cursor == ids[-1]
+                live = await add(real_async_redis, key, {"data": "live"})
+                assert (await _next(entries)).id == live
+            # The same over SSE, with a missing key followed as empty.
+            async with _Live(await reader.sse(key, request=_get())) as response:
+                frames = await response.until(lambda f: len(f) >= 4)
+                assert _ids(frames) == [*ids, live]
+            waiting = await reader.read(f"{key}:later", if_missing="wait")
+            await waiting.aclose()
+            with pytest.raises(StreamNotFound):
+                await reader.read(f"{key}:none")
+            # The user really is that narrow: it cannot write.
+            with pytest.raises(NoPermissionError):
+                await client.xadd(key, {"data": "x"})
+            assert await real_async_redis.xlen(key) == 4
         finally:
             await reader.aclose()
-            await producer.aclose()
-            await reader_client.aclose()
-            await real_async_redis.execute_command("ACL", "DELUSER", "stream-reader")
-
-    async def test_a_slow_consumer_resumes_from_its_own_last_entry(
-        self, settings_env: Callable[..., None], real_async_redis: Any, scope: str
-    ) -> None:
-        # Closed by the send timeout, a client reconnects with the last ID it
-        # received and gets exactly what came after it.
-        settings_env(stream_send_timeout=1)
-        backend = stream_backend(real_async_redis)
-        try:
-            writer = await backend.open(scope=scope, stream_id="r1")
-            for i in range(3):
-                await writer.append("delta", {"i": i})
-            received: list[bytes] = []
-            got_page = asyncio.Event()
-
-            async def stalled(message: Any) -> None:
-                if message["type"] == "http.response.body" and message.get("body"):
-                    received.append(message["body"])
-                    if len(received) == 2:  # the retry line, then the replay page
-                        got_page.set()
-                    if len(received) == 3:
-                        await asyncio.sleep(3600)  # the client stopped reading
-
-            response = await backend.sse("r1", request=_get(), scope=scope)
-            serving = asyncio.create_task(response(_ASGI, _wait_forever, stalled))
-            await asyncio.wait_for(got_page.wait(), 5)
-            await writer.append("delta", {"i": 3})  # the send that stalls
-            await asyncio.wait_for(serving, 5)  # closed by the send timeout
-
-            page = received[1].decode()
-            last_seen = [line for line in page.splitlines() if line.startswith("id: ")][
-                -1
-            ][4:]
-            await writer.finish("message", {})
-            events = await collect(backend, "r1", scope, after=last_seen)
-            assert [e.data for e in events] == [{"i": 3}, {}]
-        finally:
-            await backend.aclose()
-
-    async def test_finished_tells_a_live_run_from_an_ended_or_missing_one(
-        self, settings_env: Callable[..., None], real_async_redis: Any, scope: str
-    ) -> None:
-        settings_env(stream_replay_page=3)  # small pages: the tail is paged
-        backend = stream_backend(real_async_redis)
-        assert await backend.finished("nope", scope=scope) is None
-        writer = await backend.open(scope=scope, stream_id="r1")
-        assert await backend.finished("r1", scope=scope) is False
-        await writer.append("delta", {})
-        assert await backend.finished("r1", scope=scope) is False
-        await backend.cancel("r1", scope=scope)
-        assert await backend.finished("r1", scope=scope) is True
-        for _ in range(7):  # a producer elsewhere that missed the cancel
-            await writer.append("delta", {})
-        assert await backend.finished("r1", scope=scope) is True  # paged past them
-        assert await backend.finished("r1", scope=f"{scope}-b") is None
-
-    async def test_start_spawns_once(self, backend: StreamBackend, scope: str) -> None:
-        first = await backend.start(_deltas(2), scope=scope, stream_id="r1")
-        second = await backend.start(_deltas(2), scope=scope, stream_id="r1")
-        assert first.created is True and second.created is False
-        events = await collect(backend, "r1", scope)
-        assert [e.type for e in events] == ["delta", "delta", "message"]
+            await client.aclose()
+            await real_async_redis.execute_command("ACL", "DELUSER", user)
 
 
-@requires_redis
-@requires_streams
-@pytest.mark.integration
+# ---------------------------------------------------------------------------
+# redis-py response modes
+# ---------------------------------------------------------------------------
+
+
 @pytest.mark.parametrize(
     "client_options",
     [
@@ -1369,7 +1381,7 @@ class TestBackend:
 @pytest.mark.parametrize("decode", [False, True], ids=["bytes", "text"])
 async def test_client_response_modes_replay_and_live(
     settings_env: Callable[..., None],
-    scope: str,
+    key: str,
     client_options: dict[str, Any],
     decode: bool,
 ) -> None:
@@ -1384,38 +1396,41 @@ async def test_client_response_modes_replay_and_live(
     async with factory.from_url(
         cluster_url or REDIS_URL, decode_responses=decode, **client_options
     ) as client:
-        instance = StreamBackend(lambda: client)
+        instance = RedisStreams(lambda: client)
         try:
-            writer = await instance.open(scope=scope, stream_id="compatibility")
-            first = await writer.append("delta", {"n": 1})
-            async with await instance.follow(writer.stream_id, scope=scope) as events:
-                replay = await asyncio.wait_for(anext(events), 5)
-                assert replay is not None and replay.id == first
-                waiting = asyncio.create_task(anext(events))
-                live = await writer.append("delta", {"n": 2})
-                event = await asyncio.wait_for(waiting, 5)
-                assert event is not None and event.id == live
-                assert event.data == {"n": 2}
-                final = await writer.finish("done", {"n": 3})
-                event = await asyncio.wait_for(anext(events), 5)
-                assert event is not None and event.id == final and event.final
-            assert await collect(instance, writer.stream_id, scope, after=final) == []
+            first = await add(client, key, {"event": "delta", "data": "1"})
+            assert isinstance(first, str)
+            async with await instance.read(key, until=_is_end) as entries:
+                replay = await _next(entries)
+                assert replay == StreamEntry(first, {"event": "delta", "data": "1"})
+                waiting = asyncio.ensure_future(_next(entries))
+                live = await add(client, key, {"event": "delta", "data": "2"})
+                assert await waiting == StreamEntry(
+                    live, {"event": "delta", "data": "2"}
+                )
+                end = await add(client, key, {"event": "end", "data": "3"})
+                assert (await _next(entries)).id == end
+                with pytest.raises(StopAsyncIteration):
+                    await _next(entries)
+            # The replies the connect transaction parses, in this mode: the
+            # key's type, the last ID, the cursor's own entry, the first page.
+            assert [e.id for e in await collect(instance, key, 2, after=first)] == [
+                live,
+                end,
+            ]
+            async with await instance.read(key, start="last") as entries:
+                assert entries.cursor == end
+            again = await instance.read(key, after=end, until=_is_end)
+            assert again.ended_by == "until"
+            with pytest.raises(StreamCursorAhead):
+                await instance.read(key, after=f"{int(end.split('-')[0]) + 10**9}-0")
+            with pytest.raises(StreamNotFound):
+                await instance.read(f"{key}:none")
+            async with _Live(await instance.sse(key, request=_get())) as response:
+                frames = await response.until(lambda f: len(f) >= 3)
+                assert _ids(frames) == [first, live, end]
+                assert [f["data"] for f in frames] == ["1", "2", "3"]
+            assert instance._readers == 0
         finally:
             await instance.aclose()
-            keys = _key(scope, "compatibility")
-            await client.delete(keys)
-
-
-@requires_redis
-@requires_streams
-@pytest.mark.integration
-async def test_a_key_that_is_not_a_stream_is_a_store_error(
-    backend: StreamBackend, scope: str, real_async_redis: Any
-) -> None:
-    from redis_fastapi import StreamStoreError
-
-    await real_async_redis.set(_key(scope, "r1"), "not-a-stream")
-    with pytest.raises(StreamStoreError):
-        await collect(backend, "r1", scope)
-    with pytest.raises(StreamStoreError):
-        await backend.open(scope=scope, stream_id="r1")
+            await client.delete(key)

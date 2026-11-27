@@ -5,6 +5,10 @@ and an OSS Cluster, a Redis Enterprise database or a Sentinel-managed primary
 when ``STREAMS_TEST_CLUSTER_URL``, ``STREAMS_TEST_ENTERPRISE_URL`` or
 ``STREAMS_TEST_SENTINEL_URL`` names one.  A topology with no endpoint is
 skipped, never faked.  Every test gets its own key prefix, removed afterwards.
+The feature needs no capability probe: it runs on every Redis from 7.4.
+
+One test reads from a replica of the standalone server, when
+``STREAMS_TEST_REPLICA_URL`` names one.
 
 The Sentinel URL has the form ``redis+sentinel://[:password@]host:port[,host:port]/master``:
 the Sentinel nodes, then the primary's name.
@@ -24,10 +28,11 @@ from typing import Any
 
 import pytest
 from redis.asyncio import Redis, RedisCluster, Sentinel
+from redis.asyncio.connection import AbstractConnection
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
-from redis_fastapi import StreamBackend
+from redis_fastapi import RedisStreams, StreamEntry
 from redis_fastapi.config import get_settings
-from redis_fastapi.stream_backend import probe_streams_support
 from tests.conftest import REDIS_URL
 
 
@@ -85,11 +90,40 @@ async def command_calls(client: Any) -> dict[str, int]:
     return calls
 
 
-def stream_backend(client: Any) -> StreamBackend:
-    """A backend on *client*: another process, as Redis sees it."""
-    backend = StreamBackend(lambda: client)
-    backend._supported = True  # the fixture already asked the server
-    return backend
+# What a connection sends for itself: the handshake and health checks.
+_HOUSEKEEPING = ("client", "hello", "auth", "select", "ping", "readonly")
+
+
+@pytest.fixture()
+def sent() -> Iterator[dict[str, int]]:
+    """The commands this process's async clients send, counted by name.
+
+    A live dict such as ``{"multi": 1, "xadd": 1, "exec": 1}``: call
+    ``sent.clear()`` before the operation to measure, and compare after it.
+    It counts every command as redis-py puts it on the wire, without what a
+    connection sends for itself.  Unlike ``command_calls()``, it does not
+    change when another process uses the same server.
+    """
+    counts: dict[str, int] = {}
+    original = AbstractConnection.pack_command
+
+    def pack_command(self: Any, *args: Any) -> Any:
+        first = args[0].decode() if isinstance(args[0], bytes) else str(args[0])
+        name = first.lower().replace(" ", "|")  # "XINFO STREAM" is one argument
+        if not name.startswith(_HOUSEKEEPING):
+            counts[name] = counts.get(name, 0) + 1
+        return original(self, *args)
+
+    AbstractConnection.pack_command = pack_command  # type: ignore[method-assign]
+    try:
+        yield counts
+    finally:
+        AbstractConnection.pack_command = original  # type: ignore[method-assign]
+
+
+def redis_streams(client: Any) -> RedisStreams:
+    """A ``RedisStreams`` on *client*: another process, as Redis sees it."""
+    return RedisStreams(lambda: client)
 
 
 def configure(monkeypatch: pytest.MonkeyPatch, **values: Any) -> None:
@@ -105,7 +139,7 @@ def configure(monkeypatch: pytest.MonkeyPatch, **values: Any) -> None:
 
 @pytest.fixture()
 def settings_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., None]]:
-    """``configure()`` as a fixture: ``settings_env(stream_maxlen=3)``.
+    """``configure()`` as a fixture: ``settings_env(stream_replay_page=3)``.
 
     Clears the settings cache before the test and after it, so no value set
     here reaches the next test.  Points ``REDIS_URL`` at the test server.
@@ -116,18 +150,73 @@ def settings_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., None
     get_settings.cache_clear()
 
 
+def parse_sse(text: str) -> list[dict[str, str]]:
+    """The frames of an SSE body, as a WHATWG parser would split them.
+
+    Each frame is a dict of its fields, in the order of its lines.  ``data``
+    lines are joined with a line break.  A comment is kept under ``comment``,
+    and the ``retry:`` line under ``retry``.
+    """
+    frames: list[dict[str, str]] = []
+    for block in text.split("\n\n"):
+        frame: dict[str, str] = {}
+        for line in block.split("\n"):
+            if not line:
+                continue
+            if line.startswith(":"):
+                frame["comment"] = line
+                continue
+            field, _, value = line.partition(": ")
+            if field == "data" and "data" in frame:
+                frame["data"] += "\n" + value
+            else:
+                frame[field] = value
+        if frame:
+            frames.append(frame)
+    return frames
+
+
+async def add(client: Any, key: str, fields: dict[str, Any], **options: Any) -> str:
+    """Add one entry with ``XADD``, as a producer does.  Returns its ID as text.
+
+    *options* go to ``xadd()``: ``maxlen`` and ``approximate``, for example.
+    """
+    entry_id = await client.xadd(key, fields, **options)
+    return entry_id.decode() if isinstance(entry_id, bytes) else entry_id
+
+
+async def drop_connection(response: asyncio.Future[Any]) -> None:
+    """End a response served as a task, as a client that goes away does.
+
+    Under uvicorn, Starlette ends the response with an anyio cancel scope,
+    which delivers the cancel again at every await until the task ends.  A
+    single ``task.cancel()`` is weaker: on Python 3.10 and 3.11, redis-py can
+    swallow one that arrives while it checks a pooled connection.  So this
+    repeats the cancel until the task is done.
+    """
+    while not response.done():
+        response.cancel()
+        await asyncio.wait({response}, timeout=0.2)
+    await asyncio.gather(response, return_exceptions=True)
+
+
 async def collect(
-    backend: StreamBackend, stream_id: str, scope: str, after: str | None = None
-) -> list[Any]:
-    """Every event of a stream, read to its end."""
-    async with await backend.follow(stream_id, scope=scope, after=after) as reader:
-        return [event async for event in reader]
+    streams: RedisStreams, key: str, count: int, after: str | None = None
+) -> list[StreamEntry]:
+    """The next *count* entries of a stream.  A stream has no end to read to."""
+    entries: list[StreamEntry] = []
+    async with await streams.read(key, after=after) as subscription:
+        while len(entries) < count:
+            entry = await asyncio.wait_for(anext(subscription), 5)
+            assert isinstance(entry, StreamEntry)
+            entries.append(entry)
+    return entries
 
 
 @pytest.fixture(params=["standalone", "cluster", "enterprise", "sentinel"])
 async def stream_case(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> AsyncIterator[tuple[StreamBackend, Any, str]]:
+) -> AsyncIterator[tuple[RedisStreams, Any, str]]:
     topology = request.param
     url = (
         REDIS_URL
@@ -143,7 +232,7 @@ async def stream_case(
     monkeypatch.setenv("STREAMS_TEST_TOPOLOGY", topology)
     get_settings.cache_clear()
     client = stream_client()
-    backend = StreamBackend(lambda: client)
+    streams = RedisStreams(lambda: client)
     ready = False
     try:
         try:
@@ -153,13 +242,10 @@ async def stream_case(
             if topology == "standalone":
                 pytest.skip("standalone Redis not reachable")
             raise
-        if await probe_streams_support(client) is not True:
-            pytest.skip(f"{topology} Redis without stream support")
-        backend._supported = True
-        yield backend, client, prefix
+        yield streams, client, prefix
     finally:
         try:
-            await backend.aclose()
+            await streams.aclose()
         finally:
             try:
                 if ready:
@@ -168,6 +254,52 @@ async def stream_case(
             finally:
                 await client.aclose()
                 get_settings.cache_clear()
+
+
+@pytest.fixture()
+def lose_reply(monkeypatch: pytest.MonkeyPatch) -> Callable[[bytes], dict[str, int]]:
+    """Lose one reply on the wire: ``sends = lose_reply(b"XADD")``.
+
+    The next command of that name is sent, Redis runs it, and its reply is
+    read from the socket and dropped: the caller's read ends in a timeout.
+    This sits below redis-py's own retry loop, on every topology, so it shows
+    what the driver does with a write it cannot confirm.
+
+    ``sends["count"]`` is how often the command then went to a socket.  More
+    than once means something sent the write again.
+    """
+    armed: dict[str, Any] = {"marker": None}
+    sends = {"count": 0}
+    send = AbstractConnection.send_packed_command
+    read = AbstractConnection.read_response
+
+    async def send_packed_command(
+        self: Any, command: Any, check_health: bool = True
+    ) -> None:
+        packed = command if isinstance(command, (bytes, str)) else b"".join(command)
+        if isinstance(packed, str):
+            packed = packed.encode()
+        if armed["marker"] is not None and armed["marker"] in packed:
+            sends["count"] += 1
+            if sends["count"] == 1:
+                self._lose_next_reply = True
+        await send(self, command, check_health)
+
+    async def read_response(self: Any, *args: Any, **kwargs: Any) -> Any:
+        reply = await read(self, *args, **kwargs)
+        if self.__dict__.pop("_lose_next_reply", False):
+            raise RedisTimeoutError("the reply was lost")
+        return reply
+
+    monkeypatch.setattr(AbstractConnection, "send_packed_command", send_packed_command)
+    monkeypatch.setattr(AbstractConnection, "read_response", read_response)
+
+    def arm(command: bytes) -> dict[str, int]:
+        armed["marker"] = b"\r\n" + command + b"\r\n"  # the name, as RESP sends it
+        sends["count"] = 0
+        return sends
+
+    return arm
 
 
 class _PipelineGate:

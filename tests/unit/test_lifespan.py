@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import FastAPI
@@ -13,7 +13,8 @@ from redis_fastapi.config import get_settings
 from redis_fastapi.deps import _PoolState
 from redis_fastapi.lifespan import redis_lifespan
 
-# Each startup step that awaits Redis, with the app flag that turns it on.
+# Each startup step, with the app flag that turns it on.  The first two await
+# Redis; ``_start_streams`` is a plain call.
 _STARTUP_STEPS = [
     ("_probe_rate_limit_capabilities", "_redis_rate_limiting"),
     ("_check_cache_eviction_safety", "_redis_caching"),
@@ -29,10 +30,9 @@ async def test_startup_failure_closes_sdk_pool(
 ) -> None:
     get_settings.cache_clear()
     pool = AsyncMock()
-    monkeypatch.setattr(_PoolState, "build_async_pool", lambda: pool)
-    monkeypatch.setattr(
-        f"redis_fastapi.lifespan.{step}", AsyncMock(side_effect=failure)
-    )
+    monkeypatch.setattr(_PoolState, "build_async_pool", lambda size=None: pool)
+    mock = Mock if step == "_start_streams" else AsyncMock
+    monkeypatch.setattr(f"redis_fastapi.lifespan.{step}", mock(side_effect=failure))
     app = FastAPI()
     if flag is not None:
         setattr(app.state, flag, True)
@@ -57,10 +57,9 @@ async def test_stream_shutdown_failure_still_closes_sdk_pool(
     must still get the pool closed."""
     get_settings.cache_clear()
     pool = AsyncMock()
-    monkeypatch.setattr(_PoolState, "build_async_pool", lambda: pool)
+    monkeypatch.setattr(_PoolState, "build_async_pool", lambda size=None: pool)
     streams = SimpleNamespace(
         _start=lambda: None,
-        detect=AsyncMock(return_value=True),
         aclose=AsyncMock(side_effect=failure),
     )
     app = FastAPI()

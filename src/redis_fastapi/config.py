@@ -128,7 +128,10 @@ class RedisSettings(BaseSettings):
     max_connections: int | None = Field(
         default=None,
         ge=1,
-        description="Maximum connections in pool (None = unbounded)",
+        description=(
+            "Maximum connections in the pool (None = redis-py's default).  "
+            "On Cluster the limit is per node."
+        ),
     )
     socket_timeout: float | None = Field(
         default=None,
@@ -145,6 +148,17 @@ class RedisSettings(BaseSettings):
     cluster: bool = Field(
         default=False,
         description="Enable Redis Cluster mode",
+    )
+    cluster_error_retry_attempts: int | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "How many times the Cluster client sends a command again after a "
+            "timeout or a dropped connection (None = redis-py's default).  "
+            "Cluster mode only.  Set 0 in a process that writes task events, "
+            "or entries to a stream it serves: a write whose reply was lost "
+            "is then never sent twice."
+        ),
     )
 
     # -- Sentinel --------------------------------------------------------------
@@ -336,59 +350,14 @@ class RedisSettings(BaseSettings):
         ),
     )
 
-    # -- Resumable streams -----------------------------------------------------
-    stream_max_run: int = Field(
-        default=3600,
-        gt=0,
-        # Redis remembers a stream's idempotency keys for at most a day, and
-        # that window must cover the run's whole life.
-        le=86_400,
-        description=(
-            "Lifetime of a run, in seconds, set when it opens, so a producer "
-            "killed mid-run leaves a stream that expires by itself.  No append "
-            "extends it: a run longer than this expires.  At most 86400, the "
-            "longest Redis keeps a stream's idempotency keys."
-        ),
-    )
-    stream_done_ttl: int = Field(
-        default=120,
-        gt=0,
-        description=(
-            "How long a finished run stays readable, in seconds, from its "
-            "final entry: a client can still reconnect and read it for this "
-            "long."
-        ),
-    )
-    stream_maxlen: int = Field(
-        default=10_000,
-        gt=0,
-        description=(
-            "Most events one writer may append to a run.  Past it append() "
-            "raises; Redis never trims a run, so its history and its final "
-            "entry stay whole."
-        ),
-    )
-    stream_max_event_bytes: int = Field(
-        default=65_536,
-        gt=0,
-        description="Largest accepted encoded event, in bytes.",
-    )
+    # -- Redis Streams over SSE ------------------------------------------------
     stream_heartbeat_interval: int = Field(
         default=15,
         gt=0,
         description=(
             "SSE ping interval, in seconds.  Also bounds each blocking read, "
-            "and sets how often an idle producer's keepalive() looks at "
+            "and sets how often a task's producer checks its status and "
             "whether it must write a ping."
-        ),
-    )
-    stream_silence_timeout: int = Field(
-        default=60,
-        gt=0,
-        description=(
-            "How long a run may go without a new entry, in seconds, before a "
-            "reader ends it as producer_lost.  keepalive() pings after half "
-            "of it.  Must be more than twice stream_heartbeat_interval."
         ),
     )
     stream_replay_page: int = Field(
@@ -397,11 +366,13 @@ class RedisSettings(BaseSettings):
         description="Entries per read (XREAD COUNT).",
     )
     stream_max_readers: int = Field(
-        default=256,
+        default=64,
         gt=0,
         description=(
-            "Concurrent live SSE readers per process.  Over the limit a new "
-            "reader gets 503 with Retry-After."
+            "Concurrent live readers per process.  Over the limit a new "
+            "reader gets 503 with Retry-After.  Each live reader holds a pool "
+            "connection: when this reaches the pool's limit, the pool is "
+            "raised so that readers hold 64% of it, with a warning."
         ),
     )
     stream_max_connection_duration: int = Field(
@@ -426,6 +397,49 @@ class RedisSettings(BaseSettings):
         description=(
             "Longest wait for one send to a client, in seconds.  Past it the reader "
             "closes and frees its slot."
+        ),
+    )
+
+    # -- Agent tasks -----------------------------------------------------------
+    task_max_lifetime: int = Field(
+        default=3600,
+        gt=0,
+        description=(
+            "Lifetime of a task, in seconds, set when it is created, so a "
+            "producer killed mid-task leaves keys that expire by themselves.  "
+            "Waits for input count, and no write extends it."
+        ),
+    )
+    task_done_ttl: int = Field(
+        default=120,
+        gt=0,
+        description=(
+            "How long a task stays readable after it reaches a terminal "
+            "state, in seconds.  It never extends the task's lifetime."
+        ),
+    )
+    task_max_events: int = Field(
+        default=10_000,
+        gt=0,
+        description=(
+            "Most events one producer may write to a task.  Past it the "
+            "write raises, so a runaway producer stops instead of filling "
+            "Redis."
+        ),
+    )
+    task_max_event_bytes: int = Field(
+        default=65_536,
+        gt=0,
+        description="Largest accepted event, in bytes of JSON.",
+    )
+    task_silence_timeout: int = Field(
+        default=60,
+        gt=0,
+        description=(
+            "How long a working task may go without a new entry, in seconds, "
+            "before a reader reports its producer as lost.  The producer "
+            "pings after a third of it.  Must be at least three times "
+            "stream_heartbeat_interval."
         ),
     )
 

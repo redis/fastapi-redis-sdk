@@ -1,4 +1,4 @@
-"""Resumable streams over HTTP: the SSE response, cursor rules and handlers.
+"""Redis Streams over HTTP: cursor rules, SSE framing, the response, handlers.
 
 Setup::
 
@@ -7,37 +7,45 @@ Setup::
     app = FastAPI()
     FastAPIRedis(app).lifespan().streams()
 
-Then inject :data:`~redis_fastapi.deps.StreamBackendDep`, start a run with
-``open()`` and ``spawn()``, and return ``await streams.sse(...)`` from the
-route a client's ``EventSource`` connects to.  The storage side lives in
-:mod:`redis_fastapi.stream_backend`.
+Then inject :data:`~redis_fastapi.deps.StreamsDep` and return
+``await streams.sse(key, request=request)`` from the route a client's
+``EventSource`` connects to.  The Redis side lives in
+:mod:`redis_fastapi.stream_backend`, which this module builds on and which
+never imports it.
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import secrets
 import time
-from collections.abc import AsyncIterator
-from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
+from typing import TYPE_CHECKING, Any, TypeAlias
 
+import anyio
 from starlette.responses import JSONResponse, Response, StreamingResponse
 
 from redis_fastapi.config import get_settings
 from redis_fastapi.exceptions import (
     SessionConfigurationError,
     StreamConfigurationError,
-    StreamCredentialExpired,
     StreamError,
     StreamInvalidCursor,
     StreamStoreError,
 )
-from redis_fastapi.stream_backend import ERROR_TYPE, StreamBackend, parse_cursor
+from redis_fastapi.stream_backend import (
+    IfMissing,
+    Start,
+    StreamBackend,
+    StreamEntry,
+    StreamSubscription,
+    StreamTick,
+    parse_cursor,
+)
 from redis_fastapi.telemetry import record_stream_operation
-from redis_fastapi.types import Coder
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -48,11 +56,13 @@ logger = logging.getLogger(__name__)
 
 _RETRY_AFTER = "5"
 _HEADERS = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
+_PING = ": ping\n\n"
+MAX_EVENT_NAME_LENGTH = 128
 
 # The SSE "retry:" hint, in milliseconds: how long EventSource waits before
 # it reconnects after the server closes.  Short, because a planned close (the
-# connection cap, a slow client, a deploy) happens while the run goes on.  A
-# random value per connection spreads the reconnects of many clients that a
+# connection cap, a slow client, a deploy) happens while the stream goes on.
+# A random value per connection spreads the reconnects of many clients that a
 # deploy closed at once.
 _RETRY_MIN_MS = 1000
 _RETRY_SPREAD_MS = 2000
@@ -67,13 +77,12 @@ def _retry_ms() -> int:
 # ---------------------------------------------------------------------------
 
 
-def select_cursor(request: Request, after: str | None = None) -> str | None:
-    """The cursor for *request*: *after*, then ``Last-Event-ID``, then ``?after=``.
+def select_cursor(request: Request) -> str | None:
+    """The cursor for *request*: ``Last-Event-ID``, then ``?after=``.
 
-    A value the handler passes wins: the application uses it when it knows
-    better, for example when it loaded state together with the matching
-    cursor.  ``Last-Event-ID`` beats the query because ``EventSource`` keeps
-    the URL it was built with but sends the newer header on every reconnect.
+    ``Last-Event-ID`` beats the query because ``EventSource`` keeps the URL
+    it was built with but sends the newer header on every reconnect.  The
+    query is for a page that reloads and restores its last ID.
 
     Every cursor present is validated, even one that loses, and a repeated
     header or query parameter is refused rather than guessed between.
@@ -85,11 +94,8 @@ def select_cursor(request: Request, after: str | None = None) -> str | None:
     queries = request.query_params.getlist("after")
     if len(headers) > 1 or len(queries) > 1:
         raise StreamInvalidCursor("more than one cursor in the request")
-    for value in (after, *headers, *queries):
-        if value is not None:
-            parse_cursor(value)
-    if after is not None:
-        return after
+    for value in (*headers, *queries):
+        parse_cursor(value)
     if headers:
         return headers[0]
     return queries[0] if queries else None
@@ -98,9 +104,9 @@ def select_cursor(request: Request, after: str | None = None) -> str | None:
 def session_expiry(request: Request) -> datetime | None:
     """The absolute deadline of the request's SDK session, if it has one.
 
-    Pass it as ``expires_at`` to :meth:`StreamBackend.sse`, so an open stream
-    ends when the session does.  Returns ``None`` when the application has no
-    session middleware, or the session has no absolute deadline.
+    Pass it as ``deadline`` to ``sse()``, so an open stream ends when the
+    session does.  Returns ``None`` when the application has no session
+    middleware, or the session has no absolute deadline.
     """
     from redis_fastapi.sessions import session_state_of
 
@@ -113,16 +119,134 @@ def session_expiry(request: Request) -> datetime | None:
     return datetime.fromtimestamp(time.time() + remaining, tz=timezone.utc)
 
 
-def encode_frame(event_type: str, data: str, event_id: str | None = None) -> str:
-    """One SSE frame.  Data with line breaks becomes several ``data:`` lines.
+# ---------------------------------------------------------------------------
+# Entries to events to frames
+# ---------------------------------------------------------------------------
 
-    JSON never holds a raw line break, but a custom coder might; the client
-    joins the ``data:`` lines back with ``\\n``.
+
+@dataclass(frozen=True)
+class SSEEvent:
+    """One SSE frame.
+
+    Attributes:
+        data: The ``data:`` of the frame.  ``None`` with an *id* makes an
+            id-only frame: it moves the client's ``Last-Event-ID`` and
+            dispatches no event.
+        event: The ``event:`` line.  ``None`` leaves it out, which a client
+            reads as ``message``.
+        id: The ``id:`` line.  ``RedisStreams.sse()`` sets the entry ID.
     """
+
+    data: str | None
+    event: str | None = None
+    id: str | None = None
+
+
+# What ``respond()`` frames: an event, or a tick, which goes out as a ping.
+SSEItem: TypeAlias = "SSEEvent | StreamTick"
+
+
+def default_format(entry: StreamEntry) -> SSEEvent:
+    """The default mapping from an entry to an event.
+
+    An entry with a ``data`` field sends that field, under the name in its
+    ``event`` field if it has one.  Any other entry sends all its fields as
+    one JSON object, with no event name.
+    """
+    if "data" in entry.fields:
+        return SSEEvent(entry.fields["data"], entry.fields.get("event"))
+    return SSEEvent(json.dumps(entry.fields))
+
+
+async def frames(
+    subscription: StreamSubscription,
+    frames_format: Callable[[StreamEntry], SSEEvent | None] | None = None,
+    *,
+    resolved: bool = False,
+) -> AsyncGenerator[list[SSEItem], None]:
+    """The items :meth:`RedisStreams.sse` passes to ``respond()``.
+
+    One list per read of the subscription, so ``respond()`` sends each
+    replay page as one chunk.  An entry becomes ``format(entry)`` with the
+    entry's ID, or an id-only event when *format* returns ``None``, so the
+    client's cursor moves past entries it was never sent.  A tick passes
+    through.  With *resolved*, an id-only event with the subscription's
+    cursor goes first: a client that drops before its first event then
+    resumes from where ``start="last"`` put it, and not from a later "last".
+    """
+    the_format = frames_format or default_format
+
+    def event(entry: StreamEntry) -> SSEEvent:
+        made = the_format(entry)
+        if made is None:
+            return SSEEvent(None, id=entry.id)
+        return replace(made, id=entry.id)
+
+    try:
+        if resolved:
+            yield [SSEEvent(None, id=subscription.cursor)]
+        async for page in subscription.pages():
+            yield [
+                item if isinstance(item, StreamTick) else event(item) for item in page
+            ]
+    finally:
+        await subscription.aclose()
+
+
+def _clean(value: str | None, *, limit: int | None = None) -> bool:
+    """Whether *value* can go on one SSE line."""
+    if value is None:
+        return True
+    if limit is not None and len(value) > limit:
+        return False
+    return not any(c in value for c in "\r\n\0")
+
+
+def encode_frame(event: SSEEvent) -> str:
+    """One SSE frame, or ``""`` when there is nothing to send.
+
+    Data with line breaks becomes several ``data:`` lines, which the client
+    joins back with ``\\n``.  An event with no data sends its ``id:`` alone:
+    under the WHATWG parser that sets the client's last event ID and
+    dispatches nothing.
+
+    An ``event`` or ``id`` that could break the frame - CR, LF or NUL, or a
+    name longer than 128 characters - is not sent.  The reader cannot refuse
+    an entry it did not write, so the event is logged and reduced to its
+    ``id:``, if that is sound.
+    """
+    event_id = event.id if _clean(event.id) else None
+    if event.id is not None and event_id is None:
+        logger.warning("Dropped an SSE id that would break its frame")
     head = f"id: {event_id}\n" if event_id else ""
-    lines = data.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if event.data is None:
+        return f"{head}\n" if head else ""
+    if not _clean(event.event, limit=MAX_EVENT_NAME_LENGTH):
+        logger.warning("Skipped an entry whose event name would break its frame")
+        return f"{head}\n" if head else ""
+    name = f"event: {event.event}\n" if event.event else ""
+    lines = event.data.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     body = "".join(f"data: {line}\n" for line in lines)
-    return f"{head}event: {event_type}\n{body}\n"
+    return f"{head}{name}{body}\n"
+
+
+def encode_chunk(items: list[SSEItem]) -> str:
+    """The frames of items that go out in one send.
+
+    An id-only event is dropped when a later event in the chunk has an ID:
+    the later one moves the client's cursor further.
+    """
+    last_id = max(
+        (i for i, item in enumerate(items) if isinstance(item, SSEEvent) and item.id),
+        default=-1,
+    )
+    parts: list[str] = []
+    for i, item in enumerate(items):
+        if isinstance(item, StreamTick):
+            parts.append(_PING)
+        elif item.data is not None or i == last_id:
+            parts.append(encode_frame(item))
+    return "".join(parts)
 
 
 # ---------------------------------------------------------------------------
@@ -134,172 +258,187 @@ class _SlowConsumer(Exception):
     """A send to the client took longer than ``stream_send_timeout``."""
 
 
-def _busy_response() -> Response:
-    """The 503 for a reader over ``stream_max_readers``."""
-    return JSONResponse(
-        {
-            "detail": "too many live readers; retry shortly",
-            "code": "stream_capacity_exceeded",
-        },
-        status_code=503,
-        headers={"Retry-After": _RETRY_AFTER},
-    )
-
-
 class _SSEResponse(StreamingResponse):
-    """A streaming response that holds a reader slot and limits every send.
+    """A streaming response that limits every send.
 
-    The slot is taken when the response runs, before any header goes out, and
-    released in a ``finally``.  A response that is built but never sent - an
-    error in middleware, a client gone before the first byte - so never takes
-    a slot, and one that runs releases it on every exit path.  Over
-    ``stream_max_readers`` it answers 503 instead, still before the first byte.
-
-    Every chunk is sent under a time limit.  A client that stops reading fills
-    the socket buffer and ``send()`` waits; past the limit the response closes
-    with no event, which no blocked socket could receive anyway, and a live
-    client reconnects with ``Last-Event-ID``.
+    Every chunk is sent under a time limit.  A client that stops reading
+    fills the socket buffer and ``send()`` waits; past the limit the response
+    closes with no event, which no blocked socket could receive anyway, and a
+    live client reconnects with ``Last-Event-ID``.
     """
 
     def __init__(
-        self,
-        content: AsyncIterator[str],
-        *,
-        backend: StreamBackend,
-        send_timeout: int,
-        **kwargs: Any,
+        self, content: AsyncIterator[str], *, send_timeout: float, **kwargs: Any
     ) -> None:
         super().__init__(content, **kwargs)
-        self._backend = backend
         self._send_timeout = send_timeout
 
     async def stream_response(self, send: Send) -> None:
         async def timed(message: Message) -> None:
+            # A cancel scope, not asyncio.wait_for: on Python 3.10 and 3.11
+            # wait_for starts a task for every send, and can lose a cancel
+            # that arrives as the send completes.
             try:
-                await asyncio.wait_for(send(message), self._send_timeout)
-            except asyncio.TimeoutError:
+                with anyio.fail_after(self._send_timeout):
+                    await send(message)
+            except TimeoutError:
                 raise _SlowConsumer from None
 
         try:
             await super().stream_response(timed)
         finally:
-            await self._close_body()
-
-    async def _close_body(self) -> None:
-        # An async for that stops early does not close its generator.
-        aclose = getattr(self.body_iterator, "aclose", None)
-        if aclose is not None:
-            await aclose()
+            # An async for that stops early does not close its generator.
+            aclose = getattr(self.body_iterator, "aclose", None)
+            if aclose is not None:
+                await aclose()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if not self._backend._reserve_reader():
-            await self._close_body()
-            await _busy_response()(scope, receive, send)
-            return
         try:
             await super().__call__(scope, receive, send)
         except _SlowConsumer:
             record_stream_operation(operation="slow_consumer", result="ok")
-        finally:
-            self._backend._release_reader()
 
 
-async def sse(
-    backend: StreamBackend,
-    stream_id: str,
-    *,
-    request: Request,
-    scope: str,
-    after: str | None = None,
-    expires_at: datetime | None = None,
-) -> Response:
-    """Prepare an SSE response for a stream.
+class RedisStreams(StreamBackend):
+    """Redis Streams served to clients over SSE, with resume.
 
-    Everything that decides the status code happens here, before the first
-    byte: the cursor (``after``, then ``Last-Event-ID``, then ``?after=``), a
-    credential that already expired (401), the reader cap (503, answered
-    before the stream is looked up, so it wins over the codes below), the
-    stream's existence (404), expiry or trimmed history (410), a cursor ahead
-    of the stream (409) and a cursor at or past the final entry (204, which
-    stops ``EventSource`` for good).
+    There is one instance per process.  ``FastAPIRedis(app).streams()``
+    creates it, and :data:`~redis_fastapi.deps.StreamsDep` returns it.  It
+    adds the HTTP side to :class:`~redis_fastapi.stream_backend.StreamBackend`:
+    the request's cursor, the SSE response, and the framing of an
+    application's own events.
 
-    The response then replays the entries after the cursor and follows the
-    live stream.  It ends after the final entry, at *expires_at* with a
-    ``stream.error`` event whose code is ``credential_expired``, or after
-    ``stream_max_connection_duration`` with no event, so the client reconnects
-    through the application's access check.
-
-    Do not copy the ``?after=`` query into *after*: the response reads it
-    itself, and a value passed here beats a newer ``Last-Event-ID``.
+    Args:
+        client: A callable returning the async Redis client, so the instance
+            follows the application's pool.
     """
-    await backend._require_support()
-    cursor = select_cursor(request, after)
-    settings = get_settings()
 
-    credential_left: float | None = None
-    if expires_at is not None:
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
-        credential_left = (expires_at - datetime.now(timezone.utc)).total_seconds()
-        if credential_left <= 0:
-            raise StreamCredentialExpired("the credential has expired")
+    def cursor(self, request: Request) -> str | None:
+        """The cursor of *request*: ``Last-Event-ID``, then ``?after=``.
 
-    # Before any Redis call: a client that reconnects in a loop while the
-    # process is at its cap must not cost Redis a first page per attempt.
-    # The slot itself is taken when the response runs, which can still fail
-    # if readers arrived in between; that path answers the same 503.
-    if backend._at_capacity():
-        return _busy_response()
+        Raises:
+            StreamInvalidCursor: If a cursor is malformed or repeated.
+        """
+        return select_cursor(request)
 
-    plan = await backend._prepare(stream_id, scope=scope, after=cursor)
-    if plan is None:
-        return Response(status_code=204)
+    async def sse(
+        self,
+        key: str,
+        *,
+        request: Request,
+        start: Start = "first",
+        if_missing: IfMissing = "404",
+        format: Callable[[StreamEntry], SSEEvent | None] | None = None,
+        until: Callable[[StreamEntry], bool] | None = None,
+        deadline: datetime | None = None,
+    ) -> Response:
+        """An SSE response that follows the stream.
 
-    async def body() -> AsyncIterator[str]:
-        started = time.monotonic()
-        lifetime_end = started + settings.stream_max_connection_duration
-        credential_end = (
-            started + credential_left if credential_left is not None else None
+        :meth:`read` plus :meth:`respond`.  Everything that decides the
+        status code happens here, before the first byte: the cursor
+        (``Last-Event-ID``, then ``?after=``; 422), a deadline that already
+        passed (401), the reader cap (503, before any Redis call), a missing
+        key (404), a key of the wrong type (500), a cursor ahead of the
+        stream (409) and a cursor whose entry matches *until* (204, which
+        stops ``EventSource`` for good).
+
+        The response replays the entries after the cursor, then follows the
+        live stream.  It ends after an entry that matches *until*, at
+        *deadline*, or after ``stream_max_connection_duration``; in the last
+        two cases with no event, so the client reconnects through the
+        application's access check.
+
+        Args:
+            key: The Redis Stream to follow.  Authorize it first.
+            request: The request, for its cursor.
+            start: Where to begin when the client sends no cursor.
+            if_missing: ``"404"``, or ``"wait"`` to follow a key that does
+                not exist yet.
+            format: Turns an entry into an event, or ``None`` to skip it.
+                The SDK sets the ``id:``.  The default sends the ``data``
+                field under the ``event`` field's name, or every field as
+                one JSON object.
+            until: Marks an entry as the stream's last for this reader.
+            deadline: The response ends at this time, with no event.  Pass
+                the reader's credential expiry.
+        """
+        cursor = self.cursor(request)
+        subscription = await self.read(
+            key,
+            after=cursor,
+            start=start,
+            if_missing=if_missing,
+            until=until,
+            deadline=self.connection_deadline(deadline),
+            ticks=True,
         )
-        deadline = (
-            lifetime_end
-            if credential_end is None
-            else min(lifetime_end, credential_end)
-        )
-        pages = backend._pages(plan, deadline=deadline)
-        try:
-            yield f"retry: {_retry_ms()}\n\n"
-            async for page in pages:
-                if page:
-                    # One chunk per read: one send, and one send timeout, for
-                    # a whole replay page.  The payload goes out as stored:
-                    # the SSE path never decodes it.
-                    yield "".join(
-                        encode_frame(e.type, "null" if e.raw is None else e.raw, e.id)
-                        for e in page
-                    )
-                now = time.monotonic()
-                if credential_end is not None and now >= credential_end:
-                    yield encode_frame(
-                        ERROR_TYPE, json.dumps({"code": "credential_expired"})
-                    )
-                    return
-                if now >= lifetime_end:
-                    return
-                if not page:
-                    yield ": ping\n\n"
-        except StreamStoreError:
-            return  # Redis stayed down: close, and the client reconnects
-        finally:
-            await pages.aclose()
+        if subscription.ended_by == "until":
+            await subscription.aclose()
+            return Response(status_code=204)
+        resolved = cursor is None and start == "last"
+        return self.respond(frames(subscription, format, resolved=resolved))
 
-    return _SSEResponse(
-        body(),
-        backend=backend,
-        send_timeout=settings.stream_send_timeout,
-        media_type="text/event-stream",
-        headers=_HEADERS,
-    )
+    def connection_deadline(self, deadline: datetime | None = None) -> datetime:
+        """When a response that starts now must end: pass it to :meth:`read`.
+
+        The earlier of *deadline* and ``stream_max_connection_duration`` from
+        now.  A read given this ends its blocking read on time by itself, so
+        the response closes with no command cancelled.  :meth:`sse` uses it;
+        use it for a read you pass to :meth:`respond` yourself.
+        """
+        limit = datetime.now(timezone.utc) + timedelta(
+            seconds=get_settings().stream_max_connection_duration
+        )
+        if deadline is None:
+            return limit
+        if deadline.tzinfo is None:
+            deadline = deadline.replace(tzinfo=timezone.utc)
+        return min(deadline, limit)
+
+    def respond(self, items: AsyncIterator[SSEItem | list[SSEItem]]) -> Response:
+        """Frame *items* as a ``text/event-stream`` response.
+
+        For an application that needs its own end condition or its own
+        events: iterate a :meth:`read` subscription with ``ticks=True``,
+        yield :class:`SSEEvent` and :class:`StreamTick` items, and pass the
+        iterator here.  A tick goes out as ``: ping``.
+
+        Each item is one send, under ``stream_send_timeout``.  To send
+        several in one chunk, yield them as a list: iterate the
+        subscription's ``pages()`` and yield one list per page, and a replay
+        costs one send per page, not one per entry.
+
+        The response sends ``retry:`` first, and ends when *items* ends,
+        after ``stream_max_connection_duration``, or on application
+        shutdown.  It checks the last two between items.  Give the read
+        :meth:`connection_deadline`, and it ends on time while it waits too.
+        It closes *items* on every exit.
+        """
+        settings = get_settings()
+
+        async def body() -> AsyncIterator[str]:
+            ends_at = time.monotonic() + settings.stream_max_connection_duration
+            try:
+                yield f"retry: {_retry_ms()}\n\n"
+                async for item in items:
+                    chunk = encode_chunk(item if isinstance(item, list) else [item])
+                    if chunk:
+                        yield chunk
+                    if self._closing or time.monotonic() >= ends_at:
+                        return
+            except StreamStoreError:
+                return  # Redis stayed down: close, and the client reconnects
+            finally:
+                aclose = getattr(items, "aclose", None)
+                if aclose is not None:
+                    await aclose()
+
+        return _SSEResponse(
+            body(),
+            send_timeout=settings.stream_send_timeout,
+            media_type="text/event-stream",
+            headers=_HEADERS,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -308,7 +447,7 @@ async def sse(
 
 
 async def stream_error_handler(request: Request, exc: Exception) -> Response:
-    """Answer a stream error raised before the first byte.
+    """Answer a stream or task error raised before the first byte.
 
     The status and the stable ``code`` come from the exception's class:
     ``{"detail": ..., "code": ...}``, with ``Retry-After`` on a 503.
@@ -334,62 +473,38 @@ def check_stream_settings() -> None:
     if "{" in settings.prefix or "}" in settings.prefix:
         raise StreamConfigurationError(
             "The key prefix must not contain '{' or '}': Redis Cluster hashes "
-            "on the first braces in a key, which would put every stream in "
-            "one slot."
+            "on the first braces in a key."
         )
     block = settings.stream_heartbeat_interval
-    if settings.stream_silence_timeout <= 2 * block:
-        raise StreamConfigurationError(
-            "stream_silence_timeout must be more than twice "
-            "stream_heartbeat_interval, or a live producer looks dead."
-        )
     if settings.socket_timeout is not None and settings.socket_timeout <= block:
         raise StreamConfigurationError(
             "socket_timeout must be longer than stream_heartbeat_interval, which "
             "bounds each blocking stream read."
         )
-    # Every live reader holds a connection for each blocking read.  A pool no
-    # larger than the reader cap lets readers take every connection, and
-    # producers then cannot write - not even the final entry.
-    if (
-        settings.max_connections is not None
-        and settings.max_connections <= settings.stream_max_readers
-    ):
-        raise StreamConfigurationError(
-            "max_connections must be greater than stream_max_readers: each live "
-            "reader holds a connection, and producers need the rest."
-        )
 
 
-def add_redis_streams(
-    app: FastAPI,
-    *,
-    coder: type[Coder] | None = None,
-) -> StreamBackend:
-    """Enable resumable streams on *app*.
+def add_redis_streams(app: FastAPI) -> RedisStreams:
+    """Enable Redis Streams over SSE on *app*.
 
-    Creates the application's one :class:`StreamBackend`, registers the
-    handler that turns stream errors into status codes, and marks the app so
-    the lifespan detects server support at startup and stops spawned
-    producers at shutdown.  Calling it twice returns the same backend.
+    Creates the application's one :class:`RedisStreams` and registers the
+    handler that turns stream errors into status codes.  Calling it twice
+    returns the same instance.
 
     Raises:
         StreamConfigurationError: If a setting cannot work.
     """
-    existing: StreamBackend | None = getattr(app.state, "_redis_streams", None)
+    existing: RedisStreams | None = getattr(app.state, "_redis_streams", None)
     if existing is not None:
         return existing
     check_stream_settings()
 
     from redis_fastapi.deps import _get_pool_state
 
-    backend = StreamBackend(
-        lambda: _get_pool_state(app).get_async_client(), coder=coder
-    )
-    app.state._redis_streams = backend
+    streams = RedisStreams(lambda: _get_pool_state(app).get_async_client())
+    app.state._redis_streams = streams
     # One handler for the whole family.  Starlette picks the most specific
     # class, so an application's handler for a subclass still wins, and one
     # the application already set for StreamError is left in place.
     if StreamError not in app.exception_handlers:
         app.add_exception_handler(StreamError, stream_error_handler)
-    return backend
+    return streams

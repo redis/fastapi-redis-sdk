@@ -53,7 +53,8 @@ root still deploys `examples.main:app`.
 
    Note the app's UUID, for `FASTAPI_CLOUD_APP_ID`.
 
-2. **Link a Redis Cloud database** (Redis 8.6.2 or later). In the app, open
+2. **Link a Redis Cloud database** (Redis 8.0 or later; the sessions need
+   it). In the app, open
    **Integrations**, click **Connect Integration**, select **Redis Cloud** and
    choose or create a database. FastAPI Cloud sets `REDIS_URL`. Until then the
    page loads and `GET /api/health` reports Redis as unreachable.
@@ -62,7 +63,7 @@ root still deploys `examples.main:app`.
    `ANTHROPIC_API_KEY` with **Secret** on. Without it the scripted planner
    answers. The daily budget of 500 model runs bounds the bill.
 
-4. **Replicas.** Any number works: runs live in Redis, so a device can follow
+4. **Replicas.** Any number works: tasks live in Redis, so a device can follow
    a run from any replica. Each replica holds up to 8 live readers and a pool
    of 20 connections, so the free database's 30 connections fit one replica;
    a larger plan fits more.
@@ -83,6 +84,7 @@ root still deploys `examples.main:app`.
   never takes traffic: FastAPI Cloud keeps the last good one.
 - **Scale to zero** is on by default. The first request after an idle period
   is slow. A planner runs on the replica that started it, so a scale-down or
-  a deploy ends the answers in progress: their readers see `producer_lost`.
+  a deploy ends the answers in progress: their tasks end as canceled, or as
+  failed if the replica had no time to say so.
   Finished answers, sessions, the cache and the quotas live in Redis and
   survive both.

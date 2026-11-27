@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from redis_fastapi.rate import Rate
     from redis_fastapi.ratelimit import Identifier, OnLimitExceeded, SkipWhen
     from redis_fastapi.sessions import CookieSpec, Session
-    from redis_fastapi.types import Challenge, Coder
+    from redis_fastapi.types import Challenge
 
 
 class FastAPIRedis:
@@ -202,26 +202,33 @@ class FastAPIRedis:
         )
         return self
 
-    def streams(self, *, coder: type[Coder] | None = None) -> FastAPIRedis:
-        """Enable resumable streams.
+    def streams(self) -> FastAPIRedis:
+        """Enable Redis Streams over SSE.
 
-        Creates the application's one :class:`~redis_fastapi.StreamBackend`,
-        reachable through ``StreamBackendDep``, and registers the handlers
-        that turn stream errors into status codes.  At startup the lifespan
-        detects whether the server supports the feature (Redis 8.6.2 or
-        later); without support the feature turns off and the rest of the
-        application runs.
+        Creates the application's one :class:`~redis_fastapi.RedisStreams`,
+        reachable through ``StreamsDep``, and registers the handler that
+        turns stream errors into status codes.  It serves any Redis Stream
+        the application names, with ``Last-Event-ID`` resume.
 
         Calling this method more than once on the same app is a no-op.
-
-        Args:
-            coder: Serializer for event payloads.  Defaults to
-                :class:`~redis_fastapi.types.JsonableCoder`, JSON that also
-                takes Pydantic models, dataclasses and datetimes.
         """
         from redis_fastapi.streams import add_redis_streams
 
-        add_redis_streams(self._app, coder=coder)
+        add_redis_streams(self._app)
+        return self
+
+    def tasks(self) -> FastAPIRedis:
+        """Enable agent tasks, on the A2A data model.
+
+        Creates the application's one :class:`~redis_fastapi.Tasks`,
+        reachable through ``TasksDep``.  Agent tasks read through
+        :meth:`streams`, which this enables too.
+
+        Calling this method more than once on the same app is a no-op.
+        """
+        from redis_fastapi.tasks import add_redis_tasks
+
+        add_redis_tasks(self._app)
         return self
 
     def otel(self) -> FastAPIRedis:

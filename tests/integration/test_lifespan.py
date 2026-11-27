@@ -228,6 +228,57 @@ class TestLifespanPoolSettings:
                 assert ps.async_pool is not None
                 assert ps.async_pool.max_connections == 3
 
+    @pytest.mark.parametrize(
+        ("readers", "expected"),
+        [(64, 100), (256, 400)],
+        ids=["the default readers fit", "more readers raise the pool"],
+    )
+    def test_stream_readers_size_the_pool(
+        self,
+        readers: int,
+        expected: int,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        # No REDIS_MAX_CONNECTIONS: redis-py's own default is the limit.
+        from redis_fastapi.config import get_settings
+        from redis_fastapi.stream_backend import driver_pool_limit
+
+        assert driver_pool_limit(cluster=False) == 100
+        monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
+        monkeypatch.setenv("REDIS_STREAM_MAX_READERS", str(readers))
+        get_settings.cache_clear()
+        try:
+            app = FastAPI()
+            FastAPIRedis(app).lifespan().streams()
+            with caplog.at_level("WARNING", logger="redis_fastapi.stream_backend"):
+                with TestClient(app):
+                    pool = _get_pool_state(app).async_pool
+                    assert pool is not None
+                    assert pool.max_connections == expected
+            raised = [r for r in caplog.records if "raised to" in r.getMessage()]
+            assert len(raised) == (1 if expected != 100 else 0)
+        finally:
+            get_settings.cache_clear()
+
+    def test_an_app_without_streams_keeps_its_pool(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The reader cap sizes the pool only when .streams() is on.
+        from redis_fastapi.config import get_settings
+
+        monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
+        monkeypatch.setenv("REDIS_STREAM_MAX_READERS", "256")
+        get_settings.cache_clear()
+        try:
+            app = FastAPI()
+            FastAPIRedis(app).lifespan()
+            with TestClient(app):
+                pool = _get_pool_state(app).async_pool
+                assert pool is not None and pool.max_connections == 100
+        finally:
+            get_settings.cache_clear()
+
     def test_socket_timeout_applied(self) -> None:
         from redis_fastapi.config import RedisSettings
 

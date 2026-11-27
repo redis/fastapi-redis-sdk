@@ -59,10 +59,10 @@ class SessionRejected(Exception):
 
 
 class StreamError(Exception):
-    """Base for every error the resumable-stream feature raises.
+    """Base for every error the stream and task features raise.
 
-    Catching this catches the whole feature.  Each class carries the HTTP
-    status and the stable ``code`` that the handler ``FastAPIRedis.streams()``
+    Catching this catches both features.  Each class carries the HTTP status
+    and the stable ``code`` that the handler ``FastAPIRedis.streams()``
     registers answers with, as ``{"detail": ..., "code": ...}``.  Branch on
     ``code``, not on ``detail``, whose wording may change.
 
@@ -76,21 +76,20 @@ class StreamError(Exception):
 
 
 class StreamNotFound(StreamError):
-    """No stream under this scope and ID.  Answered with 404.
-
-    An ID from another scope names a key that does not exist, so it lands here
-    too, and a stream ID reveals nothing about streams in other scopes.
-    """
+    """The key does not exist.  Answered with 404."""
 
     status_code = 404
     code = "stream_not_found"
 
 
-class StreamExpired(StreamError):
-    """The stream is gone, or entries after the cursor were trimmed.  410."""
+class StreamWrongType(StreamError):
+    """The key holds something other than a stream.  Answered with 500.
 
-    status_code = 410
-    code = "stream_expired"
+    The application named the wrong key.
+    """
+
+    status_code = 500
+    code = "stream_wrong_type"
 
 
 class StreamCursorAhead(StreamError):
@@ -112,10 +111,9 @@ class StreamInvalidCursor(StreamError, ValueError):
 
 
 class StreamInvalidName(StreamError, ValueError):
-    """A scope or stream ID with characters outside the allowed set.  422.
+    """A key part outside the allowed characters.  Answered with 422.
 
-    Scopes may use 1-200 of ``A-Z a-z 0-9 _ . : -``; stream IDs 1-64 of
-    ``A-Z a-z 0-9 _ -``.
+    A part may use 1-200 of ``A-Z a-z 0-9 _ . -``.
     """
 
     status_code = 422
@@ -123,27 +121,17 @@ class StreamInvalidName(StreamError, ValueError):
 
 
 class StreamCredentialExpired(StreamError):
-    """``expires_at`` had already passed when the stream was requested.  401."""
+    """``deadline`` had already passed when the stream was requested.  401."""
 
     status_code = 401
     code = "credential_expired"
 
 
-class StreamUnsupported(StreamError):
-    """The Redis server lacks the commands this feature needs.  503.
-
-    Detected once per pool; see :func:`~redis_fastapi.stream_backend.probe_streams_support`.
-    """
+class StreamCapacityExceeded(StreamError):
+    """This process already has ``stream_max_readers`` live readers.  503."""
 
     status_code = 503
-    code = "stream_unsupported"
-
-
-class StreamFinished(StreamError):
-    """A write to a stream that already has its final entry.  409."""
-
-    status_code = 409
-    code = "stream_finished"
+    code = "stream_capacity_exceeded"
 
 
 class StreamStoreError(StreamError):
@@ -157,3 +145,76 @@ class StreamConfigurationError(StreamError):
     """A stream setting is invalid, or the feature was not set up."""
 
     code = "stream_configuration_error"
+
+
+class TaskError(StreamError):
+    """Base for every error the agent-task helper raises."""
+
+    code = "task_error"
+
+
+class TaskNotFound(TaskError):
+    """No such task: unknown, expired, or another context's.  404."""
+
+    status_code = 404
+    code = "task_not_found"
+
+
+class TaskNotCancelable(TaskError):
+    """The task already reached a terminal state.  Answered with 409."""
+
+    status_code = 409
+    code = "task_not_cancelable"
+
+
+class TaskNotInterrupted(TaskError):
+    """A message for a task that is not waiting for input.  409.
+
+    The task is working, or it has ended.
+    """
+
+    status_code = 409
+    code = "task_not_interrupted"
+
+
+class TaskMessageConflict(TaskError):
+    """The ``messageId`` already belongs to another task in this context.  409."""
+
+    status_code = 409
+    code = "task_message_conflict"
+
+
+class TaskMessageTooLarge(TaskError, ValueError):
+    """The message does not fit in one task event.  Answered with 413.
+
+    Raised by ``send()`` for a message whose event is larger than
+    ``task_max_event_bytes``.  Nothing is stored.
+    """
+
+    status_code = 413
+    code = "task_message_too_large"
+
+
+class TaskInvalidId(TaskError, ValueError):
+    """A malformed task, context or message ID, or IDs that disagree.  422."""
+
+    status_code = 422
+    code = "invalid_task_id"
+
+
+class TaskEnded(TaskError):
+    """Raised inside a producer whose task no longer accepts its writes.
+
+    The task was cancelled, reached another terminal state, or continues
+    under another producer.  Let it unwind the producer.
+    """
+
+    status_code = 409
+    code = "task_ended"
+
+
+class TaskExpired(TaskError):
+    """Raised inside a producer whose task outlived ``task_max_lifetime``."""
+
+    status_code = 404
+    code = "task_expired"

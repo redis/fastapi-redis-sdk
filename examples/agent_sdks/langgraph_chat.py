@@ -2,22 +2,26 @@
 
 The graph is the usual agent loop, a model node and a ``ToolNode``, with one
 step between them: before any tool runs, the graph asks the engineer with
-``interrupt()``.  The question ends the run with a ``turn.interrupted`` event,
-and the answer starts a new run on a new stream.  The checkpointer carries the
-graph between the two, keyed by the chat.  The producer is the LangGraph
-recipe; the streams guide's
-"Rules for every SDK" apply.
+``interrupt()``.  The question pauses the task as ``TASK_STATE_INPUT_REQUIRED``,
+and the answer continues the same task.  The checkpointer carries the graph
+between the two, keyed by the chat.
 
-* ``POST /chats/{chat_id}/runs/{run_id}`` starts a run, either a question,
-  ``{"text": ...}``, or the answer to the last interrupt, ``{"approve": true}``.
-* ``GET /chats/{chat_id}/runs/{run_id}/events`` streams it as SSE: ``delta``,
-  ``tool_call`` and ``tool_result`` events, then a final ``message`` or
-  ``turn.interrupted``.
-* ``DELETE /chats/{chat_id}/runs/{run_id}`` cancels it, and the model call or
-  tool the graph waits on.
+* ``POST /chats/{chat_id}/messages`` sends an A2A message and returns the
+  task's ID.  A question, ``{"messageId": ..., "parts": [{"text": ...}]}``,
+  starts a task.  The answer to an interrupt names the task and carries a
+  data part: ``{"messageId": ..., "taskId": ..., "parts": [{"data":
+  {"approve": true}}]}``.  The client chooses the message ID: a retried send
+  starts nothing.
+* ``GET /chats/{chat_id}/tasks/{task_id}/events`` streams the task as SSE.
+  Each frame is an A2A ``StreamResponse``: an ``artifactUpdate`` for each
+  chunk of the answer, and a ``statusUpdate`` for each tool call, each tool
+  result, the interrupt and the task's end.  The response stays open while
+  the task waits, so the rest arrives on the same connection.
+* ``POST /chats/{chat_id}/tasks/{task_id}:cancel`` cancels it, and the model
+  call or tool the graph waits on.
 
 Needs Python 3.11+, because ``interrupt()`` in an async graph does, Redis
-8.6.2+ and an OpenAI API key.  ``AGENT_MODEL`` picks the model.  The
+7.4+ and an OpenAI API key.  ``AGENT_MODEL`` picks the model.  The
 checkpoints live in memory, so they are lost on restart.
 
 Run it::
@@ -25,19 +29,18 @@ Run it::
     export REDIS_URL=redis://localhost:6379/0 OPENAI_API_KEY=sk-...
     uv run --python 3.12 --with "fastapi[standard]" --with langgraph --with langchain-openai fastapi dev examples/agent_sdks/langgraph_chat.py
 
-    curl -X POST localhost:8000/chats/c1/runs/r1 -H 'Content-Type: application/json' -d '{"text": "Why is checkout slow?"}'
-    curl -N localhost:8000/chats/c1/runs/r1/events     # ends with turn.interrupted
-    curl -X POST localhost:8000/chats/c1/runs/r2 -H 'Content-Type: application/json' -d '{"approve": true}'
-    curl -N localhost:8000/chats/c1/runs/r2/events     # the tool result, then the answer
+    curl -X POST localhost:8000/chats/c1/messages -H 'Content-Type: application/json' -d '{"messageId": "m1", "parts": [{"text": "Why is checkout slow?"}]}'
+    curl -N localhost:8000/chats/c1/tasks/<taskId>/events     # pauses at TASK_STATE_INPUT_REQUIRED
+    curl -X POST localhost:8000/chats/c1/messages -H 'Content-Type: application/json' -d '{"messageId": "m2", "taskId": "<taskId>", "parts": [{"data": {"approve": true}}]}'
+    # the open events response goes on: the tool result, then the answer
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, TypedDict
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, Request, Response
 from langchain_core.messages import (
     AIMessage,
     AIMessageChunk,
@@ -52,9 +55,16 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 from langgraph.types import Command, interrupt
-from pydantic import BaseModel
 
-from redis_fastapi import FastAPIRedis, StreamBackendDep, StreamWriter
+from redis_fastapi import (
+    FastAPIRedis,
+    Message,
+    Part,
+    Task,
+    TaskRequest,
+    TasksDep,
+    TaskWriter,
+)
 
 P99_SECONDS = {"checkout": 2.3, "search": 0.4, "login": 0.2}
 
@@ -107,85 +117,89 @@ builder.add_edge("tools", "agent")
 graph = builder.compile(checkpointer=InMemorySaver())
 
 
-def run_turn(
-    inputs: Any, config: RunnableConfig | None = None
-) -> Callable[[StreamWriter], Awaitable[None]]:
-    async def produce(writer: StreamWriter) -> None:
-        answer = ""
-        async for mode, chunk in graph.astream(
-            inputs, config, stream_mode=["messages", "updates"]
-        ):
-            if mode == "messages":
-                message, _metadata = chunk
-                if isinstance(message, AIMessageChunk) and message.text:
-                    await writer.append("delta", {"text": message.text})
-                continue
-            if "__interrupt__" in chunk:
-                # The graph waits for a person.  End this turn; the answer
-                # resumes the graph as a new turn, on a new stream.
-                interrupts = [item.value for item in chunk["__interrupt__"]]
-                await writer.finish("turn.interrupted", {"interrupts": interrupts})
-                return
-            for update in chunk.values():
-                for message in (update or {}).get("messages", []):
-                    if isinstance(message, ToolMessage):
-                        await writer.append(
-                            "tool_result",
-                            {"id": message.tool_call_id, "output": message.content},
-                        )
-                    elif isinstance(message, AIMessage) and message.tool_calls:
-                        for call in message.tool_calls:
-                            await writer.append(
-                                "tool_call",
-                                {
-                                    "id": call["id"],
-                                    "name": call["name"],
-                                    "args": call["args"],
-                                },
-                            )
-                    elif isinstance(message, AIMessage):
-                        answer = message.text
-        await writer.finish("message", {"text": answer})
+def approved(message: Message) -> bool:
+    """Whether the engineer's answer to the interrupt says yes."""
+    return any(part.data == {"approve": True} for part in message.parts)
 
-    return produce
+
+async def run_turn(task: TaskWriter, request: TaskRequest) -> None:
+    thread: RunnableConfig = {"configurable": {"thread_id": request.context_id}}
+    if request.continuation:
+        inputs: Any = Command(resume=approved(request.message))
+    else:
+        inputs = {"messages": [("user", request.message.text())]}
+    first = True
+    async for mode, chunk in graph.astream(
+        inputs, thread, stream_mode=["messages", "updates"]
+    ):
+        if mode == "messages":
+            message, _metadata = chunk
+            if isinstance(message, AIMessageChunk) and message.text:
+                await task.artifact(
+                    "answer", [Part(text=message.text)], append=not first
+                )
+                first = False
+            continue
+        if "__interrupt__" in chunk:
+            # The graph waits for a person.  Pause the task; the answer
+            # continues it, and this producer runs again to resume the graph.
+            task.require_input(
+                [Part(data=item.value) for item in chunk["__interrupt__"]]
+            )
+            return
+        for update in chunk.values():
+            for message in (update or {}).get("messages", []):
+                if isinstance(message, ToolMessage):
+                    await task.status(
+                        [
+                            Part(
+                                data={
+                                    "type": "tool_result",
+                                    "id": message.tool_call_id,
+                                    "output": message.content,
+                                }
+                            )
+                        ]
+                    )
+                elif isinstance(message, AIMessage):
+                    for call in message.tool_calls:
+                        await task.status(
+                            [
+                                Part(
+                                    data={
+                                        "type": "tool_call",
+                                        "id": call["id"],
+                                        "name": call["name"],
+                                        "args": call["args"],
+                                    }
+                                )
+                            ]
+                        )
+    # The task completes when this returns.
+    await task.artifact("answer", [Part(text="")], append=not first, last_chunk=True)
 
 
 app = FastAPI()
-FastAPIRedis(app).lifespan().streams()
+FastAPIRedis(app).lifespan().streams().tasks()
 
 
-class Turn(BaseModel):
-    text: str | None = None
-    approve: bool | None = None
+@app.post("/chats/{chat_id}/messages", status_code=202)
+async def send(chat_id: str, body: Message, tasks: TasksDep) -> dict[str, str]:
+    # A message with a taskId continues that task; one without starts a task.
+    result = await tasks.send(run_turn, body, context_id=chat_id, task_id=body.task_id)
+    return {"taskId": result.task_id, "contextId": result.context_id}
 
 
-@app.post("/chats/{chat_id}/runs/{run_id}", status_code=202)
-async def start(
-    chat_id: str, run_id: str, body: Turn, streams: StreamBackendDep
-) -> dict[str, str]:
-    thread: RunnableConfig = {"configurable": {"thread_id": chat_id}}
-    if body.approve is not None:
-        inputs: Any = Command(resume=body.approve)
-    elif body.text is not None:
-        inputs = {"messages": [("user", body.text)]}
-    else:
-        raise HTTPException(422, "Send text or approve")
-    writer = await streams.start(
-        run_turn(inputs, thread), scope=f"chat:{chat_id}", stream_id=run_id
-    )
-    return {"stream_id": writer.stream_id}
-
-
-@app.get("/chats/{chat_id}/runs/{run_id}/events")
+@app.get("/chats/{chat_id}/tasks/{task_id}/events")
 async def events(
-    chat_id: str, run_id: str, request: Request, streams: StreamBackendDep
+    chat_id: str, task_id: str, request: Request, tasks: TasksDep
 ) -> Response:
     # sse() reads Last-Event-ID and ?after= itself.  Do not declare an
     # ``after`` parameter and pass it in: it would beat a newer Last-Event-ID
     # and replay events the client already has.
-    return await streams.sse(run_id, request=request, scope=f"chat:{chat_id}")
+    return await tasks.sse(task_id, context_id=chat_id, request=request)
 
 
-@app.delete("/chats/{chat_id}/runs/{run_id}", status_code=204)
-async def cancel(chat_id: str, run_id: str, streams: StreamBackendDep) -> None:
-    await streams.cancel(run_id, scope=f"chat:{chat_id}")
+@app.post("/chats/{chat_id}/tasks/{task_id}:cancel")
+async def cancel(chat_id: str, task_id: str, tasks: TasksDep) -> Task:
+    return await tasks.cancel(task_id, context_id=chat_id)

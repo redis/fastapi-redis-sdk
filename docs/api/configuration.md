@@ -28,10 +28,11 @@ Automatically reads from:
 | `ssl_keyfile`                   | `str \| None`       | `None`            | -                                            | Client key                                                           |
 | `ssl_ca_certs`                  | `str \| None`       | `None`            | -                                            | CA bundle                                                            |
 | `ssl_check_hostname`            | `bool`              | `False`           | -                                            | Verify hostname                                                      |
-| `max_connections`               | `int \| None`       | `None`            | >= 1                                         | Max pool size                                                        |
+| `max_connections`               | `int \| None`       | `None`            | >= 1                                         | Max pool size; unset is redis-py's default, not unbounded            |
 | `socket_timeout`                | `float \| None`     | `None`            | >= 0                                         | Socket timeout                                                       |
 | `socket_connect_timeout`        | `float \| None`     | `None`            | >= 0                                         | Connect timeout                                                      |
 | `cluster`                       | `bool`              | `False`           | -                                            | OSS Cluster mode                                                     |
+| `cluster_error_retry_attempts`  | `int \| None`       | `None`            | >= 0                                         | Times the Cluster client sends a command again; unset is redis-py's default |
 | `sentinel`                      | `bool`              | `False`           | -                                            | Sentinel mode                                                        |
 | `sentinel_master_name`          | `str`               | `"mymaster"`      | not empty                                    | Name of the primary that the Sentinels monitor                       |
 | `sentinel_nodes`                | `list[str]`         | `[]`              | `host[:port]`; at least one in Sentinel mode | Sentinel addresses (port defaults to `26379`)                        |
@@ -42,21 +43,24 @@ Automatically reads from:
 | `warn_unbounded_cache`          | `bool`              | `True`            | -                                            | Warn at startup when no-TTL caching meets a server that cannot evict |
 | `otel_enabled`                  | `bool`              | `False`           | -                                            | Enable OTel cache spans/metrics                                      |
 | `otel_redis_enabled`            | `bool`              | `False`           | -                                            | Enable redis-py native OTel                                          |
-| `stream_max_run`                | `int`               | `3600`            | > 0, <= 86400                                | Lifetime of a run from `open()`; no append extends it                |
-| `stream_done_ttl`               | `int`               | `120`             | > 0                                          | How long a finished stream stays readable, from its final event      |
-| `stream_maxlen`                 | `int`               | `10000`           | > 0                                          | Most events one writer may append                                    |
-| `stream_max_event_bytes`        | `int`               | `65536`           | > 0                                          | Largest encoded event                                                |
-| `stream_heartbeat_interval`     | `int`               | `15`              | > 0                                          | SSE ping, read bound, `keepalive()` cadence                          |
-| `stream_silence_timeout`        | `int`               | `60`              | > 2 × heartbeat                              | Silence after which a reader ends the run as `producer_lost`         |
+| `stream_heartbeat_interval`     | `int`               | `15`              | > 0                                          | SSE ping interval; bounds each blocking read                         |
 | `stream_replay_page`            | `int`               | `100`             | > 0                                          | Entries per stream read                                              |
-| `stream_max_readers`            | `int`               | `256`             | > 0                                          | Live SSE readers per process                                         |
-| `stream_max_connection_duration` | `int`              | `300`             | > 0                                          | Longest SSE connection                                               |
+| `stream_max_readers`            | `int`               | `64`              | > 0                                          | Live readers per process; at the pool's limit it raises the pool     |
+| `stream_max_connection_duration` | `int`               | `300`             | > 0                                          | Longest SSE connection                                               |
 | `stream_read_retry_window`      | `int`               | `30`              | >= 0                                         | How long a reader retries a failing read                             |
 | `stream_send_timeout`           | `int`               | `10`              | > 0                                          | Longest wait for one send to a client                                |
+| `task_max_lifetime`             | `int`               | `3600`            | > 0                                          | Lifetime of a task from its creation; no write extends it            |
+| `task_done_ttl`                 | `int`               | `120`             | > 0                                          | How long a task stays readable after a terminal state                |
+| `task_max_events`               | `int`               | `10000`           | > 0                                          | Most events one producer may write to a task                         |
+| `task_max_event_bytes`          | `int`               | `65536`           | > 0                                          | Largest task event, in bytes of JSON                                 |
+| `task_silence_timeout`          | `int`               | `60`              | >= 3 × heartbeat                             | Silence after which a reader reports a task's producer as lost       |
 
-The `stream_*` fields are checked when `.streams()` runs, not by the model
-itself: an application without resumable streams never sees those checks. See
-[Resumable streams](../guide/streams.md#settings).
+`.streams()` also checks `prefix` and `socket_timeout` against the `stream_*`
+fields, and `.tasks()` checks `task_silence_timeout`
+against the heartbeat. The model itself does not, so an application without
+these features never sees those checks. See
+[Redis Streams over SSE](../guide/streams.md#settings) and
+[Agent tasks](../guide/tasks.md#settings).
 
 ### Methods
 
@@ -172,8 +176,8 @@ Default `Coder` implementation using `json.dumps` / `json.loads`.
 
 ### `JsonableCoder`
 
-The default `Coder` for resumable streams. It writes JSON as `JsonCoder` does,
-and converts a value `json.dumps` cannot encode, such as a Pydantic model, a
+A `Coder` for values that are not plain JSON. It writes JSON as `JsonCoder`
+does, and converts a value `json.dumps` cannot encode, such as a Pydantic model, a
 dataclass or a datetime, with `pydantic_core.to_jsonable_python` first.
 Decoding returns plain JSON values. A value neither can encode raises
 `ValueError`.

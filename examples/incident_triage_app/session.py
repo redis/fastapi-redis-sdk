@@ -1,10 +1,10 @@
 """Sign in, sign out, and the session subject.
 
 The subject - the handle an engineer signs in with - is the identity for two
-other features: it names the run scope, which is part of every stream's name,
-so an engineer reaches only their own streams, and it is the rate-limit
-identifier for the run quota.
-``subject_of`` is the access check on every stream endpoint.
+other features: it names the context of the engineer's tasks, which is part
+of every task ID, so an engineer reaches only their own tasks, and it is the
+rate-limit identifier for the run quota.
+``subject_of`` is the access check on every task endpoint.
 """
 
 from __future__ import annotations

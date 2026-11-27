@@ -1,24 +1,39 @@
 # Incident triage demo
 
 An on-call agent that finds out why a service is slow and streams its answer
-through Redis. One story uses all four features of `fastapi-redis-sdk`:
+through Redis. One story uses four features of `fastapi-redis-sdk`:
 
 | Feature | Where the story needs it |
 |---|---|
 | Sessions | Alex signs in on a laptop, follows the run on a phone, and signs out everywhere after leaving the phone behind. |
 | Caching | The agent's tools query slow observability APIs. Sam asks about the same service, and every tool call is a cache hit. |
 | Rate limiting | Five runs a minute per engineer, 500 model runs a day for everyone, and one global limit for the free database. |
-| Resumable streams | The VPN drops and the answer resumes from the last entry. A reload or a second device never loses the answer, and a redeploy never loses a finished one; an answer still running ends as `producer_lost`, and the engineer asks again. |
+| Agent tasks | The VPN drops and the answer resumes from the last entry. A reload or a second device never loses the answer, and a redeploy never loses a finished one; an answer still running ends as canceled or failed, and the engineer asks again. |
 
-Resumable streams use the SDK's feature (`FastAPIRedis(app).streams()`); see
-the [Resumable Streams Guide](../../docs/guide/streams.md). Runs live in Redis,
-so a device can follow a run from any replica. A planner runs on the replica
-that started it: if that replica stops, its readers see the run end as
-`producer_lost`, and the engineer asks again.
+Each run is one agent task (`FastAPIRedis(app).streams().tasks()`; see the
+[agent tasks guide](../../docs/guide/tasks.md)). A task is
+a Redis Stream of [A2A](https://a2a-protocol.org/latest/specification/)
+events, which the SDK sends over SSE. Tasks live in Redis, so a device can
+follow a run from any replica. A planner runs on the replica that started it. If
+that replica shuts down, the task ends as canceled. If it dies, the task's
+readers see it fail, with `metadata.redisFastapi.lost` set. Either way the
+engineer asks again.
+
+The planner writes three kinds of events:
+
+| What happens | The task's event |
+|---|---|
+| A line of progress | `statusUpdate`, working, with a text part |
+| A tool call that finished | `statusUpdate`, working, with a data part: `{"type": "tool_result", "name", "args", "cache", "ms"}` |
+| A chunk of the report | `artifactUpdate`: a chunk of the `answer` artifact, added with `append` |
+
+The task ends with a `statusUpdate` whose state is `TASK_STATE_COMPLETED`,
+`TASK_STATE_CANCELED` or `TASK_STATE_FAILED`.
 
 ## Run it
 
-You need Redis 8.6.2 or later.
+You need Redis 8.0 or later: the sessions need it. Agent tasks alone run on
+Redis 7.4.
 
 With Docker Compose, Redis and the app together:
 
@@ -55,7 +70,7 @@ The controls under the chat act on Alex's laptop:
    offline; the lens shows `XLEN` growing. Reconnect resumes after the last
    entry ID.
 3. **Open on phone.** A second device signs in as `alex`, finds the active
-   run and follows it from the start.
+   run and follows its task from the start.
 4. **Be Sam.** Another engineer asks the same question. Both tools are `HIT`.
 5. **Ask again ×6.** Busy starts get `409` and still count. The sixth start
    gets `429` with a countdown.
@@ -76,10 +91,10 @@ sign-in form when you press any of its controls.
 | `POST /api/session` | Sign in with `{"handle": "alex"}`. |
 | `DELETE /api/session` | Sign this device out. |
 | `DELETE /api/sessions` | Sign out everywhere. |
-| `POST /api/triage/runs` | Start a run: `{"run_id", "service", "prompt"}`. `202`, or `409` if one is active, or `429`. |
-| `GET /api/triage/runs/active` | The active run's stream ID, or `null`. |
-| `GET /api/streams/{id}/events` | The run as SSE. Resume with `Last-Event-ID` or `?after=<entry ID>`. |
-| `POST /api/streams/{id}/cancel` | Stop the run. |
+| `POST /api/triage/runs` | Start a run: `{"message_id", "service", "prompt"}`. `202` with the run's `task_id`, or `409` if one is active, or `429`. A retried start with the same `message_id` finds the same task. |
+| `GET /api/triage/runs/active` | The active run's task ID, or `null`. |
+| `GET /api/tasks/{id}/events` | The task as SSE: each frame is an A2A `StreamResponse`. Resume with `Last-Event-ID` or `?after=<entry ID>`. |
+| `POST /api/tasks/{id}/cancel` | Stop the run. |
 | `GET /api/tools/metrics?service=` | Seeded metrics, cached for 5 minutes. |
 | `GET /api/tools/deploys?service=` | Seeded deploys, cached for 5 minutes. |
 | `GET /api/lens` | The caller's Redis keys and counters. |
@@ -96,5 +111,5 @@ curl -c jar -b jar -X POST localhost:8000/api/session \
      -H 'content-type: application/json' -d '{"handle": "alex"}'
 curl -b jar -X POST localhost:8000/api/triage/runs \
      -H 'content-type: application/json' -d '{"service": "checkout"}'
-curl -N -b jar localhost:8000/api/streams/<stream_id>/events
+curl -N -b jar localhost:8000/api/tasks/<task_id>/events
 ```
