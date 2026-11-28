@@ -436,6 +436,49 @@ class TestCacheEvict:
             assert c.get("/has/a").json()["exists"] is False
             assert c.get("/has/b").json()["exists"] is False
 
+    @pytest.mark.parametrize("group", ["items", ""])
+    def test_evict_group_honours_prefix(
+        self, fake_async_redis: fakeredis.aioredis.FakeRedis, group: str
+    ) -> None:
+        app = FastAPI()
+        FastAPIRedis(app).caching()
+
+        @app.get(
+            "/items",
+            dependencies=[
+                Depends(
+                    cache(ttl=300, eviction_group=group, cache_prefix="custom:prefix")
+                )
+            ],
+        )
+        async def list_items() -> dict:
+            return {"ok": True}
+
+        @app.get("/other", dependencies=[Depends(cache(ttl=300, eviction_group=group))])
+        async def other() -> dict:
+            return {"ok": True}
+
+        @app.post(
+            "/clear",
+            dependencies=[
+                Depends(cache_evict(eviction_group=group, prefix="custom:prefix"))
+            ],
+        )
+        async def clear() -> dict:
+            return {"ok": True}
+
+        async def _fake() -> fakeredis.aioredis.FakeRedis:
+            return fake_async_redis
+
+        app.dependency_overrides[get_async_redis] = _fake
+        with TestClient(app) as c:
+            c.get("/items")
+            c.get("/other")
+            c.post("/clear")
+            assert c.get("/items").headers["X-Redis-Cache"] == "MISS"
+            # Entries under the default prefix are not this route's to drop.
+            assert c.get("/other").headers["X-Redis-Cache"] == "HIT"
+
     def test_evict_not_called_on_endpoint_exception(
         self, fake_async_redis: fakeredis.aioredis.FakeRedis
     ) -> None:

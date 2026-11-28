@@ -1054,6 +1054,7 @@ async def _evict_by_key(
 async def _evict_by_group(
     redis: AsyncClient,
     eviction_group: str,
+    prefix: str,
 ) -> None:
     """Clear all keys in *eviction_group* via :class:`CacheBackend`."""
     from redis_fastapi.cache_backend import CacheBackend
@@ -1067,6 +1068,10 @@ async def _evict_by_group(
     ):
         with timed_operation("evict", eviction_group=eviction_group):
             backend = CacheBackend(redis)
+            # An empty prefix with no group would match the whole database,
+            # so that case stays on the default prefix.
+            if prefix or eviction_group:
+                backend._prefix = prefix
             await backend.delete_group(eviction_group or None)
 
 
@@ -1088,8 +1093,8 @@ def cache_evict(
     .. warning::
 
         When called **without** a *key_builder* **and** with an empty
-        *eviction_group* (the default), **all** cache keys under the global
-        prefix are deleted — effectively a full cache wipe.
+        *eviction_group* (the default), **all** cache keys under *prefix*
+        (the global one unless overridden) are deleted — effectively a full cache wipe.
 
     Args:
         eviction_group: Cache eviction group to evict from.  When empty and no
@@ -1125,7 +1130,7 @@ def cache_evict(
                             redis, request, _key_builder, eviction_group, _prefix
                         )
                     else:
-                        await _evict_by_group(redis, eviction_group)
+                        await _evict_by_group(redis, eviction_group, _prefix)
                     evict_type = "key" if _key_builder is not None else "group"
                     record_cache_eviction(
                         evict_type=evict_type, eviction_group=eviction_group
