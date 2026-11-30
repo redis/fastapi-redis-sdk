@@ -150,11 +150,20 @@ async def _working(tasks: Tasks, context_id: str = "chat-1") -> SendResult:
 
 
 async def _waiting(tasks: Tasks, context_id: str = "chat-1") -> SendResult:
-    """Start a task and let it pause for input."""
+    """Start a task, and wait until it has paused for input.
+
+    Returns once the state is stored and the producer that asked has gone
+    from ``tasks._producers``.  The producer leaves that set a moment after
+    it writes the state, so a caller that counts producers must wait for both.
+    """
+    others = set(tasks._producers)
     result = await tasks.send(_asks, user_message(), context_id=context_id)
-    while (await _fields(tasks, result.task_id))[
-        "state"
-    ] != "TASK_STATE_INPUT_REQUIRED":
+
+    async def paused() -> bool:
+        state = (await _fields(tasks, result.task_id)).get("state")
+        return state == "TASK_STATE_INPUT_REQUIRED" and tasks._producers <= others
+
+    while not await paused():
         await asyncio.sleep(0.005)
     return result
 
