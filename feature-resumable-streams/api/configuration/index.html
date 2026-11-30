@@ -673,7 +673,35 @@
   <span class="md-ellipsis">
     
   
-    Resumable Streams
+    Redis Streams over SSE
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent Tasks
   
 
     
@@ -1086,17 +1114,6 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#jsonablecoder" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        JsonableCoder
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#pydantic_model_coder" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1322,17 +1339,6 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#jsonablecoder" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        JsonableCoder
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#pydantic_model_coder" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1482,7 +1488,7 @@
 <td><code>int \| None</code></td>
 <td><code>None</code></td>
 <td>&gt;= 1</td>
-<td>Max pool size</td>
+<td>Max pool size; unset is redis-py's default, not unbounded</td>
 </tr>
 <tr>
 <td><code>socket_timeout</code></td>
@@ -1504,6 +1510,13 @@
 <td><code>False</code></td>
 <td>-</td>
 <td>OSS Cluster mode</td>
+</tr>
+<tr>
+<td><code>cluster_error_retry_attempts</code></td>
+<td><code>int \| None</code></td>
+<td><code>None</code></td>
+<td>&gt;= 0</td>
+<td>Times the Cluster client sends a command again; unset is redis-py's default</td>
 </tr>
 <tr>
 <td><code>sentinel</code></td>
@@ -1576,46 +1589,11 @@
 <td>Enable redis-py native OTel</td>
 </tr>
 <tr>
-<td><code>stream_max_run</code></td>
-<td><code>int</code></td>
-<td><code>3600</code></td>
-<td>&gt; 0, &lt;= 86400</td>
-<td>Lifetime of a run from <code>open()</code>; no append extends it</td>
-</tr>
-<tr>
-<td><code>stream_done_ttl</code></td>
-<td><code>int</code></td>
-<td><code>120</code></td>
-<td>&gt; 0</td>
-<td>How long a finished stream stays readable, from its final event</td>
-</tr>
-<tr>
-<td><code>stream_maxlen</code></td>
-<td><code>int</code></td>
-<td><code>10000</code></td>
-<td>&gt; 0</td>
-<td>Most events one writer may append</td>
-</tr>
-<tr>
-<td><code>stream_max_event_bytes</code></td>
-<td><code>int</code></td>
-<td><code>65536</code></td>
-<td>&gt; 0</td>
-<td>Largest encoded event</td>
-</tr>
-<tr>
 <td><code>stream_heartbeat_interval</code></td>
 <td><code>int</code></td>
 <td><code>15</code></td>
 <td>&gt; 0</td>
-<td>SSE ping, read bound, <code>keepalive()</code> cadence</td>
-</tr>
-<tr>
-<td><code>stream_silence_timeout</code></td>
-<td><code>int</code></td>
-<td><code>60</code></td>
-<td>&gt; 2 × heartbeat</td>
-<td>Silence after which a reader ends the run as <code>producer_lost</code></td>
+<td>SSE ping interval; bounds each blocking read</td>
 </tr>
 <tr>
 <td><code>stream_replay_page</code></td>
@@ -1627,9 +1605,9 @@
 <tr>
 <td><code>stream_max_readers</code></td>
 <td><code>int</code></td>
-<td><code>256</code></td>
+<td><code>64</code></td>
 <td>&gt; 0</td>
-<td>Live SSE readers per process</td>
+<td>Live readers per process; at the pool's limit it raises the pool</td>
 </tr>
 <tr>
 <td><code>stream_max_connection_duration</code></td>
@@ -1652,11 +1630,49 @@
 <td>&gt; 0</td>
 <td>Longest wait for one send to a client</td>
 </tr>
+<tr>
+<td><code>task_max_lifetime</code></td>
+<td><code>int</code></td>
+<td><code>3600</code></td>
+<td>&gt; 0</td>
+<td>Lifetime of a task from its creation; no write extends it</td>
+</tr>
+<tr>
+<td><code>task_done_ttl</code></td>
+<td><code>int</code></td>
+<td><code>120</code></td>
+<td>&gt; 0</td>
+<td>How long a task stays readable after a terminal state</td>
+</tr>
+<tr>
+<td><code>task_max_events</code></td>
+<td><code>int</code></td>
+<td><code>10000</code></td>
+<td>&gt; 0</td>
+<td>Most events one producer may write to a task</td>
+</tr>
+<tr>
+<td><code>task_max_event_bytes</code></td>
+<td><code>int</code></td>
+<td><code>65536</code></td>
+<td>&gt; 0</td>
+<td>Largest task event, in bytes of JSON</td>
+</tr>
+<tr>
+<td><code>task_silence_timeout</code></td>
+<td><code>int</code></td>
+<td><code>60</code></td>
+<td>&gt;= 3 × heartbeat</td>
+<td>Silence after which a reader reports a task's producer as lost</td>
+</tr>
 </tbody>
 </table>
-<p>The <code>stream_*</code> fields are checked when <code>.streams()</code> runs, not by the model
-itself: an application without resumable streams never sees those checks. See
-<a href="../../guide/streams/#settings">Resumable streams</a>.</p>
+<p><code>.streams()</code> also checks <code>prefix</code> and <code>socket_timeout</code> against the <code>stream_*</code>
+fields, and <code>.tasks()</code> checks <code>task_silence_timeout</code>
+against the heartbeat. The model itself does not, so an application without
+these features never sees those checks. See
+<a href="../../guide/streams/#settings">Redis Streams over SSE</a> and
+<a href="../../guide/tasks/#settings">Agent tasks</a>.</p>
 <h3 id="methods">Methods<a class="headerlink" href="#methods" title="Permanent link">&para;</a></h3>
 <h4 id="connection_kwargs-dict"><code>connection_kwargs() -&gt; dict</code><a class="headerlink" href="#connection_kwargs-dict" title="Permanent link">&para;</a></h4>
 <p>Returns the full set of kwargs for pool/client construction.</p>
@@ -1725,12 +1741,6 @@ are not installed, a warning is logged and telemetry remains disabled.</p>
 </code></pre></div>
 <h3 id="jsoncoder"><code>JsonCoder</code><a class="headerlink" href="#jsoncoder" title="Permanent link">&para;</a></h3>
 <p>Default <code>Coder</code> implementation using <code>json.dumps</code> / <code>json.loads</code>.</p>
-<h3 id="jsonablecoder"><code>JsonableCoder</code><a class="headerlink" href="#jsonablecoder" title="Permanent link">&para;</a></h3>
-<p>The default <code>Coder</code> for resumable streams. It writes JSON as <code>JsonCoder</code> does,
-and converts a value <code>json.dumps</code> cannot encode, such as a Pydantic model, a
-dataclass or a datetime, with <code>pydantic_core.to_jsonable_python</code> first.
-Decoding returns plain JSON values. A value neither can encode raises
-<code>ValueError</code>.</p>
 <h3 id="pydantic_model_coder"><code>pydantic_model_coder()</code><a class="headerlink" href="#pydantic_model_coder" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">pydantic_model_coder</span>
 <a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>
@@ -1784,7 +1794,7 @@ model-specific <code>CacheBackend</code> provider and inject it (the default
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 11, 2026 06:47:35 UTC">November 11, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 30, 2026 19:21:55 UTC">November 30, 2026</span>
   </span>
 
     

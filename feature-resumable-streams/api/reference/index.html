@@ -675,7 +675,35 @@
   <span class="md-ellipsis">
     
   
-    Resumable Streams
+    Redis Streams over SSE
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent Tasks
   
 
     
@@ -1371,10 +1399,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#streambackenddep" class="md-nav__link">
+  <a href="#streamsdep" class="md-nav__link">
     <span class="md-ellipsis">
       
-        StreamBackendDep
+        StreamsDep
       
     </span>
   </a>
@@ -1382,10 +1410,21 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#get_stream_backend" class="md-nav__link">
+  <a href="#get_streams" class="md-nav__link">
     <span class="md-ellipsis">
       
-        get_stream_backend()
+        get_streams()
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tasksdep-get_tasks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TasksDep / get_tasks()
       
     </span>
   </a>
@@ -1420,27 +1459,27 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#add_redis_tasks-fastapiredistasks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_redis_tasks() / FastAPIRedis.tasks()
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
 </li>
       
         <li class="md-nav__item">
-  <a href="#streambackend" class="md-nav__link">
+  <a href="#redisstreams" class="md-nav__link">
     <span class="md-ellipsis">
       
-        StreamBackend
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#streamwriter" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        StreamWriter
+        RedisStreams
       
     </span>
   </a>
@@ -1456,13 +1495,63 @@
     </span>
   </a>
   
-</li>
-      
-        <li class="md-nav__item">
+    <nav class="md-nav" aria-label="Stream data types">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
   <a href="#session_expiry" class="md-nav__link">
     <span class="md-ellipsis">
       
         session_expiry()
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#default_format" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        default_format()
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tasks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tasks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#taskwriter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TaskWriter
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#task-data-types" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Task data types
       
     </span>
   </a>
@@ -2018,10 +2107,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#streambackenddep" class="md-nav__link">
+  <a href="#streamsdep" class="md-nav__link">
     <span class="md-ellipsis">
       
-        StreamBackendDep
+        StreamsDep
       
     </span>
   </a>
@@ -2029,10 +2118,21 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#get_stream_backend" class="md-nav__link">
+  <a href="#get_streams" class="md-nav__link">
     <span class="md-ellipsis">
       
-        get_stream_backend()
+        get_streams()
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tasksdep-get_tasks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TasksDep / get_tasks()
       
     </span>
   </a>
@@ -2067,27 +2167,27 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#add_redis_tasks-fastapiredistasks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_redis_tasks() / FastAPIRedis.tasks()
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
 </li>
       
         <li class="md-nav__item">
-  <a href="#streambackend" class="md-nav__link">
+  <a href="#redisstreams" class="md-nav__link">
     <span class="md-ellipsis">
       
-        StreamBackend
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#streamwriter" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        StreamWriter
+        RedisStreams
       
     </span>
   </a>
@@ -2103,13 +2203,63 @@
     </span>
   </a>
   
-</li>
-      
-        <li class="md-nav__item">
+    <nav class="md-nav" aria-label="Stream data types">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
   <a href="#session_expiry" class="md-nav__link">
     <span class="md-ellipsis">
       
         session_expiry()
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#default_format" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        default_format()
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tasks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tasks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#taskwriter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TaskWriter
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#task-data-types" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Task data types
       
     </span>
   </a>
@@ -2157,7 +2307,8 @@
 <a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">caching</span><span class="p">()</span>          <span class="c1"># + DI caching support</span>
 <a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">rate_limiting</span><span class="p">()</span>    <span class="c1"># + DI rate limiting support</span>
 <a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">sessions</span><span class="p">()</span>         <span class="c1"># + server-side sessions</span>
-<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span>          <span class="c1"># + resumable streams</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span>          <span class="c1"># + Redis Streams over SSE</span>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span><span class="o">.</span><span class="n">tasks</span><span class="p">()</span>  <span class="c1"># + agent tasks</span>
 </code></pre></div>
 <p>Or compose the lifespan directly:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">redis_lifespan</span>
@@ -2964,51 +3115,53 @@ A failed <strong>write</strong> always raises. <code>count_for_subject</code> al
 there the store is the authorization answer.</p>
 <hr />
 <h2 id="stream-dependencies">Stream dependencies<a class="headerlink" href="#stream-dependencies" title="Permanent link">&para;</a></h2>
-<h3 id="streambackenddep"><code>StreamBackendDep</code><a class="headerlink" href="#streambackenddep" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">StreamBackendDep</span>
+<h3 id="streamsdep"><code>StreamsDep</code><a class="headerlink" href="#streamsdep" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">StreamsDep</span>
 <a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a>
-<a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">&quot;/chats/</span><span class="si">{chat_id}</span><span class="s2">/runs/</span><span class="si">{run_id}</span><span class="s2">/cancel&quot;</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="mi">204</span><span class="p">)</span>
-<a id="__codelineno-27-4" name="__codelineno-27-4" href="#__codelineno-27-4"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">stop</span><span class="p">(</span><span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">run_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">streams</span><span class="p">:</span> <span class="n">StreamBackendDep</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-27-5" name="__codelineno-27-5" href="#__codelineno-27-5"></a>    <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">cancel</span><span class="p">(</span><span class="n">run_id</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="sa">f</span><span class="s2">&quot;chat:</span><span class="si">{</span><span class="n">chat_id</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+<a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;/jobs/</span><span class="si">{job_id}</span><span class="s2">/progress&quot;</span><span class="p">)</span>
+<a id="__codelineno-27-4" name="__codelineno-27-4" href="#__codelineno-27-4"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">progress</span><span class="p">(</span><span class="n">job_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">streams</span><span class="p">:</span> <span class="n">StreamsDep</span><span class="p">):</span>
+<a id="__codelineno-27-5" name="__codelineno-27-5" href="#__codelineno-27-5"></a>    <span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">streams</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="s2">&quot;job&quot;</span><span class="p">,</span> <span class="n">job_id</span><span class="p">),</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">)</span>
 </code></pre></div>
-<p><code>Annotated[StreamBackend, Depends(get_stream_backend)]</code>. Requires <code>.streams()</code>.</p>
-<h3 id="get_stream_backend"><code>get_stream_backend()</code><a class="headerlink" href="#get_stream_backend" title="Permanent link">&para;</a></h3>
-<p>Returns the application's one <code>StreamBackend</code>, the instance <code>.streams()</code>
-created. Unlike <code>get_cache_backend()</code> it does not build a backend per request:
-the backend holds the tasks from <code>spawn()</code> and the live reader count for the
-whole process. Raises <code>StreamConfigurationError</code> when streams are not set up.</p>
+<p><code>Annotated[RedisStreams, Depends(get_streams)]</code>. Requires <code>.streams()</code>.</p>
+<h3 id="get_streams"><code>get_streams()</code><a class="headerlink" href="#get_streams" title="Permanent link">&para;</a></h3>
+<p>Returns the application's one <code>RedisStreams</code>, the instance <code>.streams()</code>
+created. Unlike <code>get_cache_backend()</code> it does not build an object per request:
+the instance holds the live reader count for the whole process. Raises
+<code>StreamConfigurationError</code> when streams are not set up. It works in an HTTP
+route and in a WebSocket route.</p>
+<h3 id="tasksdep-get_tasks"><code>TasksDep</code> / <code>get_tasks()</code><a class="headerlink" href="#tasksdep-get_tasks" title="Permanent link">&para;</a></h3>
+<p><code>Annotated[Tasks, Depends(get_tasks)]</code>. Returns the application's one <code>Tasks</code>,
+which holds the producers this process runs. Requires <code>.tasks()</code>; raises
+<code>StreamConfigurationError</code> without it.</p>
 <hr />
 <h2 id="stream-setup">Stream setup<a class="headerlink" href="#stream-setup" title="Permanent link">&para;</a></h2>
 <h3 id="add_redis_streams-fastapiredisstreams"><code>add_redis_streams()</code> / <code>FastAPIRedis.streams()</code><a class="headerlink" href="#add_redis_streams-fastapiredisstreams" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">(</span><span class="n">coder</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span>
 <a id="__codelineno-28-2" name="__codelineno-28-2" href="#__codelineno-28-2"></a><span class="c1"># or, without the builder:</span>
-<a id="__codelineno-28-3" name="__codelineno-28-3" href="#__codelineno-28-3"></a><span class="n">add_redis_streams</span><span class="p">(</span><span class="n">app</span><span class="p">,</span> <span class="n">coder</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+<a id="__codelineno-28-3" name="__codelineno-28-3" href="#__codelineno-28-3"></a><span class="n">streams</span> <span class="o">=</span> <span class="n">add_redis_streams</span><span class="p">(</span><span class="n">app</span><span class="p">)</span>
 </code></pre></div>
-<table>
-<thead>
-<tr>
-<th>Argument</th>
-<th>Purpose</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>coder</code></td>
-<td>Serializer for event payloads. Defaults to <code>JsonableCoder</code>: JSON that also takes Pydantic models, dataclasses and datetimes.</td>
-</tr>
-</tbody>
-</table>
-<p>Creates the backend, registers one handler for <code>StreamError</code> that turns
-stream errors into status codes, and marks the app so the lifespan detects
-server support at startup and cancels spawned producers at shutdown. A
+<p>Creates the application's <code>RedisStreams</code> and registers one handler for
+<code>StreamError</code> that turns stream and task errors into status codes. A
 <code>StreamError</code> handler the application set first is kept, and one it sets for a
-subclass wins for that subclass. Calling it twice is a no-op. Raises
-<code>StreamConfigurationError</code> when the prefix contains braces,
-<code>stream_silence_timeout</code> is not more than twice <code>stream_heartbeat_interval</code>,
-<code>stream_max_run</code> is over <code>86400</code>, or <code>socket_timeout</code> is not longer than
+subclass wins for that subclass. <code>add_redis_streams()</code> returns the instance;
+calling it twice returns the same one. Raises <code>StreamConfigurationError</code> when
+the prefix contains braces, or <code>socket_timeout</code> is not longer than
 <code>stream_heartbeat_interval</code>.</p>
+<h3 id="add_redis_tasks-fastapiredistasks"><code>add_redis_tasks()</code> / <code>FastAPIRedis.tasks()</code><a class="headerlink" href="#add_redis_tasks-fastapiredistasks" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span><span class="o">.</span><span class="n">tasks</span><span class="p">()</span>
+<a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a><span class="c1"># or, without the builder:</span>
+<a id="__codelineno-29-3" name="__codelineno-29-3" href="#__codelineno-29-3"></a><span class="n">tasks</span> <span class="o">=</span> <span class="n">add_redis_tasks</span><span class="p">(</span><span class="n">app</span><span class="p">)</span>
+</code></pre></div>
+<p>Creates the application's <code>Tasks</code>, and enables streams as above. The lifespan
+stops its producers at shutdown. Raises <code>StreamConfigurationError</code> when
+<code>task_silence_timeout</code> is less than three times <code>stream_heartbeat_interval</code>.</p>
 <hr />
-<h2 id="streambackend"><code>StreamBackend</code><a class="headerlink" href="#streambackend" title="Permanent link">&para;</a></h2>
+<h2 id="redisstreams"><code>RedisStreams</code><a class="headerlink" href="#redisstreams" title="Permanent link">&para;</a></h2>
+<p>Guide: <a href="../../guide/streams/">Redis Streams over SSE</a>.</p>
+<p><code>RedisStreams</code> is <code>StreamBackend</code> plus the HTTP methods. <code>StreamBackend</code>, in
+<code>redis_fastapi.stream_backend</code>, has <code>key()</code> and <code>read()</code> and imports no HTTP
+code; <code>RedisStreams</code>, in <code>redis_fastapi.streams</code>, adds <code>cursor()</code>, <code>sse()</code>
+and <code>respond()</code>. An application uses <code>RedisStreams</code>.</p>
 <table>
 <thead>
 <tr>
@@ -3018,87 +3171,43 @@ subclass wins for that subclass. Calling it twice is a no-op. Raises
 </thead>
 <tbody>
 <tr>
-<td><code>await start(fn, *, scope, stream_id=None) -&gt; StreamWriter</code></td>
-<td><code>open()</code>, then <code>spawn(writer, fn)</code> unless the run already existed. The usual start route in one call.</td>
+<td><code>key(*parts) -&gt; str</code></td>
+<td>Build <code>&lt;prefix&gt;:&lt;part&gt;:...</code>. Each part is 1-200 of <code>A-Z a-z 0-9 _ . -</code>; otherwise <code>StreamInvalidName</code>. Optional: every other method takes any key.</td>
 </tr>
 <tr>
-<td><code>await open(*, scope, stream_id=None) -&gt; StreamWriter</code></td>
-<td>Create a run, one transaction giving it its lifetime, <code>stream_max_run</code>, and return its <code>StreamWriter</code>. A retried start with the same <code>stream_id</code>, while the stream exists, returns a writer whose <code>created</code> is <code>False</code>. Raises <code>StreamStoreError</code> when the key holds something other than a stream.</td>
+<td><code>cursor(request) -&gt; str \| None</code></td>
+<td>The request's cursor: <code>Last-Event-ID</code>, then <code>?after=</code>. Raises <code>StreamInvalidCursor</code> for a malformed or repeated one.</td>
 </tr>
 <tr>
-<td><code>spawn(writer, fn) -&gt; asyncio.Task</code></td>
-<td>Run <code>fn(writer)</code> as a task the backend owns, with <code>writer.keepalive()</code> around it. Writes a final <code>stream.end</code> with the reason unless <code>fn</code> called <code>finish()</code>. Raises <code>ValueError</code> for a writer whose <code>created</code> is <code>False</code>, or one already spawned.</td>
+<td><code>await sse(key, *, request, start="first", if_missing="404", format=None, until=None, deadline=None) -&gt; Response</code></td>
+<td>An SSE response that follows the stream. <code>read()</code> plus <code>respond()</code>. Every check that decides the status runs first; answers <code>204</code> when the cursor's own entry matches <code>until</code>.</td>
 </tr>
 <tr>
-<td><code>await sse(stream_id, *, request, scope, after=None, expires_at=None) -&gt; Response</code></td>
-<td>Prepare an SSE response. Every check that decides the status runs first. Reads <code>Last-Event-ID</code> and <code>?after=</code> itself; <code>after</code> overrides both. Ends at <code>expires_at</code> with <code>stream.error</code> <code>credential_expired</code>.</td>
+<td><code>await read(key, *, after=None, start="first", if_missing="404", skip=None, until=None, deadline=None, ticks=False) -&gt; StreamSubscription</code></td>
+<td>The same read without HTTP. Every check runs at the <code>await</code>. Takes a reader slot.</td>
 </tr>
 <tr>
-<td><code>await follow(stream_id, *, scope, after=None) -&gt; StreamReader</code></td>
-<td>The same read without HTTP. Every check runs at the <code>await</code>, before any event.</td>
+<td><code>respond(items) -&gt; Response</code></td>
+<td>Frame an async iterator of <code>SSEEvent</code> and <code>StreamTick</code> as <code>text/event-stream</code>. Each item is one send; a list of items is sent as one chunk. Sends <code>retry:</code> first, limits each send to <code>stream_send_timeout</code>, checks <code>stream_max_connection_duration</code> and shutdown between items, and closes <code>items</code> on every exit.</td>
 </tr>
 <tr>
-<td><code>await finished(stream_id, *, scope) -&gt; bool \| None</code></td>
-<td>Whether the run ended: <code>True</code> once the stream holds its final event, <code>False</code> while it runs, <code>None</code> when there is no such stream in this scope. Reads the stream from its end, <code>stream_replay_page</code> entries at a time. For an application that keeps a pointer to its current run (guide: <a href="../../guide/streams/#one-run-at-a-time">One run at a time</a>).</td>
+<td><code>connection_deadline(deadline=None) -&gt; datetime</code></td>
+<td>The earlier of <code>deadline</code> and <code>stream_max_connection_duration</code> from now. Pass it to <code>read()</code> so the read ends on time by itself; <code>sse()</code> does.</td>
 </tr>
 <tr>
-<td><code>await cancel(stream_id, *, scope) -&gt; None</code></td>
-<td>End the run now with <code>stream.end</code> <code>{"reason": "cancelled"}</code>, and cancel its producer if <code>spawn()</code> started it in this process. A producer in another process is not told. A run that already ended is left as it is. Raises <code>StreamNotFound</code>.</td>
-</tr>
-<tr>
-<td><code>await detect() -&gt; bool \| None</code></td>
-<td>Detect server support. The lifespan calls it at startup; the result is cached.</td>
-</tr>
-<tr>
-<td><code>supported</code></td>
-<td><code>True</code>, <code>False</code>, or <code>None</code> while unknown.</td>
+<td><code>await aclose()</code></td>
+<td>Refuse new readers and let live ones end at their next read. The lifespan calls it.</td>
 </tr>
 </tbody>
 </table>
-<p>Every method except <code>spawn()</code> and <code>detect()</code> raises <code>StreamUnsupported</code> when
-the server lacks support, and <code>StreamStoreError</code> when Redis fails. Scopes match
-<code>[A-Za-z0-9_.:-]{1,200}</code> and stream IDs <code>[A-Za-z0-9_-]{1,64}</code>; others raise
-<code>StreamInvalidName</code> (<code>422</code>, also a <code>ValueError</code>) on every method.</p>
-<hr />
-<h2 id="streamwriter"><code>StreamWriter</code><a class="headerlink" href="#streamwriter" title="Permanent link">&para;</a></h2>
-<table>
-<thead>
-<tr>
-<th>Member</th>
-<th>Purpose</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>stream_id</code>, <code>scope</code></td>
-<td>The run's identity.</td>
-</tr>
-<tr>
-<td><code>created</code></td>
-<td><code>True</code> when <code>open()</code> created the run; <code>False</code> for a retried start. Start a producer only when <code>True</code>.</td>
-</tr>
-<tr>
-<td><code>await append(type, data) -&gt; str</code></td>
-<td>Store one event and return its entry ID: one <code>XADD</code>. Retried safely after a timeout. Appends from one writer go out one at a time. Raises <code>ValueError</code> for an invalid or reserved type, an event over <code>stream_max_event_bytes</code>, a writer that already appended <code>stream_maxlen</code> events, or a retried start's handle; <code>StreamFinished</code> after this writer's final event; <code>StreamExpired</code> when the run outlived <code>stream_max_run</code>.</td>
-</tr>
-<tr>
-<td><code>await finish(type, data=None) -&gt; str</code></td>
-<td>Write the final event and end the stream; the stream then lives <code>stream_done_ttl</code>. Returns its ID; if the stream already ended, by a cancel or a reader, returns that final event's ID and adds nothing. Raises <code>ValueError</code> for an invalid or reserved type, an event over <code>stream_max_event_bytes</code>, or a retried start's handle; <code>StreamFinished</code> after this writer's final event; <code>StreamExpired</code> when the run outlived <code>stream_max_run</code>; <code>StreamStoreError</code> when Redis cannot be reached.</td>
-</tr>
-<tr>
-<td><code>keepalive()</code></td>
-<td>Async context manager that writes a hidden <code>stream.ping</code> while the producer is quiet, so readers do not end the run as <code>producer_lost</code>. <code>spawn()</code> runs it.</td>
-</tr>
-<tr>
-<td><code>finished</code></td>
-<td>Whether this writer wrote the final event.</td>
-</tr>
-</tbody>
-</table>
-<p>Event types are 1 to 128 characters with no CR, LF or NUL. Types starting with
-<code>stream.</code> are reserved: <code>stream.end</code> (a final event the SDK writes),
-<code>stream.start</code> and <code>stream.ping</code> (stored, never shown to readers), and
-<code>stream.gap</code> and <code>stream.error</code> (sent by the reader, never stored).</p>
+<p><code>start</code> is <code>"first"</code> (the whole stream) or <code>"last"</code> (only entries added after
+the call). <code>if_missing</code> is <code>"404"</code> or <code>"wait"</code>. <code>format</code> is
+<code>Callable[[StreamEntry], SSEEvent | None]</code>; <code>skip</code> and <code>until</code> are
+<code>Callable[[StreamEntry], bool]</code>. <code>deadline</code> is a <code>datetime</code>; a naive one is
+read as UTC.</p>
+<p><code>read()</code> and <code>sse()</code> raise <code>StreamInvalidCursor</code>, <code>StreamCredentialExpired</code>,
+<code>StreamCapacityExceeded</code>, <code>StreamNotFound</code>, <code>StreamWrongType</code>,
+<code>StreamCursorAhead</code> and <code>StreamStoreError</code>.</p>
 <hr />
 <h2 id="stream-data-types">Stream data types<a class="headerlink" href="#stream-data-types" title="Permanent link">&para;</a></h2>
 <table>
@@ -3110,37 +3219,215 @@ the server lacks support, and <code>StreamStoreError</code> when Redis fails. Sc
 </thead>
 <tbody>
 <tr>
-<td><code>StreamEvent</code></td>
-<td><code>id</code> (the entry ID, the cursor; <code>None</code> for the reader's own events), <code>type</code>, <code>data</code> (decoded), <code>final</code>.</td>
+<td><code>StreamEntry</code></td>
+<td><code>id</code> (the entry ID, the cursor) and <code>fields</code> (<code>dict[str, str]</code>, decoded as UTF-8).</td>
 </tr>
 <tr>
-<td><code>StreamReader</code></td>
-<td>What <code>follow()</code> returns: an async iterator of <code>StreamEvent</code> and an async context manager that closes it. It reads nothing until iterated, and is empty when the cursor is the final event. <code>await aclose()</code> stops it. It takes no reader slot.</td>
+<td><code>StreamTick</code></td>
+<td><code>quiet_for</code>: seconds of successful empty reads since the last entry or the last failed read.</td>
+</tr>
+<tr>
+<td><code>SSEEvent</code></td>
+<td><code>data</code>, <code>event=None</code>, <code>id=None</code>. <code>data=None</code> with an <code>id</code> is an id-only frame. <code>event=None</code> leaves the <code>event:</code> line out.</td>
+</tr>
+<tr>
+<td><code>StreamSubscription</code></td>
+<td>What <code>read()</code> returns: an async iterator of <code>StreamEntry</code> (and <code>StreamTick</code> with <code>ticks=True</code>) and an async context manager that closes it. <code>pages()</code> iterates the same entries as one list per read. <code>cursor</code> is the ID of the last entry read. <code>ended_by</code> is <code>None</code>, <code>"until"</code>, <code>"deadline"</code> or <code>"closed"</code>. <code>await aclose()</code> stops it.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="session_expiry"><code>session_expiry()</code><a class="headerlink" href="#session_expiry" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">session_expiry</span>
+<a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a>
+<a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a><span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span> <span class="n">deadline</span><span class="o">=</span><span class="n">session_expiry</span><span class="p">(</span><span class="n">request</span><span class="p">))</span>
+</code></pre></div>
+<p>The absolute deadline of the request's SDK session as an aware <code>datetime</code>, or
+<code>None</code> without session middleware or without a deadline.</p>
+<h3 id="default_format"><code>default_format()</code><a class="headerlink" href="#default_format" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi.streams</span><span class="w"> </span><span class="kn">import</span> <span class="n">default_format</span>
+</code></pre></div>
+<p>The <code>format</code> that <code>sse()</code> uses when none is passed. An entry with a <code>data</code>
+field sends that field, under the name in its <code>event</code> field if it has one. Any
+other entry sends all its fields as one JSON object.</p>
+<hr />
+<h2 id="tasks"><code>Tasks</code><a class="headerlink" href="#tasks" title="Permanent link">&para;</a></h2>
+<p>Guide: <a href="../../guide/tasks/">Agent tasks</a>.</p>
+<p><code>Tasks</code> is <code>TaskBackend</code> plus <code>sse()</code>. <code>TaskBackend</code>, in
+<code>redis_fastapi.task_backend</code>, has every other method and imports no HTTP
+code. An application uses <code>Tasks</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>await send(fn, message, *, context_id=None, task_id=None) -&gt; SendResult</code></td>
+<td>Start a task, or with <code>task_id</code> continue one that waits for input, and run <code>fn(task, request)</code> on it outside the request. A retried send with the same <code>message_id</code> starts nothing. Raises <code>TaskInvalidId</code>, <code>TaskNotFound</code>, <code>TaskNotInterrupted</code>, <code>TaskMessageConflict</code>, <code>TaskMessageTooLarge</code>, <code>StreamStoreError</code>.</td>
+</tr>
+<tr>
+<td><code>await get_task(task_id, *, context_id=None, include_artifacts=False, history_length=0) -&gt; Task \| None</code></td>
+<td>The task's status, in one <code>HMGET</code>. <code>include_artifacts</code>, or a <code>history_length</code> other than <code>0</code> (<code>None</code> for all), also reads the stream once. <strong>Warning:</strong> that read has no bound and is not cached: each call reads and parses the whole task again, so do not poll with these arguments or let a client set them freely. <code>None</code> when there is no such task, or <code>context_id</code> names another context.</td>
+</tr>
+<tr>
+<td><code>await cancel(task_id, *, context_id=None) -&gt; Task</code></td>
+<td>Set the task to <code>CANCELED</code> and stop its producer, in any process. Raises <code>TaskNotFound</code>, <code>TaskNotCancelable</code>.</td>
+</tr>
+<tr>
+<td><code>await sse(task_id, *, context_id=None, request, deadline=None) -&gt; Response</code></td>
+<td>An SSE response of A2A <code>StreamResponse</code> frames with no <code>event:</code> line. Ends at a terminal state; stays open at an interrupted one. The checks of <code>RedisStreams.sse()</code>, with <code>TaskNotFound</code> for a missing task.</td>
+</tr>
+<tr>
+<td><code>await events(task_id, *, context_id=None, after=None, deadline=None, stop_at_interrupt=False) -&gt; TaskEvents</code></td>
+<td>The same read as <code>sse()</code>, without HTTP. Every check runs at the <code>await</code>. Returns an async iterator of parsed <code>StreamResponse</code> that is also an async context manager. Takes a reader slot until it ends or is closed.</td>
+</tr>
+<tr>
+<td><code>await aclose()</code></td>
+<td>Refuse new sends and cancel running producers. The lifespan calls it.</td>
+</tr>
+</tbody>
+</table>
+<p>Every method that takes a <code>task_id</code> raises <code>TaskInvalidId</code> for a malformed
+one. A <code>context_id</code> that differs from the task ID's context answers as for a
+missing task, with no Redis call.</p>
+<h2 id="taskwriter"><code>TaskWriter</code><a class="headerlink" href="#taskwriter" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Member</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>task_id</code>, <code>context_id</code></td>
+<td>The task's identity.</td>
+</tr>
+<tr>
+<td><code>await artifact(artifact_id, parts, *, name=None, append=False, last_chunk=False) -&gt; str</code></td>
+<td>Write an artifact, or a chunk of one. With <code>append</code> the parts are added to the artifact; without it they replace them. Returns the entry ID.</td>
+</tr>
+<tr>
+<td><code>await message(parts) -&gt; str</code></td>
+<td>Write a message from the agent.</td>
+</tr>
+<tr>
+<td><code>await status(message=None) -&gt; str</code></td>
+<td>Write a <code>WORKING</code> status update with an optional message.</td>
+</tr>
+<tr>
+<td><code>require_input(message)</code>, <code>require_auth(message)</code></td>
+<td>Set the task to <code>INPUT_REQUIRED</code> or <code>AUTH_REQUIRED</code> once the producer returns.</td>
+</tr>
+<tr>
+<td><code>reject(message)</code></td>
+<td>End the task as <code>REJECTED</code> once the producer returns.</td>
+</tr>
+</tbody>
+</table>
+<p>The three writes raise <code>TaskExpired</code>, <code>ValueError</code> (an event
+over <code>task_max_event_bytes</code>, or more than <code>task_max_events</code> events) and
+<code>StreamStoreError</code>. They are not retried.</p>
+<h2 id="task-data-types">Task data types<a class="headerlink" href="#task-data-types" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TaskEvents</code></td>
+<td>What <code>events()</code> returns: an async iterator of <code>StreamResponse</code> and an async context manager that closes it. <code>await aclose()</code> stops it and frees its reader slot.</td>
+</tr>
+<tr>
+<td><code>SendResult</code></td>
+<td><code>task_id</code>, <code>context_id</code>, <code>created</code> (<code>False</code> for a retried send, which started nothing).</td>
+</tr>
+<tr>
+<td><code>TaskRequest</code></td>
+<td><code>task_id</code>, <code>context_id</code>, <code>message</code> (the user's message), <code>continuation</code> (<code>True</code> when it continues a waiting task).</td>
+</tr>
+</tbody>
+</table>
+<p>The A2A models are Pydantic models with snake_case fields and A2A's camelCase
+JSON; <code>to_json()</code> returns that JSON with unset fields left out. Import them
+from <code>redis_fastapi.a2a</code>, not from the package root:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-32-1" name="__codelineno-32-1" href="#__codelineno-32-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi.a2a</span><span class="w"> </span><span class="kn">import</span> <span class="n">Message</span><span class="p">,</span> <span class="n">Part</span><span class="p">,</span> <span class="n">TaskState</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Model</th>
+<th>Fields</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Message</code></td>
+<td><code>message_id</code>, <code>role=Role.USER</code>, <code>parts</code>, <code>context_id</code>, <code>task_id</code>, <code>metadata</code>; <code>text()</code> joins the text parts</td>
+</tr>
+<tr>
+<td><code>Part</code></td>
+<td>Exactly one of <code>text</code>, <code>data</code>, <code>url</code>, <code>raw</code>; plus <code>media_type</code>, <code>filename</code>, <code>metadata</code></td>
+</tr>
+<tr>
+<td><code>Artifact</code></td>
+<td><code>artifact_id</code>, <code>name</code>, <code>parts</code>, <code>metadata</code></td>
+</tr>
+<tr>
+<td><code>Task</code></td>
+<td><code>id</code>, <code>context_id</code>, <code>status</code>, <code>artifacts</code>, <code>history</code>, <code>metadata</code></td>
+</tr>
+<tr>
+<td><code>TaskStatus</code></td>
+<td><code>state</code>, <code>message</code>, <code>timestamp</code></td>
+</tr>
+<tr>
+<td><code>TaskStatusUpdateEvent</code></td>
+<td><code>task_id</code>, <code>context_id</code>, <code>status</code>, <code>metadata</code></td>
+</tr>
+<tr>
+<td><code>TaskArtifactUpdateEvent</code></td>
+<td><code>task_id</code>, <code>context_id</code>, <code>artifact</code>, <code>append</code>, <code>last_chunk</code>, <code>metadata</code></td>
+</tr>
+<tr>
+<td><code>StreamResponse</code></td>
+<td>Exactly one of <code>task</code>, <code>message</code>, <code>status_update</code>, <code>artifact_update</code></td>
+</tr>
+<tr>
+<td><code>TaskState</code></td>
+<td><code>SUBMITTED</code>, <code>WORKING</code>, <code>INPUT_REQUIRED</code>, <code>AUTH_REQUIRED</code>, <code>COMPLETED</code>, <code>FAILED</code>, <code>CANCELED</code>, <code>REJECTED</code>; values carry the <code>TASK_STATE_</code> prefix; <code>.terminal</code> and <code>.interrupted</code></td>
+</tr>
+<tr>
+<td><code>Role</code></td>
+<td><code>USER</code> (<code>ROLE_USER</code>), <code>AGENT</code> (<code>ROLE_AGENT</code>)</td>
 </tr>
 </tbody>
 </table>
 <hr />
-<h2 id="session_expiry"><code>session_expiry()</code><a class="headerlink" href="#session_expiry" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">session_expiry</span>
-<a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a>
-<a id="__codelineno-29-3" name="__codelineno-29-3" href="#__codelineno-29-3"></a><span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">stream_id</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="n">scope</span><span class="p">,</span>
-<a id="__codelineno-29-4" name="__codelineno-29-4" href="#__codelineno-29-4"></a>                         <span class="n">expires_at</span><span class="o">=</span><span class="n">session_expiry</span><span class="p">(</span><span class="n">request</span><span class="p">))</span>
-</code></pre></div>
-<p>The absolute deadline of the request's SDK session as an aware <code>datetime</code>, or
-<code>None</code> without session middleware or without a deadline.</p>
-<hr />
 <h2 id="stream-errors">Stream errors<a class="headerlink" href="#stream-errors" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a>StreamError
-<a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a>├── StreamNotFound             404  no stream under this scope and ID: unknown or expired
-<a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a>├── StreamExpired              410  the run expired mid-write, or entries after the cursor removed
-<a id="__codelineno-30-4" name="__codelineno-30-4" href="#__codelineno-30-4"></a>├── StreamCursorAhead          409  the cursor is past the stream&#39;s last entry
-<a id="__codelineno-30-5" name="__codelineno-30-5" href="#__codelineno-30-5"></a>├── StreamFinished             409  a write after this writer&#39;s final event
-<a id="__codelineno-30-6" name="__codelineno-30-6" href="#__codelineno-30-6"></a>├── StreamInvalidCursor        422  malformed or repeated cursor (also a ValueError)
-<a id="__codelineno-30-7" name="__codelineno-30-7" href="#__codelineno-30-7"></a>├── StreamInvalidName          422  scope or stream ID outside the allowed set (also a ValueError)
-<a id="__codelineno-30-8" name="__codelineno-30-8" href="#__codelineno-30-8"></a>├── StreamCredentialExpired    401  expires_at had already passed
-<a id="__codelineno-30-9" name="__codelineno-30-9" href="#__codelineno-30-9"></a>├── StreamUnsupported          503  the server lacks support
-<a id="__codelineno-30-10" name="__codelineno-30-10" href="#__codelineno-30-10"></a>├── StreamStoreError           503  Redis failed
-<a id="__codelineno-30-11" name="__codelineno-30-11" href="#__codelineno-30-11"></a>└── StreamConfigurationError   500  a setting cannot work, or no .streams()
+<div class="highlight"><pre><span></span><code><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a>StreamError
+<a id="__codelineno-33-2" name="__codelineno-33-2" href="#__codelineno-33-2"></a>├── StreamNotFound             404  the key does not exist
+<a id="__codelineno-33-3" name="__codelineno-33-3" href="#__codelineno-33-3"></a>├── StreamWrongType            500  the key holds something other than a stream
+<a id="__codelineno-33-4" name="__codelineno-33-4" href="#__codelineno-33-4"></a>├── StreamCursorAhead          409  the cursor is past the stream&#39;s last entry
+<a id="__codelineno-33-5" name="__codelineno-33-5" href="#__codelineno-33-5"></a>├── StreamInvalidCursor        422  malformed or repeated cursor (also a ValueError)
+<a id="__codelineno-33-6" name="__codelineno-33-6" href="#__codelineno-33-6"></a>├── StreamInvalidName          422  a key part outside the allowed set (also a ValueError)
+<a id="__codelineno-33-7" name="__codelineno-33-7" href="#__codelineno-33-7"></a>├── StreamCredentialExpired    401  deadline had already passed
+<a id="__codelineno-33-8" name="__codelineno-33-8" href="#__codelineno-33-8"></a>├── StreamCapacityExceeded     503  the process is at stream_max_readers
+<a id="__codelineno-33-9" name="__codelineno-33-9" href="#__codelineno-33-9"></a>├── StreamStoreError           503  Redis failed
+<a id="__codelineno-33-10" name="__codelineno-33-10" href="#__codelineno-33-10"></a>├── StreamConfigurationError   500  a setting cannot work, or the feature is not set up
+<a id="__codelineno-33-11" name="__codelineno-33-11" href="#__codelineno-33-11"></a>└── TaskError
+<a id="__codelineno-33-12" name="__codelineno-33-12" href="#__codelineno-33-12"></a>    ├── TaskNotFound           404  no such task: unknown, expired, or another context&#39;s
+<a id="__codelineno-33-13" name="__codelineno-33-13" href="#__codelineno-33-13"></a>    ├── TaskNotCancelable      409  the task already reached a terminal state
+<a id="__codelineno-33-14" name="__codelineno-33-14" href="#__codelineno-33-14"></a>    ├── TaskNotInterrupted     409  a message for a task that is not waiting for input
+<a id="__codelineno-33-15" name="__codelineno-33-15" href="#__codelineno-33-15"></a>    ├── TaskMessageConflict    409  the messageId belongs to another task in the context
+<a id="__codelineno-33-16" name="__codelineno-33-16" href="#__codelineno-33-16"></a>    ├── TaskMessageTooLarge    413  the message does not fit in one task event (also a ValueError)
+<a id="__codelineno-33-17" name="__codelineno-33-17" href="#__codelineno-33-17"></a>    ├── TaskInvalidId          422  a malformed ID, or IDs that disagree (also a ValueError)
+<a id="__codelineno-33-18" name="__codelineno-33-18" href="#__codelineno-33-18"></a>    └── TaskExpired            404  inside a producer: the task outlived task_max_lifetime
 </code></pre></div>
 <p>Each class carries its <code>status_code</code> and a stable <code>code</code>. The handler
 <code>.streams()</code> registers answers before the first byte with
@@ -3155,20 +3442,20 @@ the server lacks support, and <code>StreamStoreError</code> when Redis fails. Sc
 </thead>
 <tbody>
 <tr>
+<td><code>StreamError</code></td>
+<td><code>stream_error</code></td>
+</tr>
+<tr>
 <td><code>StreamNotFound</code></td>
 <td><code>stream_not_found</code></td>
 </tr>
 <tr>
-<td><code>StreamExpired</code></td>
-<td><code>stream_expired</code></td>
+<td><code>StreamWrongType</code></td>
+<td><code>stream_wrong_type</code></td>
 </tr>
 <tr>
 <td><code>StreamCursorAhead</code></td>
 <td><code>cursor_ahead</code></td>
-</tr>
-<tr>
-<td><code>StreamFinished</code></td>
-<td><code>stream_finished</code></td>
 </tr>
 <tr>
 <td><code>StreamInvalidCursor</code></td>
@@ -3183,8 +3470,8 @@ the server lacks support, and <code>StreamStoreError</code> when Redis fails. Sc
 <td><code>credential_expired</code></td>
 </tr>
 <tr>
-<td><code>StreamUnsupported</code></td>
-<td><code>stream_unsupported</code></td>
+<td><code>StreamCapacityExceeded</code></td>
+<td><code>stream_capacity_exceeded</code></td>
 </tr>
 <tr>
 <td><code>StreamStoreError</code></td>
@@ -3194,10 +3481,40 @@ the server lacks support, and <code>StreamStoreError</code> when Redis fails. Sc
 <td><code>StreamConfigurationError</code></td>
 <td><code>stream_configuration_error</code></td>
 </tr>
+<tr>
+<td><code>TaskError</code></td>
+<td><code>task_error</code></td>
+</tr>
+<tr>
+<td><code>TaskNotFound</code></td>
+<td><code>task_not_found</code></td>
+</tr>
+<tr>
+<td><code>TaskNotCancelable</code></td>
+<td><code>task_not_cancelable</code></td>
+</tr>
+<tr>
+<td><code>TaskNotInterrupted</code></td>
+<td><code>task_not_interrupted</code></td>
+</tr>
+<tr>
+<td><code>TaskMessageConflict</code></td>
+<td><code>task_message_conflict</code></td>
+</tr>
+<tr>
+<td><code>TaskMessageTooLarge</code></td>
+<td><code>task_message_too_large</code></td>
+</tr>
+<tr>
+<td><code>TaskInvalidId</code></td>
+<td><code>invalid_task_id</code></td>
+</tr>
+<tr>
+<td><code>TaskExpired</code></td>
+<td><code>task_expired</code></td>
+</tr>
 </tbody>
 </table>
-<p>Over <code>stream_max_readers</code>, the SSE response answers <code>503</code> with code
-<code>stream_capacity_exceeded</code>; no exception is raised for it.</p>
 
 
 
@@ -3220,7 +3537,7 @@ the server lacks support, and <code>StreamStoreError</code> when Redis fails. Sc
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 11, 2026 06:47:35 UTC">November 11, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 30, 2026 19:21:55 UTC">November 30, 2026</span>
   </span>
 
     

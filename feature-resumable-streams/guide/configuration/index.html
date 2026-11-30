@@ -678,7 +678,35 @@
   <span class="md-ellipsis">
     
   
-    Resumable Streams
+    Redis Streams over SSE
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent Tasks
   
 
     
@@ -1076,10 +1104,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#production-with-resumable-streams" class="md-nav__link">
+  <a href="#production-with-redis-streams-over-sse" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Production with resumable streams
+        Production with Redis Streams over SSE
       
     </span>
   </a>
@@ -1745,10 +1773,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#production-with-resumable-streams" class="md-nav__link">
+  <a href="#production-with-redis-streams-over-sse" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Production with resumable streams
+        Production with Redis Streams over SSE
       
     </span>
   </a>
@@ -2323,7 +2351,7 @@ Putting a build identifier here gives every deploy a cold cache — see <a href=
 <td><code>int</code></td>
 <td>-</td>
 <td>&gt;= 1</td>
-<td>Max pool connections</td>
+<td>Max pool connections; unset is redis-py's default, not unbounded</td>
 </tr>
 <tr>
 <td><code>REDIS_SOCKET_TIMEOUT</code></td>
@@ -2345,6 +2373,13 @@ Putting a build identifier here gives every deploy a cold cache — see <a href=
 <td><code>false</code></td>
 <td>-</td>
 <td>Enable OSS Cluster mode</td>
+</tr>
+<tr>
+<td><code>REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS</code></td>
+<td><code>int</code></td>
+<td>-</td>
+<td>&gt;= 0</td>
+<td>Times the Cluster client sends a command again after a timeout or a dropped connection; <code>0</code> in a process that writes stream or task events</td>
 </tr>
 <tr>
 <td><code>REDIS_SENTINEL</code></td>
@@ -2444,13 +2479,16 @@ Putting a build identifier here gives every deploy a cold cache — see <a href=
 <a id="__codelineno-17-8" name="__codelineno-17-8" href="#__codelineno-17-8"></a><span class="nv">REDIS_SOCKET_TIMEOUT</span><span class="o">=</span><span class="m">5</span>.0
 <a id="__codelineno-17-9" name="__codelineno-17-9" href="#__codelineno-17-9"></a><span class="nv">REDIS_SOCKET_CONNECT_TIMEOUT</span><span class="o">=</span><span class="m">2</span>.0
 </code></pre></div>
-<h3 id="production-with-resumable-streams">Production with resumable streams<a class="headerlink" href="#production-with-resumable-streams" title="Permanent link">&para;</a></h3>
-<p>Two of the values above do not work with <code>.streams()</code>, which refuses them at
-startup. Each live SSE reader holds a pool connection for a blocking read of
-up to <code>REDIS_STREAM_HEARTBEAT_INTERVAL</code> seconds (15 by default), so the
-socket timeout must be longer than the heartbeat, and the pool must have
-more connections than <code>REDIS_STREAM_MAX_READERS</code> (256 by default) so
-producers can still write:</p>
+<h3 id="production-with-redis-streams-over-sse">Production with Redis Streams over SSE<a class="headerlink" href="#production-with-redis-streams-over-sse" title="Permanent link">&para;</a></h3>
+<p>Two of the values above do not suit <code>.streams()</code>. Each live reader holds a
+pool connection for a blocking read of up to <code>REDIS_STREAM_HEARTBEAT_INTERVAL</code>
+seconds (15 by default). So the socket timeout must be longer than the
+heartbeat; <code>.streams()</code> refuses a shorter one at setup. The pool must also
+have more connections than <code>REDIS_STREAM_MAX_READERS</code> (64 by default), or
+readers can take every connection and nothing else in the application, a
+task's producer included, can reach Redis. A pool of 50 is too small for 64
+readers, so the SDK builds one of 100 at startup and logs a warning. The same
+rules apply with <code>.tasks()</code>.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="c1"># .env, in addition to the production values</span>
 <a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="nv">REDIS_SOCKET_TIMEOUT</span><span class="o">=</span><span class="m">30</span>.0
 <a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="nv">REDIS_MAX_CONNECTIONS</span><span class="o">=</span><span class="m">100</span>
@@ -2652,7 +2690,7 @@ span and metric reference for caching and rate limiting - see the
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 11, 2026 06:47:35 UTC">November 11, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 30, 2026 19:21:55 UTC">November 30, 2026</span>
   </span>
 
     

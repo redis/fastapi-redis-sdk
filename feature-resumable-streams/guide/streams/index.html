@@ -18,7 +18,7 @@
         <link rel="prev" href="../sessions/">
       
       
-        <link rel="next" href="../observability/">
+        <link rel="next" href="../tasks/">
       
       
         
@@ -29,7 +29,7 @@
     
     
       
-        <title>Resumable Streams - FastAPI Redis</title>
+        <title>Redis Streams over SSE - FastAPI Redis</title>
       
     
     
@@ -82,7 +82,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#resumable-streams" class="md-skip">
+        <a href="#redis-streams-over-sse" class="md-skip">
           Skip to content
         </a>
       
@@ -119,7 +119,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Resumable Streams
+              Redis Streams over SSE
             
           </span>
         </div>
@@ -687,7 +687,7 @@
   <span class="md-ellipsis">
     
   
-    Resumable Streams
+    Redis Streams over SSE
   
 
     
@@ -705,7 +705,7 @@
   <span class="md-ellipsis">
     
   
-    Resumable Streams
+    Redis Streams over SSE
   
 
     
@@ -731,17 +731,6 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#how-it-works" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        How it works
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#setup" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -749,62 +738,6 @@
       
     </span>
   </a>
-  
-    <nav class="md-nav" aria-label="Setup">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#redis-client-response-modes" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Redis client response modes
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#starting-a-run" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Starting a run
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Starting a run">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#producing" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Producing
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#ending" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Ending
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -821,10 +754,127 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#the-cursor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The cursor
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#checks-before-the-first-byte" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checks before the first byte
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-the-response-ends" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How the response ends
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#entries-to-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Entries to events
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Entries to events">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#id-only-frames" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Id-only frames
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#trimmed-history" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trimmed history
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#reading-without-http" class="md-nav__link">
     <span class="md-ellipsis">
       
         Reading without HTTP
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Reading without HTTP">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#your-own-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Your own events
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#writing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Writing
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Writing">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#keys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keys
       
     </span>
   </a>
@@ -849,17 +899,6 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#one-run-at-a-time" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        One run at a time
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#ending-a-connection-with-the-credential" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -870,61 +909,11 @@
   
 </li>
         
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#stopping-a-run" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Stopping a run
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#producers-that-stop" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Producers that stop
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#shutdown" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Shutdown
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#agent-sdk-recipes" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Agent SDK recipes
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Agent SDK recipes">
-      <ul class="md-nav__list">
-        
           <li class="md-nav__item">
-  <a href="#rules-for-every-sdk" class="md-nav__link">
+  <a href="#redis-permissions" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Rules for every SDK
+        Redis permissions
       
     </span>
   </a>
@@ -945,30 +934,13 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Errors and status codes">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#gaps" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Gaps
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
 </li>
       
         <li class="md-nav__item">
-  <a href="#the-browser-side" class="md-nav__link">
+  <a href="#the-client-side" class="md-nav__link">
     <span class="md-ellipsis">
       
-        The browser side
+        The client side
       
     </span>
   </a>
@@ -980,28 +952,6 @@
     <span class="md-ellipsis">
       
         Limits
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#limitations" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Limitations
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#redis-keys" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Redis keys
       
     </span>
   </a>
@@ -1034,6 +984,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent Tasks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -1274,17 +1252,6 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#how-it-works" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        How it works
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#setup" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1292,62 +1259,6 @@
       
     </span>
   </a>
-  
-    <nav class="md-nav" aria-label="Setup">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#redis-client-response-modes" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Redis client response modes
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#starting-a-run" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Starting a run
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Starting a run">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#producing" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Producing
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#ending" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Ending
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -1364,10 +1275,127 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#the-cursor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The cursor
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#checks-before-the-first-byte" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checks before the first byte
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-the-response-ends" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How the response ends
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#entries-to-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Entries to events
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Entries to events">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#id-only-frames" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Id-only frames
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#trimmed-history" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trimmed history
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#reading-without-http" class="md-nav__link">
     <span class="md-ellipsis">
       
         Reading without HTTP
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Reading without HTTP">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#your-own-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Your own events
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#writing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Writing
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Writing">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#keys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keys
       
     </span>
   </a>
@@ -1392,17 +1420,6 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#one-run-at-a-time" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        One run at a time
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#ending-a-connection-with-the-credential" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1413,61 +1430,11 @@
   
 </li>
         
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#stopping-a-run" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Stopping a run
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#producers-that-stop" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Producers that stop
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#shutdown" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Shutdown
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#agent-sdk-recipes" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Agent SDK recipes
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Agent SDK recipes">
-      <ul class="md-nav__list">
-        
           <li class="md-nav__item">
-  <a href="#rules-for-every-sdk" class="md-nav__link">
+  <a href="#redis-permissions" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Rules for every SDK
+        Redis permissions
       
     </span>
   </a>
@@ -1488,30 +1455,13 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Errors and status codes">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#gaps" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Gaps
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
 </li>
       
         <li class="md-nav__item">
-  <a href="#the-browser-side" class="md-nav__link">
+  <a href="#the-client-side" class="md-nav__link">
     <span class="md-ellipsis">
       
-        The browser side
+        The client side
       
     </span>
   </a>
@@ -1523,28 +1473,6 @@
     <span class="md-ellipsis">
       
         Limits
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#limitations" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Limitations
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#redis-keys" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Redis keys
       
     </span>
   </a>
@@ -1593,499 +1521,519 @@
   
 
 
-<h1 id="resumable-streams">Resumable streams<a class="headerlink" href="#resumable-streams" title="Permanent link">&para;</a></h1>
-<p>The SDK can carry an agent's streamed output through Redis, so a client that
-loses its connection resumes from the last event it saw. A dropped VPN, a
-closed laptop, a reload or a second device gets the rest of the answer, with
-no gap and no repeat. The run itself never depends on the connection: a
-disconnect does not stop it.</p>
+<h1 id="redis-streams-over-sse">Redis Streams over SSE<a class="headerlink" href="#redis-streams-over-sse" title="Permanent link">&para;</a></h1>
+<p>The SDK serves any Redis Stream as a Server-Sent Events (SSE) response. Each
+event carries its entry ID, so a client that loses its connection resumes
+after the last entry it saw, with no repeat. Anything that runs <code>XADD</code> is a
+producer: a worker in another language, a job runner, or the application
+itself.</p>
+<p>This example is a notification feed. A worker in another process writes the
+entries, and each user reads their own stream:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Depends</span><span class="p">,</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Request</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPIRedis</span><span class="p">,</span> <span class="n">StreamBackendDep</span><span class="p">,</span> <span class="n">StreamWriter</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPIRedis</span><span class="p">,</span> <span class="n">StreamsDep</span><span class="p">,</span> <span class="n">session_expiry</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
 <a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span>
 <a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>
 <a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>
-<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">run_agent</span><span class="p">(</span><span class="n">writer</span><span class="p">:</span> <span class="n">StreamWriter</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="k">async</span> <span class="k">for</span> <span class="n">chunk</span> <span class="ow">in</span> <span class="n">model</span><span class="o">.</span><span class="n">stream</span><span class="p">(</span><span class="s2">&quot;Why is checkout slow?&quot;</span><span class="p">):</span>
-<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>        <span class="k">await</span> <span class="n">writer</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">&quot;delta&quot;</span><span class="p">,</span> <span class="p">{</span><span class="s2">&quot;text&quot;</span><span class="p">:</span> <span class="n">chunk</span><span class="p">})</span>
-<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>
-<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>
-<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">&quot;/chats/</span><span class="si">{chat_id}</span><span class="s2">/runs&quot;</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="mi">202</span><span class="p">,</span>
-<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>          <span class="n">dependencies</span><span class="o">=</span><span class="p">[</span><span class="n">Depends</span><span class="p">(</span><span class="n">require_chat_access</span><span class="p">)])</span>
-<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">start</span><span class="p">(</span><span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">run_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">streams</span><span class="p">:</span> <span class="n">StreamBackendDep</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
-<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>    <span class="n">writer</span> <span class="o">=</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">start</span><span class="p">(</span><span class="n">run_agent</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="sa">f</span><span class="s2">&quot;chat:</span><span class="si">{</span><span class="n">chat_id</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span> <span class="n">stream_id</span><span class="o">=</span><span class="n">run_id</span><span class="p">)</span>
-<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>    <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;stream_id&quot;</span><span class="p">:</span> <span class="n">writer</span><span class="o">.</span><span class="n">stream_id</span><span class="p">}</span>
-<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>
-<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>
-<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;/chats/</span><span class="si">{chat_id}</span><span class="s2">/runs/</span><span class="si">{stream_id}</span><span class="s2">/events&quot;</span><span class="p">,</span>
-<a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>         <span class="n">dependencies</span><span class="o">=</span><span class="p">[</span><span class="n">Depends</span><span class="p">(</span><span class="n">require_chat_access</span><span class="p">)])</span>
-<a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">events</span><span class="p">(</span><span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">stream_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span>
-<a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a>                 <span class="n">streams</span><span class="p">:</span> <span class="n">StreamBackendDep</span><span class="p">):</span>
-<a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a>    <span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">stream_id</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="sa">f</span><span class="s2">&quot;chat:</span><span class="si">{</span><span class="n">chat_id</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;/users/</span><span class="si">{user_id}</span><span class="s2">/notifications&quot;</span><span class="p">,</span> <span class="n">dependencies</span><span class="o">=</span><span class="p">[</span><span class="n">Depends</span><span class="p">(</span><span class="n">require_self</span><span class="p">)])</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">notifications</span><span class="p">(</span><span class="n">user_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">streams</span><span class="p">:</span> <span class="n">StreamsDep</span><span class="p">):</span>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span>
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>        <span class="n">streams</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="s2">&quot;notify&quot;</span><span class="p">,</span> <span class="n">user_id</span><span class="p">),</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span>
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>        <span class="n">start</span><span class="o">=</span><span class="s2">&quot;last&quot;</span><span class="p">,</span> <span class="n">if_missing</span><span class="o">=</span><span class="s2">&quot;wait&quot;</span><span class="p">,</span>
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>        <span class="n">deadline</span><span class="o">=</span><span class="n">session_expiry</span><span class="p">(</span><span class="n">request</span><span class="p">),</span>
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="p">)</span>
 </code></pre></div>
-<p><code>require_chat_access</code> is your own access check; the SDK has none (see
-<a href="#access">Access</a>). In the browser, an <code>EventSource</code> on the events route is
-all a client needs: it reconnects by itself and sends the last event ID.</p>
-<hr />
-<h2 id="how-it-works">How it works<a class="headerlink" href="#how-it-works" title="Permanent link">&para;</a></h2>
-<p>One Redis Stream holds one run, and it is the only key a run has. Each event
-is a stream entry, and the entry ID is the cursor: it goes out as the SSE
-<code>id:</code>, and the browser sends it back in <code>Last-Event-ID</code> when it reconnects.
-The response replays the entries after the cursor and then waits for new ones,
-in one read loop, so nothing is spliced from two sources. Everything else
-about the run is an entry too: one when it starts, and exactly one final
-entry when it ends.</p>
-<p>The producer and the reader share nothing but Redis. The producer is a task
-that <code>spawn()</code> starts outside the request, and any process of the application
-can serve the reader. When a client disconnects, only its reader ends. When an
-API process restarts, the browser reconnects to another one.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>XADD redis:fastapi:notify:42 * event mention data &#39;{&quot;from&quot;:&quot;ana&quot;}&#39;
+</code></pre></div>
+<p><code>require_self</code> is your own access check; the SDK has none (see
+<a href="#access">Access</a>). An <code>EventSource</code> on the route is all a client needs: it
+reconnects by itself and sends the last entry ID.</p>
+<p>To stream an agent's output with states, a cancel and a pause for input, see
+<a href="../tasks/">Agent tasks</a>, which builds on this feature.</p>
+<p>The entry ID is the cursor: it goes out as the SSE <code>id:</code>, and the client
+sends it back in <code>Last-Event-ID</code> when it reconnects. The response sends the
+entries after the cursor and then waits for new ones, in one <code>XREAD</code> loop.
+Readers only read. The SDK assumes no field layout, never trims a stream, and
+knows no end of a stream unless you name one.</p>
 <hr />
 <h2 id="setup">Setup<a class="headerlink" href="#setup" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span>
 </code></pre></div>
-<p>The feature needs <strong>Redis 8.6.2 or later</strong>: it uses idempotent <code>XADD … IDMP</code>
-and <code>XCFGSET</code>. Caching, rate limiting and sessions keep their own, lower
-requirements.</p>
-<p>At startup the SDK asks the server whether it has the commands, the way the
-rate limiter and sessions check for theirs (<code>COMMAND INFO XCFGSET DELEX</code>).
-Without them the feature turns itself off. The application starts, its other
-features work, the log has one warning, and every stream route answers <code>503</code>.
-If Redis is unreachable at startup, the first stream call asks again.</p>
-<p>The check confirms the command set, not the patch release. Redis 8.6.0 and
-8.6.1 have the commands but carry defects in <code>IDMP</code>, so use 8.6.2 or later;
-8.6.6 or later is advised for its stream security fixes.</p>
-<h3 id="redis-client-response-modes">Redis client response modes<a class="headerlink" href="#redis-client-response-modes" title="Permanent link">&para;</a></h3>
-<p>The SDK requires redis-py 7.2.0, the oldest release that imports; CI does not
-install it. Streaming is tested with redis-py 8.0.1 and 8.1.0 using the protocol unset,
-explicit RESP2, and explicit RESP3 with both legacy and modern responses.
-Both binary and decoded responses are covered. The reader accepts the
-corresponding XREAD layouts without requiring a particular response mode.</p>
-<p>Initial replay uses a nonblocking XRANGE inside the check transaction; live
-delivery uses XREAD. Both return events strictly after the cursor.</p>
-<p>These compatibility checks do not qualify network failure or failover.</p>
-<hr />
-<h2 id="starting-a-run">Starting a run<a class="headerlink" href="#starting-a-run" title="Permanent link">&para;</a></h2>
-<p><code>start()</code> creates the run, starts your producer on it, and returns its
-<code>StreamWriter</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">writer</span> <span class="o">=</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">start</span><span class="p">(</span><span class="n">run_agent</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="s2">&quot;chat:42&quot;</span><span class="p">,</span> <span class="n">stream_id</span><span class="o">=</span><span class="n">run_id</span><span class="p">)</span>
-</code></pre></div>
-<ul>
-<li><strong><code>scope</code></strong> names what the run belongs to, usually the resource your access
-  check just authorized, such as a chat. It is part of every key (see
-  <a href="#access">Access</a>).</li>
-<li><strong><code>stream_id</code></strong> is optional. Let the browser generate one before it sends
-  the request, and a retried <code>POST</code> finds the same run: <code>start()</code> starts no
-  second producer, and the writer it returns has <code>created</code> set to <code>False</code>.
-  This holds for as long as the stream exists: while the run goes on, and for
-  <code>stream_done_ttl</code> after it ends. Later, the same ID starts a new run.
-  Without a <code>stream_id</code>, the SDK generates one.</li>
-<li><strong>Runs per scope.</strong> The SDK does not limit how many runs a scope has. For
-  one run at a time, see <a href="#one-run-at-a-time">One run at a time</a>.</li>
-</ul>
-<p>Scopes may use letters, digits and <code>_ . : -</code>, up to 200 characters. Stream IDs
-may use letters, digits and <code>_ -</code>, up to 64. Any other value raises
-<code>StreamInvalidName</code>, answered with <code>422</code>, on every method.</p>
-<p>To do something between creating the run and starting the producer, such as
-spending a budget only for a new run, call <code>open()</code> and <code>spawn()</code> yourself:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">writer</span> <span class="o">=</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">scope</span><span class="o">=</span><span class="s2">&quot;chat:42&quot;</span><span class="p">,</span> <span class="n">stream_id</span><span class="o">=</span><span class="n">run_id</span><span class="p">)</span>
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="k">if</span> <span class="n">writer</span><span class="o">.</span><span class="n">created</span><span class="p">:</span>  <span class="c1"># False for a retried start: the run already has a producer</span>
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>    <span class="n">streams</span><span class="o">.</span><span class="n">spawn</span><span class="p">(</span><span class="n">writer</span><span class="p">,</span> <span class="n">run_agent</span><span class="p">)</span>
-</code></pre></div>
-<p><code>spawn()</code> refuses a writer whose <code>created</code> is <code>False</code> with <code>ValueError</code>.</p>
-<h3 id="producing">Producing<a class="headerlink" href="#producing" title="Permanent link">&para;</a></h3>
-<p><code>spawn()</code>, which <code>start()</code> calls, runs your producer as a task the backend
-owns. It keeps a reference so the task is not garbage-collected, runs
-<code>writer.keepalive()</code> around it (see <a href="#producers-that-stop">Producers that stop</a>),
-and cancels it at shutdown.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">run_agent</span><span class="p">(</span><span class="n">writer</span><span class="p">:</span> <span class="n">StreamWriter</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>    <span class="k">for</span> <span class="n">tool</span> <span class="ow">in</span> <span class="n">plan</span><span class="p">:</span>
-<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>        <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">call</span><span class="p">(</span><span class="n">tool</span><span class="p">)</span>
-<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>        <span class="k">await</span> <span class="n">writer</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">&quot;tool&quot;</span><span class="p">,</span> <span class="p">{</span><span class="s2">&quot;name&quot;</span><span class="p">:</span> <span class="n">tool</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="s2">&quot;result&quot;</span><span class="p">:</span> <span class="n">result</span><span class="p">})</span>
-<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>    <span class="k">async</span> <span class="k">for</span> <span class="n">chunk</span> <span class="ow">in</span> <span class="n">model</span><span class="o">.</span><span class="n">stream</span><span class="p">(</span><span class="n">prompt</span><span class="p">):</span>
-<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>        <span class="k">await</span> <span class="n">writer</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">&quot;delta&quot;</span><span class="p">,</span> <span class="p">{</span><span class="s2">&quot;text&quot;</span><span class="p">:</span> <span class="n">chunk</span><span class="p">})</span>
-<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="k">await</span> <span class="n">writer</span><span class="o">.</span><span class="n">finish</span><span class="p">(</span><span class="s2">&quot;message&quot;</span><span class="p">,</span> <span class="p">{</span><span class="s2">&quot;id&quot;</span><span class="p">:</span> <span class="n">message_id</span><span class="p">})</span>   <span class="c1"># optional</span>
-</code></pre></div>
-<p><code>append(type, data)</code> stores one event and returns its entry ID. The type is
-any name you choose, up to
-128 characters with no line breaks; names starting with <code>stream.</code> belong to
-the SDK. The data goes through the payload coder and may be at most
-<code>stream_max_event_bytes</code>. The default coder, <code>JsonableCoder</code>, writes JSON and
-also takes Pydantic models, dataclasses and datetimes, which is what agent
-SDKs hand you; readers get plain JSON back. A timeout or a dropped connection
-is retried with the same idempotency key, so a retried append never stores
-the event twice.</p>
-<p>Appends from one writer go out one at a time, in order. Await each one: an
-append left running in a task of its own holds up the final event. A writer
-may append at most <code>stream_maxlen</code> events; past that, <code>append()</code> raises
-<code>ValueError</code>, so a runaway producer stops instead of filling Redis.</p>
-<p>For the OpenAI Agents SDK, PydanticAI, Google ADK and LangGraph, see
-<a href="#agent-sdk-recipes">Agent SDK recipes</a>.</p>
-<h3 id="ending">Ending<a class="headerlink" href="#ending" title="Permanent link">&para;</a></h3>
-<p>Every stream ends with exactly one final event. Readers stop after it, and a
-reconnect after it gets <code>204</code>, which stops <code>EventSource</code> for good.</p>
-<ul>
-<li>Call <code>writer.finish(type, data)</code> to make your own last event the final one,
-  for example the finished message.</li>
-<li>Otherwise <code>spawn()</code> writes a final <code>stream.end</code> event when your producer
-  returns, raises or is cancelled. Its data gives the reason:
-  <code>{"reason": "done"}</code>, <code>{"reason": "error", "code": "producer_error"}</code> or
-  <code>{"reason": "cancelled"}</code>. An exception with a string <code>code</code> attribute
-  reports that code instead.</li>
-</ul>
-<p>After its own final event the writer refuses further appends with
-<code>StreamFinished</code>. Every final event shares one idempotency key, so a stream
-holds one, however a producer, a cancel and a reader race to end it. A
-<code>finish()</code> that comes after a cancel returns the cancel's final event and
-adds nothing.</p>
-<p>A run lives <code>stream_max_run</code> (an hour by default) from <code>open()</code>, and no
-append extends it. When it ends, it lives <code>stream_done_ttl</code> (two minutes by
-default) from its final event, so clients can still read it for that long. An
-append after the lifetime has run out raises <code>StreamExpired</code>; set
-<code>stream_max_run</code> for the longest run you expect.</p>
+<p><code>.streams()</code> creates the application's one <code>RedisStreams</code>, which <code>StreamsDep</code>
+returns, and registers the handler that turns stream errors into status
+codes. It refuses settings that cannot work (see <a href="#settings">Settings</a>).</p>
+<p>The feature works on every server the SDK supports: Redis 7.4 or later,
+standalone, Cluster or Sentinel. The reader accepts RESP2 and RESP3 replies,
+decoded or binary.</p>
 <hr />
 <h2 id="reading">Reading<a class="headerlink" href="#reading" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">stream_id</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="n">scope</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">)</span>
 </code></pre></div>
 <p><code>sse()</code> does every check that decides the status code before the first byte,
-then streams. It reads the cursor from the request itself, in this order:</p>
+then streams.</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>key</code></td>
+<td>-</td>
+<td>The Redis Stream to follow. Authorize it first: the key is not a credential.</td>
+</tr>
+<tr>
+<td><code>request</code></td>
+<td>-</td>
+<td>The request, for its cursor.</td>
+</tr>
+<tr>
+<td><code>start</code></td>
+<td><code>"first"</code></td>
+<td>Where to begin when the client sends no cursor. <code>"first"</code> sends the whole stream. <code>"last"</code> sends only entries added after the request.</td>
+</tr>
+<tr>
+<td><code>if_missing</code></td>
+<td><code>"404"</code></td>
+<td><code>"404"</code> refuses a key that does not exist. <code>"wait"</code> follows it as an empty stream, for a feed whose key appears with the first <code>XADD</code>.</td>
+</tr>
+<tr>
+<td><code>format</code></td>
+<td><code>None</code></td>
+<td>Turns an entry into an event, or returns <code>None</code> to skip it. See <a href="#entries-to-events">Entries to events</a>.</td>
+</tr>
+<tr>
+<td><code>until</code></td>
+<td><code>None</code></td>
+<td>Returns true for the entry that is the stream's last for this reader. The response sends it and ends. Without it, a stream never ends.</td>
+</tr>
+<tr>
+<td><code>deadline</code></td>
+<td><code>None</code></td>
+<td>The response ends at this time, with no event. See <a href="#ending-a-connection-with-the-credential">Ending a connection with the credential</a>.</td>
+</tr>
+</tbody>
+</table>
+<p>A job's progress stream that ends with a <code>done</code> entry:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>    <span class="n">streams</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="s2">&quot;job&quot;</span><span class="p">,</span> <span class="n">job_id</span><span class="p">),</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>    <span class="n">until</span><span class="o">=</span><span class="k">lambda</span> <span class="n">entry</span><span class="p">:</span> <span class="n">entry</span><span class="o">.</span><span class="n">fields</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;event&quot;</span><span class="p">)</span> <span class="o">==</span> <span class="s2">&quot;done&quot;</span><span class="p">,</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="p">)</span>
+</code></pre></div>
+<p>The response sends a <code>: ping</code> comment every <code>stream_heartbeat_interval</code> while
+the stream is quiet, and sets <code>Cache-Control: no-store</code> and
+<code>X-Accel-Buffering: no</code>. Its first frame is a <code>retry:</code> hint of one to three
+seconds, chosen at random per connection, so clients that a deploy closed at
+the same moment do not all return at once. Never put the route behind
+<code>cache()</code>, and exclude it from compression middleware that buffers the body.</p>
+<h3 id="the-cursor">The cursor<a class="headerlink" href="#the-cursor" title="Permanent link">&para;</a></h3>
+<p><code>sse()</code> reads the cursor from the request, in this order:</p>
 <ol>
-<li>A cursor you pass as <code>after</code>, for when you know better, for example after
-   loading state together with the cursor that matches it.</li>
 <li>The <code>Last-Event-ID</code> header.</li>
-<li>An <code>?after=</code> query parameter, for clients that cannot set headers.</li>
-<li>None: the whole stream.</li>
+<li>An <code>?after=</code> query parameter, for a page that reloads and restores its last
+   ID.</li>
+<li>None: the response begins at <code>start</code>.</li>
 </ol>
-<p>Do not copy the <code>?after=</code> query into <code>after</code>. <code>EventSource</code> keeps the URL it
-was built with but sends a newer <code>Last-Event-ID</code> on every reconnect, and a
-copied query would win and replay entries twice.</p>
+<p>The header wins because <code>EventSource</code> keeps the URL it was built with but
+sends a newer <code>Last-Event-ID</code> on every reconnect. <code>sse()</code> takes no cursor
+argument, so a handler cannot pass a stale one.</p>
 <p>A cursor must be a full entry ID such as <code>1700000000000-0</code>. <code>0-0</code> means the
 whole stream. The special IDs <code>$</code>, <code>+</code> and <code>-</code>, a bare timestamp, and a
 repeated header or query parameter are refused with <code>422</code>.</p>
-<p>The response sends a <code>: ping</code> comment every <code>stream_heartbeat_interval</code>, sets
-<code>Cache-Control: no-store</code> and <code>X-Accel-Buffering: no</code>, and closes after the
-final event. Its <code>retry:</code> hint asks the browser to reconnect after one to three
-seconds, chosen at random per connection, so clients that a deploy closed at
-the same moment do not all return at once. Never put the SSE route behind <code>cache()</code>, and exclude it from
-compression middleware that buffers the body.</p>
-<h3 id="reading-without-http">Reading without HTTP<a class="headerlink" href="#reading-without-http" title="Permanent link">&para;</a></h3>
-<p><code>follow()</code> is the same read for code that is not an SSE response. It runs
-every check when you await it, so a WebSocket handler can refuse a bad request
-before it accepts the connection, and it returns a <code>StreamReader</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">reader</span> <span class="o">=</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">follow</span><span class="p">(</span><span class="n">stream_id</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="n">scope</span><span class="p">,</span> <span class="n">after</span><span class="o">=</span><span class="n">cursor</span><span class="p">)</span>
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">accept</span><span class="p">()</span>
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="k">async</span> <span class="k">with</span> <span class="n">reader</span><span class="p">:</span>
-<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>    <span class="k">async</span> <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">reader</span><span class="p">:</span>
-<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>        <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_json</span><span class="p">({</span><span class="s2">&quot;id&quot;</span><span class="p">:</span> <span class="n">event</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="s2">&quot;type&quot;</span><span class="p">:</span> <span class="n">event</span><span class="o">.</span><span class="n">type</span><span class="p">,</span>
-<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>                                   <span class="s2">&quot;data&quot;</span><span class="p">:</span> <span class="n">event</span><span class="o">.</span><span class="n">data</span><span class="p">})</span>
+<p>With <code>start="last"</code> the SDK resolves "last" to the stream's last entry ID
+before the first byte and sends it to the client (see
+<a href="#id-only-frames">Id-only frames</a>). A reconnect then resumes from that ID and
+misses nothing.</p>
+<h3 id="checks-before-the-first-byte">Checks before the first byte<a class="headerlink" href="#checks-before-the-first-byte" title="Permanent link">&para;</a></h3>
+<p><code>sse()</code> runs these checks in order. The first that fails decides the status:</p>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Status</th>
+<th>Exception</th>
+<th><code>code</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The cursor is malformed or repeated</td>
+<td><code>422</code></td>
+<td><code>StreamInvalidCursor</code></td>
+<td><code>invalid_cursor</code></td>
+</tr>
+<tr>
+<td><code>deadline</code> has already passed</td>
+<td><code>401</code></td>
+<td><code>StreamCredentialExpired</code></td>
+<td><code>credential_expired</code></td>
+</tr>
+<tr>
+<td>The process has <code>stream_max_readers</code> live readers</td>
+<td><code>503</code></td>
+<td><code>StreamCapacityExceeded</code></td>
+<td><code>stream_capacity_exceeded</code></td>
+</tr>
+<tr>
+<td>The key does not exist</td>
+<td><code>404</code></td>
+<td><code>StreamNotFound</code></td>
+<td><code>stream_not_found</code></td>
+</tr>
+<tr>
+<td>The key holds something other than a stream</td>
+<td><code>500</code></td>
+<td><code>StreamWrongType</code></td>
+<td><code>stream_wrong_type</code></td>
+</tr>
+<tr>
+<td>The cursor is past the stream's last entry</td>
+<td><code>409</code></td>
+<td><code>StreamCursorAhead</code></td>
+<td><code>cursor_ahead</code></td>
+</tr>
+<tr>
+<td>The cursor's own entry matches <code>until</code></td>
+<td><code>204</code></td>
+<td>-</td>
+<td>-</td>
+</tr>
+</tbody>
+</table>
+<p>The reader cap is checked before any Redis call, so a client that reconnects
+in a loop costs Redis nothing. The checks on the key run in one transaction
+with the first page, so the status and the first entries are one snapshot.</p>
+<p>With <code>if_missing="wait"</code>, a missing key passes: the reader follows it from the
+client's cursor, and no cursor is ahead of a key that does not exist.</p>
+<h3 id="how-the-response-ends">How the response ends<a class="headerlink" href="#how-the-response-ends" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>When</th>
+<th>What the client gets</th>
+<th>What the client does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>An entry matches <code>until</code></td>
+<td>That event</td>
+<td>Closes, or reconnects, gets <code>204</code> and stops</td>
+</tr>
+<tr>
+<td><code>deadline</code></td>
+<td>Nothing</td>
+<td>Reconnects through your access check</td>
+</tr>
+<tr>
+<td><code>stream_max_connection_duration</code></td>
+<td>Nothing</td>
+<td>Reconnects and resumes</td>
+</tr>
+<tr>
+<td>Redis is down for longer than <code>stream_read_retry_window</code></td>
+<td>Nothing</td>
+<td>Reconnects and resumes</td>
+</tr>
+<tr>
+<td>The application shuts down</td>
+<td>Nothing</td>
+<td>Reconnects to another process</td>
+</tr>
+<tr>
+<td>The client reads too slowly (<code>stream_send_timeout</code>)</td>
+<td>Nothing</td>
+<td>Reconnects, if it is alive</td>
+</tr>
+</tbody>
+</table>
+<p>A Redis failure shorter than the retry window never reaches the client: the
+reader retries the read.</p>
+<p>The SDK cannot close open responses at shutdown: an ASGI server runs the
+lifespan shutdown only after open connections have ended. Under uvicorn a stop
+waits for each reader, up to <code>stream_max_connection_duration</code>, unless you pass
+<code>--timeout-graceful-shutdown N</code>.</p>
+<hr />
+<h2 id="entries-to-events">Entries to events<a class="headerlink" href="#entries-to-events" title="Permanent link">&para;</a></h2>
+<p><code>format</code> returns the <code>data</code> and the <code>event</code> of a frame. The SDK always sets
+<code>id:</code> to the entry ID, because resume depends on it.</p>
+<p>The default <code>format</code> reads two fields, <code>data</code> and <code>event</code>:</p>
+<ul>
+<li>An entry with a <code>data</code> field sends that field, under the name in its <code>event</code>
+  field if it has one.</li>
+<li>Any other entry sends all its fields as one JSON object, with no event name.</li>
+</ul>
+<p>So <code>XADD key * event delta data '{"text":"hi"}'</code> becomes:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>id: 1731330000000-0
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>event: delta
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>data: {&quot;text&quot;:&quot;hi&quot;}
 </code></pre></div>
-<p><code>async with</code> closes the read at once if you leave the loop early. A reader
-whose cursor is at or past the final event is empty. A <code>follow()</code> reader takes
-no reader slot, so <code>stream_max_readers</code> does not limit it; bound such readers
-yourself.</p>
+<p>Pass your own <code>format</code> for another layout, or to skip entries:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">SSEEvent</span><span class="p">,</span> <span class="n">StreamEntry</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="k">def</span><span class="w"> </span><span class="nf">public_only</span><span class="p">(</span><span class="n">entry</span><span class="p">:</span> <span class="n">StreamEntry</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SSEEvent</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>    <span class="k">if</span> <span class="n">entry</span><span class="o">.</span><span class="n">fields</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;visibility&quot;</span><span class="p">)</span> <span class="o">!=</span> <span class="s2">&quot;public&quot;</span><span class="p">:</span>
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>        <span class="k">return</span> <span class="kc">None</span>  <span class="c1"># skipped; the client&#39;s cursor still moves past it</span>
+<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>    <span class="k">return</span> <span class="n">SSEEvent</span><span class="p">(</span><span class="n">entry</span><span class="o">.</span><span class="n">fields</span><span class="p">[</span><span class="s2">&quot;body&quot;</span><span class="p">],</span> <span class="n">event</span><span class="o">=</span><span class="n">entry</span><span class="o">.</span><span class="n">fields</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;kind&quot;</span><span class="p">))</span>
+<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>
+<a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>
+<a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a><span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span> <span class="nb">format</span><span class="o">=</span><span class="n">public_only</span><span class="p">)</span>
+</code></pre></div>
+<p>Field values are decoded as UTF-8. A reader cannot refuse an entry it did not
+write, so the SDK makes every frame safe:</p>
+<ul>
+<li>Data with line breaks goes out as several <code>data:</code> lines, which the client
+  joins back.</li>
+<li>An event name with a CR, LF or NUL, or longer than 128 characters, is not
+  sent. The SDK logs a warning and skips the entry.</li>
+</ul>
+<h3 id="id-only-frames">Id-only frames<a class="headerlink" href="#id-only-frames" title="Permanent link">&para;</a></h3>
+<p>The cursor is the last entry the reader read, not the last one it sent. In two
+cases the client's <code>Last-Event-ID</code> would fall behind the reader:</p>
+<ul>
+<li><code>format</code> skips entries. Without care, every reconnect would read them again.</li>
+<li><code>start="last"</code> resolves a cursor that no event carries. A client that drops
+  before its first event would resolve "last" again, and miss the entries
+  added in between.</li>
+</ul>
+<p>So the SDK sends an id-only frame: an <code>id:</code> line and a blank line, with no
+<code>data:</code>. One follows the <code>retry:</code> hint when <code>start="last"</code> chose the cursor,
+and one follows skipped entries. <code>EventSource</code> stores the ID and dispatches no
+event. Some <code>fetch</code>-based SSE clients deliver the frame as a <code>message</code> with
+empty data, so a <code>fetch</code> client must skip messages whose data is empty.</p>
+<h3 id="trimmed-history">Trimmed history<a class="headerlink" href="#trimmed-history" title="Permanent link">&para;</a></h3>
+<p>The SDK does not detect entries that were trimmed or deleted, and sends no
+signal for them. A stream loses entries only when the application asks for
+it, with <code>MAXLEN</code> on its <code>XADD</code>, <code>XTRIM</code> or <code>XDEL</code>. A client whose cursor is older than the oldest entry continues from
+the oldest entry. A client that falls behind while connected skips what was
+trimmed in the meantime.</p>
+<p>An application whose clients must not skip an entry does not trim.</p>
+<hr />
+<h2 id="reading-without-http">Reading without HTTP<a class="headerlink" href="#reading-without-http" title="Permanent link">&para;</a></h2>
+<p><code>read()</code> is the same read for code that is not an SSE response. It runs every
+check when you await it, so a WebSocket handler can refuse a bad request
+before it accepts the connection. It returns a <code>StreamSubscription</code>, an async
+iterator of <code>StreamEntry</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">WebSocket</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">StreamsDep</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="nd">@app</span><span class="o">.</span><span class="n">websocket</span><span class="p">(</span><span class="s2">&quot;/jobs/</span><span class="si">{job_id}</span><span class="s2">/ws&quot;</span><span class="p">)</span>
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">job_ws</span><span class="p">(</span><span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">,</span> <span class="n">job_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">streams</span><span class="p">:</span> <span class="n">StreamsDep</span><span class="p">,</span>
+<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>                 <span class="n">after</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>    <span class="n">entries</span> <span class="o">=</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="n">streams</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="s2">&quot;job&quot;</span><span class="p">,</span> <span class="n">job_id</span><span class="p">),</span> <span class="n">after</span><span class="o">=</span><span class="n">after</span><span class="p">)</span>
+<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>    <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">accept</span><span class="p">()</span>
+<a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a>    <span class="k">async</span> <span class="k">with</span> <span class="n">entries</span><span class="p">:</span>
+<a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a>        <span class="k">async</span> <span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">entries</span><span class="p">:</span>
+<a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a>            <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_json</span><span class="p">({</span><span class="s2">&quot;id&quot;</span><span class="p">:</span> <span class="n">entry</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="o">**</span><span class="n">entry</span><span class="o">.</span><span class="n">fields</span><span class="p">})</span>
+</code></pre></div>
+<p><code>read()</code> takes <code>start</code>, <code>if_missing</code>, <code>until</code> and <code>deadline</code> as <code>sse()</code> does,
+and three parameters of its own:</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>after</code></td>
+<td>The cursor to resume from. <code>None</code> begins at <code>start</code>.</td>
+</tr>
+<tr>
+<td><code>skip</code></td>
+<td>Entries for which it returns true are not yielded. The cursor still moves past them.</td>
+</tr>
+<tr>
+<td><code>ticks</code></td>
+<td>Also yield a <code>StreamTick</code> after every blocking read that returned nothing, about once per <code>stream_heartbeat_interval</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>A <code>StreamTick</code> has <code>quiet_for</code>: the seconds of successful empty reads since
+the last entry. A failed read yields no tick and sets <code>quiet_for</code> back to
+zero, so a Redis outage never counts as quiet.</p>
+<p>The subscription has two attributes. <code>cursor</code> is the ID of the last entry
+read, skipped ones included. <code>ended_by</code> is <code>None</code> while the subscription is
+live, then <code>"until"</code>, <code>"deadline"</code> or <code>"closed"</code>. It is already <code>"until"</code> when
+<code>read()</code> returns if the cursor's own entry matches <code>until</code>; <code>sse()</code> answers
+<code>204</code> in that case.</p>
+<p>A subscription holds a reader slot until it ends or is closed, so it counts
+toward <code>stream_max_readers</code>. Close one you leave early, with <code>async with</code> or
+<code>aclose()</code>.</p>
+<h3 id="your-own-events">Your own events<a class="headerlink" href="#your-own-events" title="Permanent link">&para;</a></h3>
+<p><code>sse()</code> is <code>read()</code> plus <code>respond()</code>. When you need an end condition or an
+event that <code>sse()</code> does not have, iterate the subscription yourself and pass
+the result to <code>respond()</code>. This response ends a job's progress stream after
+ten quiet minutes:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterator</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">SSEEvent</span><span class="p">,</span> <span class="n">StreamSubscription</span><span class="p">,</span> <span class="n">StreamTick</span>
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>
+<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>
+<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">frames</span><span class="p">(</span>
+<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>    <span class="n">entries</span><span class="p">:</span> <span class="n">StreamSubscription</span><span class="p">,</span>
+<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AsyncIterator</span><span class="p">[</span><span class="n">SSEEvent</span> <span class="o">|</span> <span class="n">StreamTick</span><span class="p">]:</span>
+<a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a>    <span class="k">async</span> <span class="k">with</span> <span class="n">entries</span><span class="p">:</span>
+<a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a>        <span class="k">async</span> <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">entries</span><span class="p">:</span>
+<a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a>            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">StreamTick</span><span class="p">):</span>
+<a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a>                <span class="k">if</span> <span class="n">item</span><span class="o">.</span><span class="n">quiet_for</span> <span class="o">&gt;=</span> <span class="mi">600</span><span class="p">:</span>
+<a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a>                    <span class="k">yield</span> <span class="n">SSEEvent</span><span class="p">(</span><span class="s1">&#39;{&quot;reason&quot;: &quot;idle&quot;}&#39;</span><span class="p">,</span> <span class="n">event</span><span class="o">=</span><span class="s2">&quot;idle&quot;</span><span class="p">)</span>
+<a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a>                    <span class="k">return</span>
+<a id="__codelineno-8-16" name="__codelineno-8-16" href="#__codelineno-8-16"></a>                <span class="k">yield</span> <span class="n">item</span>  <span class="c1"># sent as &quot;: ping&quot;</span>
+<a id="__codelineno-8-17" name="__codelineno-8-17" href="#__codelineno-8-17"></a>            <span class="k">else</span><span class="p">:</span>
+<a id="__codelineno-8-18" name="__codelineno-8-18" href="#__codelineno-8-18"></a>                <span class="k">yield</span> <span class="n">SSEEvent</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">item</span><span class="o">.</span><span class="n">fields</span><span class="p">),</span> <span class="nb">id</span><span class="o">=</span><span class="n">item</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<a id="__codelineno-8-19" name="__codelineno-8-19" href="#__codelineno-8-19"></a>
+<a id="__codelineno-8-20" name="__codelineno-8-20" href="#__codelineno-8-20"></a>
+<a id="__codelineno-8-21" name="__codelineno-8-21" href="#__codelineno-8-21"></a><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;/jobs/</span><span class="si">{job_id}</span><span class="s2">/progress&quot;</span><span class="p">)</span>
+<a id="__codelineno-8-22" name="__codelineno-8-22" href="#__codelineno-8-22"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">progress</span><span class="p">(</span><span class="n">job_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">streams</span><span class="p">:</span> <span class="n">StreamsDep</span><span class="p">):</span>
+<a id="__codelineno-8-23" name="__codelineno-8-23" href="#__codelineno-8-23"></a>    <span class="n">entries</span> <span class="o">=</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">read</span><span class="p">(</span>
+<a id="__codelineno-8-24" name="__codelineno-8-24" href="#__codelineno-8-24"></a>        <span class="n">streams</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="s2">&quot;job&quot;</span><span class="p">,</span> <span class="n">job_id</span><span class="p">),</span>
+<a id="__codelineno-8-25" name="__codelineno-8-25" href="#__codelineno-8-25"></a>        <span class="n">after</span><span class="o">=</span><span class="n">streams</span><span class="o">.</span><span class="n">cursor</span><span class="p">(</span><span class="n">request</span><span class="p">),</span>
+<a id="__codelineno-8-26" name="__codelineno-8-26" href="#__codelineno-8-26"></a>        <span class="n">deadline</span><span class="o">=</span><span class="n">streams</span><span class="o">.</span><span class="n">connection_deadline</span><span class="p">(),</span>
+<a id="__codelineno-8-27" name="__codelineno-8-27" href="#__codelineno-8-27"></a>        <span class="n">ticks</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-8-28" name="__codelineno-8-28" href="#__codelineno-8-28"></a>    <span class="p">)</span>
+<a id="__codelineno-8-29" name="__codelineno-8-29" href="#__codelineno-8-29"></a>    <span class="k">return</span> <span class="n">streams</span><span class="o">.</span><span class="n">respond</span><span class="p">(</span><span class="n">frames</span><span class="p">(</span><span class="n">entries</span><span class="p">))</span>
+</code></pre></div>
+<p><code>streams.cursor(request)</code> returns the request's cursor by the rules above.
+<code>respond(items)</code> frames <code>SSEEvent</code> and <code>StreamTick</code> items as
+<code>text/event-stream</code>. It owns the <code>retry:</code> hint and the send timeout, and it
+closes <code>items</code> however the response ends.</p>
+<p><code>respond()</code> checks the longest connection time and shutdown between items,
+so it cannot end a read that is waiting. <code>connection_deadline()</code> gives the
+read the same limit: the read then ends on time by itself. Pass it your
+credential's expiry, <code>connection_deadline(session_expiry(request))</code>, to get
+the earlier of the two.</p>
+<p>Each item you yield is one send. A long replay is cheaper in pages: iterate
+<code>entries.pages()</code>, which gives each read's entries as one list, and yield one
+list of events per page. <code>respond()</code> sends a list as one chunk. <code>sse()</code> does
+this for you.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="k">async</span> <span class="k">for</span> <span class="n">page</span> <span class="ow">in</span> <span class="n">entries</span><span class="o">.</span><span class="n">pages</span><span class="p">():</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    <span class="k">yield</span> <span class="p">[</span>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>        <span class="n">item</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">StreamTick</span><span class="p">)</span>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>        <span class="k">else</span> <span class="n">SSEEvent</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">item</span><span class="o">.</span><span class="n">fields</span><span class="p">),</span> <span class="nb">id</span><span class="o">=</span><span class="n">item</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>        <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">page</span>
+<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>    <span class="p">]</span>
+</code></pre></div>
+<p>Set <code>id</code> on every event that stands for an entry, or the client cannot
+resume. An <code>SSEEvent</code> whose <code>data</code> is <code>None</code> is an id-only frame. An event
+with no <code>id</code>, such as <code>idle</code> above, leaves the client's cursor where it was.
+When your iterator ends, the response ends, and the client reconnects unless
+it closes on your last event.</p>
+<hr />
+<h2 id="writing">Writing<a class="headerlink" href="#writing" title="Permanent link">&para;</a></h2>
+<p>The SDK does not write to a stream. A producer is anything that runs <code>XADD</code>:
+a worker in another process or language, or this application with its Redis
+client:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncRedisDep</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">&quot;/users/</span><span class="si">{user_id}</span><span class="s2">/mentions&quot;</span><span class="p">)</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">mention</span><span class="p">(</span><span class="n">user_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">redis</span><span class="p">:</span> <span class="n">AsyncRedisDep</span><span class="p">,</span> <span class="n">streams</span><span class="p">:</span> <span class="n">StreamsDep</span><span class="p">):</span>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>    <span class="k">await</span> <span class="n">redis</span><span class="o">.</span><span class="n">xadd</span><span class="p">(</span>
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>        <span class="n">streams</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="s2">&quot;notify&quot;</span><span class="p">,</span> <span class="n">user_id</span><span class="p">),</span>
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>        <span class="p">{</span><span class="s2">&quot;event&quot;</span><span class="p">:</span> <span class="s2">&quot;mention&quot;</span><span class="p">,</span> <span class="s2">&quot;data&quot;</span><span class="p">:</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">({</span><span class="s2">&quot;from&quot;</span><span class="p">:</span> <span class="s2">&quot;ana&quot;</span><span class="p">})},</span>
+<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>    <span class="p">)</span>
+</code></pre></div>
+<p>The fields are yours to choose. The default <code>format</code> sends a <code>data</code> field
+under the name in the <code>event</code> field (see
+<a href="#entries-to-events">Entries to events</a>).</p>
+<p>Two things to know when you write:</p>
+<ul>
+<li><strong>Trimming and expiry are yours too.</strong> <code>XADD</code> with <code>MAXLEN</code>, <code>XTRIM</code> and
+  <code>EXPIRE</code> all work. A reader behind a trim skips what was removed (see
+  <a href="#trimmed-history">Trimmed history</a>), and an expiry of zero or less deletes
+  the stream.</li>
+<li><strong>On Redis Cluster a write can be stored twice.</strong> After a timeout, Redis
+  may or may not hold the entry. redis-py's Cluster client sends the command
+  again by itself, so one <code>XADD</code> can store two entries. Set
+  <code>REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS=0</code> in the process that writes. The
+  setting covers every feature in that process; the agent tasks guide shows
+  how to <a href="../tasks/#deploying-as-separate-services">deploy the writers as a service of their own</a>.</li>
+</ul>
+<h3 id="keys">Keys<a class="headerlink" href="#keys" title="Permanent link">&para;</a></h3>
+<p><code>sse()</code> and <code>read()</code> take any key. <code>key()</code> is an optional helper
+that builds one under the SDK's prefix (<code>REDIS_PREFIX</code>, default
+<code>redis:fastapi</code>):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">streams</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="s2">&quot;notify&quot;</span><span class="p">,</span> <span class="s2">&quot;42&quot;</span><span class="p">)</span>   <span class="c1"># &quot;redis:fastapi:notify:42&quot;</span>
+</code></pre></div>
+<p>Each part may use 1 to 200 of <code>A-Z a-z 0-9 _ . -</code>. Any other part raises
+<code>StreamInvalidName</code>, answered with <code>422</code>, so a key built from a path
+parameter is safe. A part cannot hold <code>:</code>, so different parts never join into
+the same key, and it cannot hold braces, so it cannot set a Cluster hash tag.</p>
 <hr />
 <h2 id="access">Access<a class="headerlink" href="#access" title="Permanent link">&para;</a></h2>
 <p>The SDK does not decide who may read a stream. Your FastAPI dependency checks
-access first, as for any other route, and the SDK carries events.</p>
-<p>What the SDK does is bind each stream to its scope. The scope is part of the
-stream's Redis key, so a stream ID from another scope names a key that does
-not exist, and gets the same <code>404</code> as an unknown stream. A user who may read
-chat A cannot read chat B's run by sending its ID under chat A's URL. Build the
-scope from the object your dependency authorized, not from the raw path, when
-you resolve aliases or tenant-local IDs.</p>
-<p>Because access attaches to the resource and not to a session, every member of
-a shared chat, every tab and every device of a user reaches the same streams.</p>
-<h3 id="one-run-at-a-time">One run at a time<a class="headerlink" href="#one-run-at-a-time" title="Permanent link">&para;</a></h3>
-<p>The SDK keeps nothing but each run's own stream, so it does not know which run
-is a chat's current one. When your application allows one run at a time, or a
-second device must find the current run, keep a pointer of your own: claim it
-when a run starts, read it from the second device, and free it when the run
-ends. A process that dies cannot free its claim, so <code>finished()</code> tells a
-stale one from a live one: <code>False</code> means the run goes on, <code>True</code> that it
-ended, <code>None</code> that its stream is gone.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">claim</span><span class="p">(</span><span class="n">redis</span><span class="p">,</span> <span class="n">streams</span><span class="p">,</span> <span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">run_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>    <span class="n">current</span><span class="p">,</span> <span class="n">scope</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;app:current-run:</span><span class="si">{</span><span class="n">chat_id</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;chat:</span><span class="si">{</span><span class="n">chat_id</span><span class="si">}</span><span class="s2">&quot;</span>
-<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>    <span class="k">while</span> <span class="ow">not</span> <span class="k">await</span> <span class="n">redis</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">current</span><span class="p">,</span> <span class="n">run_id</span><span class="p">,</span> <span class="n">nx</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">ex</span><span class="o">=</span><span class="mi">3600</span><span class="p">):</span>
-<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>        <span class="n">holder</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">redis</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">current</span><span class="p">)</span> <span class="ow">or</span> <span class="sa">b</span><span class="s2">&quot;&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">decode</span><span class="p">()</span>
-<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>        <span class="k">if</span> <span class="ow">not</span> <span class="n">holder</span><span class="p">:</span>
-<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>            <span class="k">continue</span>                                      <span class="c1"># freed a moment ago</span>
-<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>        <span class="k">if</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">finished</span><span class="p">(</span><span class="n">holder</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="n">scope</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">False</span><span class="p">:</span>
-<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>            <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="mi">409</span><span class="p">,</span> <span class="s2">&quot;A run is already active&quot;</span><span class="p">)</span>
-<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>        <span class="k">await</span> <span class="n">redis</span><span class="o">.</span><span class="n">execute_command</span><span class="p">(</span><span class="s2">&quot;DELEX&quot;</span><span class="p">,</span> <span class="n">current</span><span class="p">,</span> <span class="s2">&quot;IFEQ&quot;</span><span class="p">,</span> <span class="n">holder</span><span class="p">)</span>   <span class="c1"># stale</span>
-<a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a>
-<a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a>
-<a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="n">writer</span> <span class="o">=</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">scope</span><span class="o">=</span><span class="sa">f</span><span class="s2">&quot;chat:</span><span class="si">{</span><span class="n">chat_id</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span> <span class="n">stream_id</span><span class="o">=</span><span class="n">run_id</span><span class="p">)</span>
-<a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a><span class="k">if</span> <span class="n">writer</span><span class="o">.</span><span class="n">created</span><span class="p">:</span>
-<a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a>    <span class="k">try</span><span class="p">:</span>
-<a id="__codelineno-7-15" name="__codelineno-7-15" href="#__codelineno-7-15"></a>        <span class="k">await</span> <span class="n">claim</span><span class="p">(</span><span class="n">redis</span><span class="p">,</span> <span class="n">streams</span><span class="p">,</span> <span class="n">chat_id</span><span class="p">,</span> <span class="n">run_id</span><span class="p">)</span>
-<a id="__codelineno-7-16" name="__codelineno-7-16" href="#__codelineno-7-16"></a>    <span class="k">except</span> <span class="n">HTTPException</span><span class="p">:</span>
-<a id="__codelineno-7-17" name="__codelineno-7-17" href="#__codelineno-7-17"></a>        <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">cancel</span><span class="p">(</span><span class="n">run_id</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="sa">f</span><span class="s2">&quot;chat:</span><span class="si">{</span><span class="n">chat_id</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>   <span class="c1"># not its turn</span>
-<a id="__codelineno-7-18" name="__codelineno-7-18" href="#__codelineno-7-18"></a>        <span class="k">raise</span>
-<a id="__codelineno-7-19" name="__codelineno-7-19" href="#__codelineno-7-19"></a>    <span class="n">streams</span><span class="o">.</span><span class="n">spawn</span><span class="p">(</span><span class="n">writer</span><span class="p">,</span> <span class="n">run_agent</span><span class="p">)</span>
-<a id="__codelineno-7-20" name="__codelineno-7-20" href="#__codelineno-7-20"></a><span class="c1"># ... the second device: await redis.get(current)</span>
-<a id="__codelineno-7-21" name="__codelineno-7-21" href="#__codelineno-7-21"></a><span class="c1"># ... when the run ends:  await redis.execute_command(&quot;DELEX&quot;, current, &quot;IFEQ&quot;, run_id)</span>
-</code></pre></div>
-<p>Open the run first, then claim: a claim always names a run that exists, and a
-refused second run is cancelled, so its stream ends at once. The
-<a href="https://github.com/redis/fastapi-redis-sdk/tree/main/examples/incident_triage_app">incident triage example</a>
-does this in <code>runs.py</code>, with tests.</p>
+access first, as for any other route. The key is not a credential: build it
+from the object your dependency authorized.</p>
 <h3 id="ending-a-connection-with-the-credential">Ending a connection with the credential<a class="headerlink" href="#ending-a-connection-with-the-credential" title="Permanent link">&para;</a></h3>
-<p>Your access check runs once, when the connection opens. To end an open stream
-when the credential does, pass its deadline:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">session_expiry</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">stream_id</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="n">scope</span><span class="p">,</span>
-<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>                         <span class="n">expires_at</span><span class="o">=</span><span class="n">session_expiry</span><span class="p">(</span><span class="n">request</span><span class="p">))</span>
+<p>Your access check runs once, when the connection opens. To end an open
+response when the credential does, pass its deadline:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">session_expiry</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span> <span class="n">deadline</span><span class="o">=</span><span class="n">session_expiry</span><span class="p">(</span><span class="n">request</span><span class="p">))</span>
 </code></pre></div>
-<p><code>session_expiry()</code> returns the absolute deadline of the SDK session. With
-other credentials, pass your own, for example a JWT's <code>exp</code>. At the deadline
-the response sends a <code>stream.error</code> event with code <code>credential_expired</code> and
-closes. Every connection also closes after <code>stream_max_connection_duration</code>,
-with no event. The browser then reconnects through your dependency, so a
-revoked session keeps reading for at most that long.</p>
-<hr />
-<h2 id="stopping-a-run">Stopping a run<a class="headerlink" href="#stopping-a-run" title="Permanent link">&para;</a></h2>
-<p>A closed connection never stops a run. To stop one, expose your own endpoint:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">&quot;/chats/</span><span class="si">{chat_id}</span><span class="s2">/runs/</span><span class="si">{stream_id}</span><span class="s2">/cancel&quot;</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="mi">204</span><span class="p">,</span>
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>          <span class="n">dependencies</span><span class="o">=</span><span class="p">[</span><span class="n">Depends</span><span class="p">(</span><span class="n">require_chat_access</span><span class="p">)])</span>
-<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">stop</span><span class="p">(</span><span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">stream_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">streams</span><span class="p">:</span> <span class="n">StreamBackendDep</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>    <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">cancel</span><span class="p">(</span><span class="n">stream_id</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="sa">f</span><span class="s2">&quot;chat:</span><span class="si">{</span><span class="n">chat_id</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+<p><code>session_expiry()</code> returns the absolute deadline of the SDK
+<a href="../sessions/">session</a>, or <code>None</code> when there is none. With other credentials,
+pass your own, for example a JWT's <code>exp</code>. A <code>datetime</code> without a time zone is
+read as UTC. At the deadline the response closes with no event. Every
+connection also closes after <code>stream_max_connection_duration</code>. The client then
+reconnects through your dependency, which answers <code>401</code> or accepts a fresh
+credential, so a revoked session keeps reading for at most that long.</p>
+<h3 id="redis-permissions">Redis permissions<a class="headerlink" href="#redis-permissions" title="Permanent link">&para;</a></h3>
+<p>A reader runs no write command. The smallest ACL for a process that only
+serves readers is:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>+xread +xrange +xinfo|stream +type +multi +exec
 </code></pre></div>
-<p><code>cancel()</code> ends the run at once: it writes the final event, <code>stream.end</code> with
-<code>{"reason": "cancelled"}</code>, so every reader stops. Cancelling a run that already
-ended changes nothing. A producer started by <code>spawn()</code> in the same process is
-cancelled too, and the cancel reaches the model call or tool it waits on. A
-cancel that arrives while that producer writes its final event lets the write
-finish.</p>
-<p>A producer in <strong>another process is not told</strong>. It runs to completion, and
-what it writes lands after the final event, where no reader looks. If your
-stop requests can reach a different process than the producer, for example
-behind a load balancer with several workers, the run stops for the user at
-once, but its model call keeps running until it ends on its own.</p>
-<hr />
-<h2 id="producers-that-stop">Producers that stop<a class="headerlink" href="#producers-that-stop" title="Permanent link">&para;</a></h2>
-<p>A reader that sees no new entry for <code>stream_silence_timeout</code> (a minute by
-default) decides the producer is gone, and writes the final event it never
-wrote: <code>stream.end</code> with <code>{"reason": "producer_lost"}</code>. Every reader then
-stops, and reconnects get <code>204</code> instead of waiting again. Each reader measures
-the silence on its own clock, from when it connected or last saw an entry, and
-a Redis outage does not count as silence.</p>
-<ul>
-<li><strong>Long tool calls.</strong> <code>spawn()</code> runs <code>writer.keepalive()</code> around your
-  producer: while it waits, it writes a hidden <code>stream.ping</code> entry often
-  enough that no reader goes half the silence timeout without one. If you run
-  a producer yourself, wrap long waits in <code>async with writer.keepalive():</code>.</li>
-<li><strong>A producer that was only stalled</strong> keeps writing after a reader ended its
-  run. Its events land after the final event, unread, and its <code>finish()</code>
-  returns the reader's final event.</li>
-</ul>
-<p>A reader that cannot write, because its Redis ACL is read-only, sends a
-<code>stream.error</code> event with code <code>producer_lost</code> and closes instead.</p>
-<hr />
-<h2 id="shutdown">Shutdown<a class="headerlink" href="#shutdown" title="Permanent link">&para;</a></h2>
-<p>At shutdown the SDK cancels every producer <code>spawn()</code> started, each writes
-<code>stream.end</code> with <code>{"reason": "cancelled"}</code>, and then the pool closes. It
-does not close open SSE responses, because it cannot: an ASGI server runs
-the lifespan shutdown only after open connections have ended. Under uvicorn a
-stop therefore waits for each reader to end on its own, up to
-<code>stream_max_connection_duration</code>, unless you pass
-<code>--timeout-graceful-shutdown N</code>; after <code>N</code> seconds uvicorn cancels what is
-left and the lifespan runs.</p>
-<p>For a deploy that means two outcomes. A graceful stop, where the lifespan
-runs, ends running answers with <code>cancelled</code>, and readers reconnect to the new
-process and get <code>204</code>. A process killed before the lifespan runs leaves its
-answers to end as <code>producer_lost</code> after <code>stream_silence_timeout</code>. Set the
-graceful timeout below your platform's kill timeout, and lower
-<code>stream_max_connection_duration</code> if deploys must be quick.</p>
-<hr />
-<h2 id="agent-sdk-recipes">Agent SDK recipes<a class="headerlink" href="#agent-sdk-recipes" title="Permanent link">&para;</a></h2>
-<p>Agent SDKs such as the OpenAI Agents SDK, PydanticAI, Google ADK and LangGraph
-run the agent loop and give you its events as an async iterator. They have no
-server of their own, so you host them in your FastAPI application, and a
-producer is a short loop that turns their events into appends.</p>
-<p>The four example apps in
-<a href="https://github.com/redis/fastapi-redis-sdk/tree/main/examples/agent_sdks"><code>examples/agent_sdks/</code></a>
-- one file each for the OpenAI Agents SDK, PydanticAI, Google ADK and
-LangGraph, with the start, events and cancel routes - map each SDK's events
-to the same four event types, so the browser code is the same whichever SDK
-you use:</p>
-<table>
-<thead>
-<tr>
-<th>Type</th>
-<th>Data</th>
-<th>Written with</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>delta</code></td>
-<td><code>{"text": ...}</code></td>
-<td><code>append()</code></td>
-</tr>
-<tr>
-<td><code>tool_call</code></td>
-<td><code>{"id": ..., "name": ..., "args": ...}</code></td>
-<td><code>append()</code></td>
-</tr>
-<tr>
-<td><code>tool_result</code></td>
-<td><code>{"id": ..., "output": ...}</code></td>
-<td><code>append()</code></td>
-</tr>
-<tr>
-<td><code>message</code></td>
-<td><code>{"text": ...}</code>, the whole answer</td>
-<td><code>finish()</code></td>
-</tr>
-</tbody>
-</table>
-<p>Each recipe returns a producer for one turn. Start it from your route as any
-other producer:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">&quot;/chats/</span><span class="si">{chat_id}</span><span class="s2">/runs/</span><span class="si">{run_id}</span><span class="s2">&quot;</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="mi">202</span><span class="p">,</span>
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>          <span class="n">dependencies</span><span class="o">=</span><span class="p">[</span><span class="n">Depends</span><span class="p">(</span><span class="n">require_chat_access</span><span class="p">)])</span>
-<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">start</span><span class="p">(</span><span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">run_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">body</span><span class="p">:</span> <span class="n">Prompt</span><span class="p">,</span>
-<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>                <span class="n">streams</span><span class="p">:</span> <span class="n">StreamBackendDep</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
-<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>    <span class="n">writer</span> <span class="o">=</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">start</span><span class="p">(</span><span class="n">run_turn</span><span class="p">(</span><span class="n">body</span><span class="o">.</span><span class="n">text</span><span class="p">),</span>
-<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>                                 <span class="n">scope</span><span class="o">=</span><span class="sa">f</span><span class="s2">&quot;chat:</span><span class="si">{</span><span class="n">chat_id</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span> <span class="n">stream_id</span><span class="o">=</span><span class="n">run_id</span><span class="p">)</span>
-<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>    <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;stream_id&quot;</span><span class="p">:</span> <span class="n">writer</span><span class="o">.</span><span class="n">stream_id</span><span class="p">}</span>
-</code></pre></div>
-<p>These SDKs often rename and reshape their events, so check an example against
-the version you run. Checked with <code>openai-agents</code> 0.24, <code>pydantic-ai-slim</code>
-2.54, <code>google-adk</code> 2.7, and <code>langgraph</code> 1.2 with <code>langchain-core</code> 1.7.</p>
-<h3 id="rules-for-every-sdk">Rules for every SDK<a class="headerlink" href="#rules-for-every-sdk" title="Permanent link">&para;</a></h3>
-<ul>
-<li><strong>Map events, do not store them whole.</strong> An SDK event often holds the agent
-  and its tools, which no coder can encode. The ones that can be encoded are
-  large: an ADK event is about 1.6 KB for a three-word chunk, and PydanticAI's
-  final event holds the whole message history. Pick the fields the browser
-  needs. Values such as a tool's Pydantic or dataclass result can go in as
-  they are, because the default coder encodes them.</li>
-<li><strong>Send deltas, not snapshots.</strong> Every event must fit in
-  <code>stream_max_event_bytes</code>. A large tool result, such as retrieved documents,
-  is better sent as a summary.</li>
-<li><strong>Cancel works as it is.</strong> In the producer's process, <code>cancel()</code> cancels the
-  producer task, and the cancel reaches the model call or tool the SDK is
-  waiting on. This holds for all four SDKs. From another process it ends the
-  run for readers only (see <a href="#stopping-a-run">Stopping a run</a>).</li>
-<li><strong>Errors end the stream.</strong> An exception from the SDK, such as a provider
-  error, ends the stream with <code>{"reason": "error", "code": "producer_error"}</code>.</li>
-<li><strong>A pause for a person ends the turn.</strong> When the agent waits for an
-  approval or an answer, end the turn with
-  <code>finish("turn.interrupted", ...)</code>, and start the answer as a new turn with a
-  new stream ID. A stream left open while a person decides needs a producer
-  pinging the whole time, and expires after <code>stream_max_run</code>. The
-  LangGraph example shows the pattern; the OpenAI Agents SDK
-  (<code>result.interruptions</code>), PydanticAI (deferred tools) and ADK (long-running
-  tools) work the same way.</li>
-<li><strong>The conversation lives elsewhere.</strong> One stream carries one turn. Keep the
-  conversation in the SDK's own session or checkpoint store.</li>
-</ul>
-<p>Not covered in this release: producers in sync code (CrewAI, ADK's sync
-<code>Runner.run</code>), and durable execution, where the SDK appends from a Temporal,
-DBOS or Prefect worker. Both need a writer outside the FastAPI process (see
-<a href="#limitations">Limitations</a>).</p>
+<p>A process that also writes needs the commands it writes with, such as
+<code>+xadd</code>. On Redis Cluster the client asks the server for its layout and its
+command table, so add <code>+cluster|slots +command</code>. Readers of
+<a href="../tasks/#redis-permissions">agent tasks</a> need a few more.</p>
 <hr />
 <h2 id="errors-and-status-codes">Errors and status codes<a class="headerlink" href="#errors-and-status-codes" title="Permanent link">&para;</a></h2>
-<p>Before the first byte, a problem is an ordinary status code. Your own
-dependency answers <code>401</code> or <code>403</code> before the SDK runs.</p>
-<table>
-<thead>
-<tr>
-<th>Status</th>
-<th>Cause</th>
-<th>Exception</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>204</code></td>
-<td>The cursor is the final event</td>
-<td>-</td>
-</tr>
-<tr>
-<td><code>401</code></td>
-<td><code>expires_at</code> had already passed</td>
-<td><code>StreamCredentialExpired</code></td>
-</tr>
-<tr>
-<td><code>404</code></td>
-<td>No such stream in this scope: unknown, expired, or another scope's</td>
-<td><code>StreamNotFound</code></td>
-</tr>
-<tr>
-<td><code>409</code></td>
-<td>The cursor is past the stream's last entry</td>
-<td><code>StreamCursorAhead</code></td>
-</tr>
-<tr>
-<td><code>410</code></td>
-<td>Entries after the cursor were removed</td>
-<td><code>StreamExpired</code></td>
-</tr>
-<tr>
-<td><code>422</code></td>
-<td>A malformed or repeated cursor; a scope or stream ID outside the rules</td>
-<td><code>StreamInvalidCursor</code>, <code>StreamInvalidName</code></td>
-</tr>
-<tr>
-<td><code>503</code></td>
-<td>Too many live readers; Redis unavailable; the server lacks support</td>
-<td>-, <code>StreamStoreError</code>, <code>StreamUnsupported</code></td>
-</tr>
-</tbody>
-</table>
-<p><code>StreamError</code> is the base of every stream exception. The body is
-<code>{"detail": ..., "code": ...}</code>, where <code>code</code> is a stable name such as
-<code>stream_not_found</code>, <code>stream_expired</code> or <code>cursor_ahead</code> (see the
-<a href="../../api/reference/#stream-errors">API reference</a> for the full list), and a
-<code>503</code> carries <code>Retry-After</code>. Branch on <code>code</code>, not on <code>detail</code>. A handler you
-register for <code>StreamError</code>, or for one of its subclasses, takes precedence.</p>
-<p>A browser <code>EventSource</code> fails the connection on any status other than <code>200</code>
-and does not retry, so it never sees <code>Retry-After</code>. To recover from a <code>503</code>,
-open a new <code>EventSource</code> after a pause, as the incident triage example does.</p>
-<p>After the first byte the status is sent, so the response handles a problem in
-one of two ways, and the client needs no list of error codes:</p>
-<ul>
-<li><strong>Passing</strong>: Redis down for longer than <code>stream_read_retry_window</code>, the
-  server's shutdown, the connection cap, a client that stops reading. The response
-  closes with no event, and <code>EventSource</code> reconnects and resumes from
-  <code>Last-Event-ID</code>. A shorter Redis failure never reaches the client: the reader
-  retries and keeps sending pings.</li>
-<li><strong>Over</strong>: a dead producer, or a stream that vanished. The stream ends with a
-  final event, or the reconnect gets <code>204</code> or <code>404</code>, and <code>EventSource</code> stops.</li>
-</ul>
-<h3 id="gaps">Gaps<a class="headerlink" href="#gaps" title="Permanent link">&para;</a></h3>
-<p>The SDK never trims a run, so a stream keeps every event until it expires.
-Each event carries its writer's sequence number. When one never landed - an
-append that failed after it was numbered - readers get a <code>stream.gap</code> event
-with <code>{"missing": n}</code>, and the read goes on.</p>
-<p>If something outside the SDK removes entries, such as an operator's <code>XTRIM</code>, a
-reconnect whose cursor points into the removed history gets <code>410</code>, and so does
-a request with no cursor. Reload the state from your own database then.</p>
+<p>Before the first byte, a problem is an ordinary status code: see the table in
+<a href="#checks-before-the-first-byte">Checks before the first byte</a>. Your own
+dependency answers <code>401</code> or <code>403</code> before the SDK runs. Two more errors can
+reach the client: <code>StreamInvalidName</code> from <code>key()</code> (<code>422</code>,
+<code>invalid_stream_name</code>), and <code>StreamStoreError</code> when Redis fails (<code>503</code>,
+<code>stream_unavailable</code>).</p>
+<p><code>StreamError</code> is the base of every stream exception.
+<code>StreamConfigurationError</code> reports a setting that cannot work, or a route that
+uses <code>StreamsDep</code> without <code>.streams()</code>. The body of an error is
+<code>{"detail": ..., "code": ...}</code>, and a <code>503</code> carries <code>Retry-After</code>. Branch on
+<code>code</code>, not on <code>detail</code>, whose wording may change. A handler you register for
+<code>StreamError</code>, or for one of its subclasses, takes precedence.</p>
+<p>After the first byte the status is sent, so the response closes with no event
+(see <a href="#how-the-response-ends">How the response ends</a>) and the client
+reconnects.</p>
 <hr />
-<h2 id="the-browser-side">The browser side<a class="headerlink" href="#the-browser-side" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kd">const</span><span class="w"> </span><span class="nx">events</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">EventSource</span><span class="p">(</span><span class="sb">`/chats/</span><span class="si">${</span><span class="nx">chatId</span><span class="si">}</span><span class="sb">/runs/</span><span class="si">${</span><span class="nx">runId</span><span class="si">}</span><span class="sb">/events`</span><span class="p">);</span>
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>
-<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="nx">events</span><span class="p">.</span><span class="nx">addEventListener</span><span class="p">(</span><span class="s2">&quot;delta&quot;</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="nx">e</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">append</span><span class="p">(</span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">e</span><span class="p">.</span><span class="nx">data</span><span class="p">).</span><span class="nx">text</span><span class="p">));</span>
-<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="nx">events</span><span class="p">.</span><span class="nx">addEventListener</span><span class="p">(</span><span class="s2">&quot;stream.gap&quot;</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="nx">e</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">markIncomplete</span><span class="p">(</span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">e</span><span class="p">.</span><span class="nx">data</span><span class="p">)));</span>
-<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="nx">events</span><span class="p">.</span><span class="nx">addEventListener</span><span class="p">(</span><span class="s2">&quot;stream.end&quot;</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="nx">e</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">{</span>
-<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a><span class="w">  </span><span class="nx">events</span><span class="p">.</span><span class="nx">close</span><span class="p">();</span>
-<a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a><span class="w">  </span><span class="nx">showOutcome</span><span class="p">(</span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">e</span><span class="p">.</span><span class="nx">data</span><span class="p">).</span><span class="nx">reason</span><span class="p">);</span><span class="w">   </span><span class="c1">// done, error, cancelled, producer_lost</span>
-<a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a><span class="p">});</span>
-<a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a><span class="nx">events</span><span class="p">.</span><span class="nx">addEventListener</span><span class="p">(</span><span class="s2">&quot;stream.error&quot;</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="nx">e</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">{</span>
-<a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a><span class="w">  </span><span class="nx">events</span><span class="p">.</span><span class="nx">close</span><span class="p">();</span>
-<a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a><span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">e</span><span class="p">.</span><span class="nx">data</span><span class="p">).</span><span class="nx">code</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s2">&quot;credential_expired&quot;</span><span class="p">)</span><span class="w"> </span><span class="nx">signIn</span><span class="p">();</span>
-<a id="__codelineno-11-12" name="__codelineno-11-12" href="#__codelineno-11-12"></a><span class="p">});</span>
+<h2 id="the-client-side">The client side<a class="headerlink" href="#the-client-side" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="kd">const</span><span class="w"> </span><span class="nx">events</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">EventSource</span><span class="p">(</span><span class="sb">`/users/</span><span class="si">${</span><span class="nx">userId</span><span class="si">}</span><span class="sb">/notifications`</span><span class="p">);</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="nx">events</span><span class="p">.</span><span class="nx">addEventListener</span><span class="p">(</span><span class="s2">&quot;mention&quot;</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="nx">e</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">show</span><span class="p">(</span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">e</span><span class="p">.</span><span class="nx">data</span><span class="p">)));</span>
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="nx">events</span><span class="p">.</span><span class="nx">onmessage</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="nx">e</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">show</span><span class="p">(</span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">e</span><span class="p">.</span><span class="nx">data</span><span class="p">));</span><span class="w">   </span><span class="c1">// entries with no event name</span>
 </code></pre></div>
 <ul>
-<li>The client need not know which event is last. The server closes after the
-  final event, the browser reconnects with its cursor, gets <code>204</code>, and stops.</li>
-<li><code>EventSource</code> hides the status of a refused connection. To show why a
-  stream failed, ask a normal endpoint, or use a <code>fetch</code>-based SSE client.</li>
+<li><code>EventSource</code> reconnects by itself after a close and sends
+  <code>Last-Event-ID</code>. It stops for good on any status other than <code>200</code>, a <code>204</code>
+  and a <code>503</code> included, and it never sees <code>Retry-After</code>. To recover from a
+  <code>503</code>, open a new <code>EventSource</code> after a pause.</li>
+<li><code>EventSource</code> hides the status of a refused connection, and it cannot tell
+  why a response closed at <code>deadline</code>. A <code>fetch</code>-based SSE client sees the
+  <code>401</code>.</li>
 <li><code>EventSource</code> cannot send an <code>Authorization</code> header. Cookie sessions work as
   they are; with bearer tokens, use a <code>fetch</code>-based client. Never put a token
   in the URL.</li>
+<li>A <code>fetch</code>-based client must send <code>Last-Event-ID</code> itself when it reconnects,
+  and must skip messages with empty data (see
+  <a href="#id-only-frames">Id-only frames</a>).</li>
 <li>To survive a page reload, save the last event ID with the state it produced,
   and pass it as <code>?after=</code> when you build the next <code>EventSource</code>.</li>
 <li>Receiving an event is not storing it, so your handlers must tolerate a
@@ -2094,83 +2042,51 @@ a request with no cursor. Reload the state from your own database then.</p>
 <hr />
 <h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Live readers.</strong> At most <code>stream_max_readers</code> per process; over the limit a
-  new reader gets <code>503</code> with <code>Retry-After</code>. The cap is checked before the
-  stream is looked up, so at capacity a reader gets <code>503</code> even for a stream
-  that would otherwise be <code>404</code> or <code>410</code>, and Redis does no work for it. A
-  reader takes its slot when its response starts, and every way the response
-  ends frees it. <code>EventSource</code> does not retry a <code>503</code> by itself; the client
-  opens a new one.</li>
-<li><strong>Connecting.</strong> Each connect reads <code>XINFO STREAM</code>, which returns the
-  stream's first and last entries in full: up to twice
-  <code>stream_max_event_bytes</code> per connect, of which the SDK uses a few fields.
-  When many clients reconnect at once, after a deploy for example, that is
-  the main cost; a smaller <code>stream_max_event_bytes</code> bounds it.</li>
-<li><strong>Disconnects.</strong> A client that closes while its reader waits in a blocking
-  read costs one Redis connection: the driver drops the socket to abandon the
-  read, and the next read opens a new one. On a server that does not cancel
-  the response when the client goes (ASGI spec 2.4), a dead client keeps its
-  slot until the next send, at most one <code>stream_heartbeat_interval</code>.</li>
-<li><strong>Slow clients.</strong> A send that waits longer than <code>stream_send_timeout</code>
-  closes the response, so a frozen tab does not hold a slot. A dead client on
-  an idle stream is not caught this way; the connection cap bounds that case.</li>
+<li><strong>Live readers.</strong> At most <code>stream_max_readers</code> per process, SSE responses
+  and <code>read()</code> subscriptions together. Over the limit a new reader gets <code>503</code>
+  with <code>Retry-After</code>, even for a key that would otherwise be <code>404</code>. Every way
+  a reader ends frees its slot.</li>
+<li><strong>No limit per client.</strong> The reader cap counts the process, not the user:
+  the SDK does not know who a reader is. One client that opens
+  <code>stream_max_readers</code> connections, by a script or by a bug that never closes
+  an <code>EventSource</code>, takes every slot. Every other reader in that process then
+  gets <code>503</code>, and an <code>EventSource</code> does not retry a <code>503</code>. Limit each client
+  yourself. A proxy can cap open connections per client; nginx does it with
+  <code>limit_conn</code>. The SDK's <a href="../rate-limiting/">rate limiter</a> on the SSE route,
+  keyed by user, caps how fast one user opens connections. That is a rate,
+  not a count: a connection lasts up to <code>stream_max_connection_duration</code>, so
+  ten per minute at the default of 300 seconds still allows about 50 open at
+  once.</li>
 <li><strong>Connections.</strong> Each live reader holds a pool connection for each blocking
-  read. With <code>REDIS_MAX_CONNECTIONS</code> set, size it for <code>stream_max_readers</code> plus
-  your other traffic: a pool no larger than the reader cap lets readers take
-  every connection, and producers then cannot write, not even the final
-  entry. <code>.streams()</code> refuses a <code>max_connections</code> that is not greater than
-  <code>stream_max_readers</code>, and a <code>socket_timeout</code> that is not longer than
-  <code>stream_heartbeat_interval</code>, which bounds each blocking read.</li>
+  read, and a pool that runs out fails every Redis call in the process. By
+  default the two fit: 64 readers, and the 100 connections redis-py allows
+  when <code>REDIS_MAX_CONNECTIONS</code> is unset. When you raise <code>stream_max_readers</code>
+  to the pool's limit or past it, the SDK builds a larger pool at startup, in
+  which the readers hold 64% of the connections, and logs a warning. With 256
+  readers that is 400 connections: 256 for readers and 144 for everything
+  else. To choose the size yourself, set <code>REDIS_MAX_CONNECTIONS</code> above
+  <code>stream_max_readers</code>. On Cluster the pool size is per node. To give readers
+  a pool of their own, see
+  <a href="../tasks/#deploying-as-separate-services">Deploying as separate services</a>.</li>
+<li><strong>Connecting.</strong> Each connect reads <code>XINFO STREAM</code>, which returns the
+  stream's first and last entries in full. With large entries, that is the
+  main cost when many clients reconnect at once.</li>
+<li><strong>Slow clients.</strong> A send that waits longer than <code>stream_send_timeout</code> closes
+  the response, so a frozen tab does not hold a slot. A dead client on a quiet
+  stream is not caught this way; the connection cap bounds that case.</li>
 <li><strong>Redis failover.</strong> Replication is asynchronous, so a failover can lose
   entries the old primary had acknowledged. A reader whose cursor is past the
-  loss gets <code>409</code>; one behind it sees a <code>stream.gap</code>. On Sentinel the feature
-  uses the SDK's pool, which follows the primary; the test suite can run
-  against a Sentinel deployment (<code>STREAMS_TEST_SENTINEL_URL</code>), but CI does
-  not, so that path is supported by design and not exercised automatically.</li>
-<li><strong>Memory.</strong> A run holds at most <code>stream_maxlen</code> events from its writer, each
-  at most <code>stream_max_event_bytes</code>, plus a few hidden entries.</li>
-<li><strong>Eviction.</strong> Every stream key has a TTL. Where Redis is shared with other
-  data, <code>maxmemory-policy volatile-lrm</code> evicts finished, idle streams first.</li>
+  loss gets <code>409</code> until the stream grows past it. On a <code>409</code>, drop the cursor
+  and load the state again.</li>
+<li><strong>Memory.</strong> The SDK sets no length and no expiry on your streams. Bound them
+  with <code>maxlen</code> and <code>ttl</code>, or in your own producer.</li>
+<li><strong>One stream per reader.</strong> A reader follows one key. There are no consumer
+  groups: each client holds its own cursor.</li>
 </ul>
-<hr />
-<h2 id="limitations">Limitations<a class="headerlink" href="#limitations" title="Permanent link">&para;</a></h2>
-<ul>
-<li><strong>FastAPI applications only.</strong> Producers and readers run inside an
-  application set up with <code>.streams()</code>. Nothing stops another process from
-  using the same keys, but that is not supported, and the key layout may
-  change.</li>
-<li><strong>Producers do not survive a deploy.</strong> A producer started by <code>spawn()</code> dies
-  with its process. Its readers get <code>producer_lost</code>, and the user starts a new
-  run. A run cannot be handed to another process.</li>
-<li><strong>Cancels stay in their process.</strong> A cancel from another process ends the
-  run for readers but does not stop its producer.</li>
-<li><strong>A start whose reply is lost.</strong> If Redis applied a creating <code>open()</code> but
-  its reply was lost, the retry reports <code>created</code> as <code>False</code> and no producer
-  starts; the run ends as <code>producer_lost</code> after the silence timeout.</li>
-<li><strong>SSE only.</strong> There is no WebSocket reader; <code>follow()</code> is the starting point
-  for one.</li>
-<li><strong>Async producers only.</strong> A producer in sync code, such as CrewAI or ADK's
-  sync <code>Runner.run</code>, has no writer yet.</li>
-</ul>
-<hr />
-<h2 id="redis-keys">Redis keys<a class="headerlink" href="#redis-keys" title="Permanent link">&para;</a></h2>
-<p>Every key uses the SDK's <code>prefix</code> setting (<code>REDIS_PREFIX</code>, default
-<code>redis:fastapi</code>):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>&lt;prefix&gt;:stream:&lt;scope&gt;:&lt;id&gt;   Stream   the run: its events, and the SDK&#39;s own entries
-</code></pre></div>
-<p>That is the only key: a run's state is the entries in its stream. The first is
-<code>stream.start</code>; <code>stream.ping</code> entries mark a quiet producer as alive; the last
-event a reader sees is the one final entry. Readers never show the SDK's own
-entries. On Cluster each run is one key, so a scope's runs spread across
-shards. The prefix must not contain braces.</p>
-<p>Payloads are stored as the coder's text, unencrypted. Anyone who can read the
-key can read the events. If that matters, encrypt in a custom <code>coder</code> passed
-to <code>.streams(coder=...)</code>; the sessions guide's
-<a href="../sessions/#encrypting-the-payload-at-rest"><code>Encryptor</code></a> shows the shape.</p>
 <hr />
 <h2 id="settings">Settings<a class="headerlink" href="#settings" title="Permanent link">&para;</a></h2>
 <p>Every setting is an environment variable prefixed <code>REDIS_</code>, so
-<code>stream_max_run</code> is <code>REDIS_STREAM_MAX_RUN</code>. Durations are whole
+<code>stream_max_readers</code> is <code>REDIS_STREAM_MAX_READERS</code>. Durations are whole
 seconds, as everywhere else in the SDK. See
 <a href="../configuration/">Configuration</a> for how these are loaded.</p>
 <table>
@@ -2183,34 +2099,9 @@ seconds, as everywhere else in the SDK. See
 </thead>
 <tbody>
 <tr>
-<td><code>stream_max_run</code></td>
-<td><code>3600</code></td>
-<td>Lifetime of a run from <code>open()</code>; at most <code>86400</code>; no append extends it</td>
-</tr>
-<tr>
-<td><code>stream_done_ttl</code></td>
-<td><code>120</code></td>
-<td>How long a finished run stays readable, from its final event</td>
-</tr>
-<tr>
-<td><code>stream_maxlen</code></td>
-<td><code>10000</code></td>
-<td>Most events one writer may append</td>
-</tr>
-<tr>
-<td><code>stream_max_event_bytes</code></td>
-<td><code>65536</code></td>
-<td>Largest encoded event</td>
-</tr>
-<tr>
 <td><code>stream_heartbeat_interval</code></td>
 <td><code>15</code></td>
-<td>SSE ping, blocking-read bound, how often <code>keepalive()</code> checks</td>
-</tr>
-<tr>
-<td><code>stream_silence_timeout</code></td>
-<td><code>60</code></td>
-<td>Silence after which a reader ends the run as <code>producer_lost</code>; more than twice the heartbeat</td>
+<td>SSE ping interval; also the longest wait of one blocking read</td>
 </tr>
 <tr>
 <td><code>stream_replay_page</code></td>
@@ -2219,8 +2110,8 @@ seconds, as everywhere else in the SDK. See
 </tr>
 <tr>
 <td><code>stream_max_readers</code></td>
-<td><code>256</code></td>
-<td>Live SSE readers per process</td>
+<td><code>64</code></td>
+<td>Live readers per process; at the pool's limit it raises the pool</td>
 </tr>
 <tr>
 <td><code>stream_max_connection_duration</code></td>
@@ -2230,7 +2121,7 @@ seconds, as everywhere else in the SDK. See
 <tr>
 <td><code>stream_read_retry_window</code></td>
 <td><code>30</code></td>
-<td>How long a reader retries a failing Redis read</td>
+<td>How long a reader retries a failing Redis read before it closes</td>
 </tr>
 <tr>
 <td><code>stream_send_timeout</code></td>
@@ -2239,12 +2130,22 @@ seconds, as everywhere else in the SDK. See
 </tr>
 </tbody>
 </table>
+<p><code>.streams()</code> raises <code>StreamConfigurationError</code> at setup when:</p>
+<ul>
+<li>the key prefix contains <code>{</code> or <code>}</code>;</li>
+<li><code>socket_timeout</code> is not longer than <code>stream_heartbeat_interval</code>, which
+  bounds each blocking read.</li>
+</ul>
+<p>The pool size is not checked. A pool too small for the reader cap is built
+larger; see <a href="#limits">Limits</a>.</p>
 <hr />
 <h2 id="telemetry">Telemetry<a class="headerlink" href="#telemetry" title="Permanent link">&para;</a></h2>
 <p>With <a href="../observability/">telemetry</a> enabled, the feature emits
 <code>redis_fastapi.streams.operations</code> (by operation and result),
 <code>redis_fastapi.streams.latency</code> and the <code>redis_fastapi.streams.readers</code> gauge.
-No scope, stream ID or event data becomes a label.</p>
+The operations are <code>read</code> and <code>slow_consumer</code>;
+<a href="../tasks/">agent tasks</a> add <code>send</code>, <code>cancel</code> and <code>lost</code>. No key, cursor or
+entry data becomes a label.</p>
 
 
 
@@ -2267,7 +2168,7 @@ No scope, stream ID or event data becomes a label.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 11, 2026 06:47:35 UTC">November 11, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 30, 2026 19:21:55 UTC">November 30, 2026</span>
   </span>
 
     

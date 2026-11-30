@@ -1062,7 +1062,35 @@
   <span class="md-ellipsis">
     
   
-    Resumable Streams
+    Redis Streams over SSE
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent Tasks
   
 
     
@@ -2243,11 +2271,11 @@ a sign-out:</p>
 kept in Redis, and every miss and hit says <code>no-store</code>.</p>
 <hr />
 <h2 id="ending-a-stream-with-the-session">Ending a stream with the session<a class="headerlink" href="#ending-a-stream-with-the-session" title="Permanent link">&para;</a></h2>
-<p>A <a href="../streams/">resumable stream</a> is a long response, and the session is
-checked once, when it opens. Guard the stream routes with the same dependency
-as any other route, and pass the session's absolute deadline to <code>sse()</code>, so an
-open stream ends when the session does:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">SessionDep</span><span class="p">,</span> <span class="n">StreamBackendDep</span><span class="p">,</span> <span class="n">session_expiry</span>
+<p>An <a href="../streams/">SSE response over a Redis Stream</a> is a long response, and the
+session is checked once, when it opens. Guard the stream routes with the same
+dependency as any other route, and pass the session's absolute deadline to
+<code>sse()</code>, so an open response ends when the session does:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">SessionDep</span><span class="p">,</span> <span class="n">StreamsDep</span><span class="p">,</span> <span class="n">session_expiry</span>
 <a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>
 <a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a>
 <a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">require_chat_access</span><span class="p">(</span><span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">SessionDep</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
@@ -2257,20 +2285,19 @@ open stream ends when the session does:</p>
 <a id="__codelineno-19-8" name="__codelineno-19-8" href="#__codelineno-19-8"></a>        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">404</span><span class="p">)</span>
 <a id="__codelineno-19-9" name="__codelineno-19-9" href="#__codelineno-19-9"></a>
 <a id="__codelineno-19-10" name="__codelineno-19-10" href="#__codelineno-19-10"></a>
-<a id="__codelineno-19-11" name="__codelineno-19-11" href="#__codelineno-19-11"></a><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;/chats/</span><span class="si">{chat_id}</span><span class="s2">/runs/</span><span class="si">{stream_id}</span><span class="s2">/events&quot;</span><span class="p">,</span>
-<a id="__codelineno-19-12" name="__codelineno-19-12" href="#__codelineno-19-12"></a>         <span class="n">dependencies</span><span class="o">=</span><span class="p">[</span><span class="n">Depends</span><span class="p">(</span><span class="n">require_chat_access</span><span class="p">)])</span>
-<a id="__codelineno-19-13" name="__codelineno-19-13" href="#__codelineno-19-13"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">events</span><span class="p">(</span><span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">stream_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span>
-<a id="__codelineno-19-14" name="__codelineno-19-14" href="#__codelineno-19-14"></a>                 <span class="n">streams</span><span class="p">:</span> <span class="n">StreamBackendDep</span><span class="p">):</span>
-<a id="__codelineno-19-15" name="__codelineno-19-15" href="#__codelineno-19-15"></a>    <span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">stream_id</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="sa">f</span><span class="s2">&quot;chat:</span><span class="si">{</span><span class="n">chat_id</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span>
-<a id="__codelineno-19-16" name="__codelineno-19-16" href="#__codelineno-19-16"></a>                             <span class="n">expires_at</span><span class="o">=</span><span class="n">session_expiry</span><span class="p">(</span><span class="n">request</span><span class="p">))</span>
+<a id="__codelineno-19-11" name="__codelineno-19-11" href="#__codelineno-19-11"></a><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;/chats/</span><span class="si">{chat_id}</span><span class="s2">/events&quot;</span><span class="p">,</span> <span class="n">dependencies</span><span class="o">=</span><span class="p">[</span><span class="n">Depends</span><span class="p">(</span><span class="n">require_chat_access</span><span class="p">)])</span>
+<a id="__codelineno-19-12" name="__codelineno-19-12" href="#__codelineno-19-12"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">events</span><span class="p">(</span><span class="n">chat_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">streams</span><span class="p">:</span> <span class="n">StreamsDep</span><span class="p">):</span>
+<a id="__codelineno-19-13" name="__codelineno-19-13" href="#__codelineno-19-13"></a>    <span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">streams</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="s2">&quot;chat&quot;</span><span class="p">,</span> <span class="n">chat_id</span><span class="p">),</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span>
+<a id="__codelineno-19-14" name="__codelineno-19-14" href="#__codelineno-19-14"></a>                             <span class="n">deadline</span><span class="o">=</span><span class="n">session_expiry</span><span class="p">(</span><span class="n">request</span><span class="p">))</span>
 </code></pre></div>
 <p><code>session_expiry()</code> returns the absolute deadline, or <code>None</code> when the session
-has none. At the deadline the stream sends a <code>stream.error</code> event with code
-<code>credential_expired</code> and closes. A session that ends earlier, by sign-out or
-revocation, is caught when the browser reconnects, which happens at least
+has none. At the deadline the response closes with no event, and the client's
+reconnect meets the dependency. A session that ends earlier, by sign-out or
+revocation, is caught when the client reconnects, which happens at least
 every <code>stream_max_connection_duration</code>: the dependency then answers <code>401</code>.
 See <a href="../streams/#ending-a-connection-with-the-credential">Ending a connection with the credential</a>
-in the streams guide.</p>
+in the streams guide. <a href="../tasks/">Agent tasks</a> take the same <code>deadline</code> on
+<code>tasks.sse()</code>.</p>
 <hr />
 <h2 id="limitation-websockets-have-no-session-in-this-release">Limitation: WebSockets have no session in this release<a class="headerlink" href="#limitation-websockets-have-no-session-in-this-release" title="Permanent link">&para;</a></h2>
 <p>The middleware handles <code>http</code> scopes only. In a WebSocket handler,
@@ -2307,10 +2334,6 @@ cookie <em>is</em> available, and pass what the socket needs into the handler:</
 closes the socket when the session ends - by sign-out, revocation or expiry -
 so a socket that must not outlive its session has to check it again itself,
 for example with <code>store.load(raw, refresh=False)</code> on a timer.</p>
-<p>The same boundary applies to a WebSocket reader of
-<a href="../streams/#reading-without-http">resumable streams</a>, which the SDK does not
-ship in this release; <code>follow()</code> is the starting point, and the handshake
-above is where the session would be checked.</p>
 <hr />
 <h2 id="csrf-what-a-cookie-session-reintroduces">CSRF: what a cookie session reintroduces<a class="headerlink" href="#csrf-what-a-cookie-session-reintroduces" title="Permanent link">&para;</a></h2>
 <p>A <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Cookies">cookie</a> is
@@ -2677,7 +2700,7 @@ reaches the middleware as well as your handlers, so one override covers the whol
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 11, 2026 06:47:35 UTC">November 11, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 30, 2026 19:21:55 UTC">November 30, 2026</span>
   </span>
 
     
