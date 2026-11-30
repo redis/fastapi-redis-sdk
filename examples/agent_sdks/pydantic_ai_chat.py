@@ -1,19 +1,22 @@
 """A PydanticAI agent whose answer survives a dropped connection.
 
 The agent answers questions about service latency and calls one tool,
-``latency``, to look the numbers up.  The tool returns a dataclass, which the
-default stream coder encodes as it is.  Each question is one run, streamed
+``latency``, to look the numbers up.  The tool returns a dataclass, which a
+data part carries as JSON.  Each question is one task, streamed
 through Redis, so a client that loses its connection reconnects with
-``Last-Event-ID`` and gets the rest.  The producer is the PydanticAI recipe; the streams guide's
-"Rules for every SDK" apply.
+``Last-Event-ID`` and gets the rest.
 
-* ``POST /chats/{chat_id}/runs/{run_id}`` starts a run with ``{"text": ...}``.
-* ``GET /chats/{chat_id}/runs/{run_id}/events`` streams it as SSE: ``delta``,
-  ``tool_call`` and ``tool_result`` events, then a final ``message``.
-* ``DELETE /chats/{chat_id}/runs/{run_id}`` cancels it, and the model call or
-  tool the agent waits on.
+* ``POST /chats/{chat_id}/messages`` sends the question as an A2A message,
+  ``{"messageId": ..., "parts": [{"text": ...}]}``, and returns the task's ID.
+  The client chooses the message ID: a retried send finds the same task.
+* ``GET /chats/{chat_id}/tasks/{task_id}/events`` streams the task as SSE.
+  Each frame is an A2A ``StreamResponse``: an ``artifactUpdate`` for each
+  chunk of the answer, and a ``statusUpdate`` for each tool call, each tool
+  result and the task's end.
+* ``POST /chats/{chat_id}/tasks/{task_id}:cancel`` cancels it, and the model
+  call or tool the agent waits on.
 
-Needs Redis 8.6.2+ and a key for the model's provider.  ``AGENT_MODEL`` picks
+Needs Redis 7.4+ and a key for the model's provider.  ``AGENT_MODEL`` picks
 the model, in PydanticAI's ``provider:model`` form; ``AGENT_MODEL=test`` runs
 PydanticAI's test model, which needs no key.
 
@@ -22,22 +25,19 @@ Run it::
     export REDIS_URL=redis://localhost:6379/0 OPENAI_API_KEY=sk-...
     uv run --with "fastapi[standard]" --with "pydantic-ai-slim[openai]" fastapi dev examples/agent_sdks/pydantic_ai_chat.py
 
-    curl -X POST localhost:8000/chats/c1/runs/r1 -H 'Content-Type: application/json' -d '{"text": "Why is checkout slow?"}'
-    curl -N localhost:8000/chats/c1/runs/r1/events
-    curl -N localhost:8000/chats/c1/runs/r1/events -H 'Last-Event-ID: <an id from above>'
+    curl -X POST localhost:8000/chats/c1/messages -H 'Content-Type: application/json' -d '{"messageId": "m1", "parts": [{"text": "Why is checkout slow?"}]}'
+    curl -N localhost:8000/chats/c1/tasks/<taskId>/events
+    curl -N localhost:8000/chats/c1/tasks/<taskId>/events -H 'Last-Event-ID: <an id from above>'
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from fastapi import FastAPI, Request, Response
-from pydantic import BaseModel
 from pydantic_ai import (
     Agent,
-    AgentRunResultEvent,
     FunctionToolCallEvent,
     FunctionToolResultEvent,
     PartDeltaEvent,
@@ -46,7 +46,8 @@ from pydantic_ai import (
     TextPartDelta,
 )
 
-from redis_fastapi import FastAPIRedis, StreamBackendDep, StreamWriter
+from redis_fastapi import FastAPIRedis, TaskRequest, TasksDep, TaskWriter
+from redis_fastapi.a2a import Message, Part, Task
 
 P99_SECONDS = {"checkout": 2.3, "search": 0.4, "login": 0.2}
 
@@ -69,67 +70,69 @@ def latency(service: str) -> Latency:
     return Latency(service=service, p99_seconds=P99_SECONDS.get(service))
 
 
-def run_turn(prompt: str) -> Callable[[StreamWriter], Awaitable[None]]:
-    async def produce(writer: StreamWriter) -> None:
-        async with agent.run_stream_events(prompt) as events:
-            async for event in events:
-                if isinstance(event, PartStartEvent) and isinstance(
-                    event.part, TextPart
-                ):
-                    if event.part.content:
-                        await writer.append("delta", {"text": event.part.content})
-                elif isinstance(event, PartDeltaEvent) and isinstance(
-                    event.delta, TextPartDelta
-                ):
-                    await writer.append("delta", {"text": event.delta.content_delta})
-                elif isinstance(event, FunctionToolCallEvent):
-                    await writer.append(
-                        "tool_call",
-                        {
-                            "id": event.part.tool_call_id,
-                            "name": event.part.tool_name,
-                            "args": event.part.args_as_dict(),
-                        },
-                    )
-                elif isinstance(event, FunctionToolResultEvent):
-                    await writer.append(
-                        "tool_result",
-                        {"id": event.part.tool_call_id, "output": event.part.content},
-                    )
-                elif isinstance(event, AgentRunResultEvent):
-                    await writer.finish("message", {"text": event.result.output})
-
-    return produce
+async def run_turn(task: TaskWriter, request: TaskRequest) -> None:
+    first = True
+    async with agent.run_stream_events(request.message.text()) as events:
+        async for event in events:
+            text = None
+            if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
+                text = event.part.content
+            elif isinstance(event, PartDeltaEvent) and isinstance(
+                event.delta, TextPartDelta
+            ):
+                text = event.delta.content_delta
+            elif isinstance(event, FunctionToolCallEvent):
+                await task.status(
+                    [
+                        Part(
+                            data={
+                                "type": "tool_call",
+                                "id": event.part.tool_call_id,
+                                "name": event.part.tool_name,
+                                "args": event.part.args_as_dict(),
+                            }
+                        )
+                    ]
+                )
+            elif isinstance(event, FunctionToolResultEvent):
+                await task.status(
+                    [
+                        Part(
+                            data={
+                                "type": "tool_result",
+                                "id": event.part.tool_call_id,
+                                "output": event.part.content,
+                            }
+                        )
+                    ]
+                )
+            if text:
+                await task.artifact("answer", [Part(text=text)], append=not first)
+                first = False
+    # The task completes when this returns.
+    await task.artifact("answer", [Part(text="")], append=not first, last_chunk=True)
 
 
 app = FastAPI()
-FastAPIRedis(app).lifespan().streams()
+FastAPIRedis(app).lifespan().streams().tasks()
 
 
-class Prompt(BaseModel):
-    text: str
+@app.post("/chats/{chat_id}/messages", status_code=202)
+async def send(chat_id: str, body: Message, tasks: TasksDep) -> dict[str, str]:
+    result = await tasks.send(run_turn, body, context_id=chat_id)
+    return {"taskId": result.task_id, "contextId": result.context_id}
 
 
-@app.post("/chats/{chat_id}/runs/{run_id}", status_code=202)
-async def start(
-    chat_id: str, run_id: str, body: Prompt, streams: StreamBackendDep
-) -> dict[str, str]:
-    writer = await streams.start(
-        run_turn(body.text), scope=f"chat:{chat_id}", stream_id=run_id
-    )
-    return {"stream_id": writer.stream_id}
-
-
-@app.get("/chats/{chat_id}/runs/{run_id}/events")
+@app.get("/chats/{chat_id}/tasks/{task_id}/events")
 async def events(
-    chat_id: str, run_id: str, request: Request, streams: StreamBackendDep
+    chat_id: str, task_id: str, request: Request, tasks: TasksDep
 ) -> Response:
     # sse() reads Last-Event-ID and ?after= itself.  Do not declare an
     # ``after`` parameter and pass it in: it would beat a newer Last-Event-ID
     # and replay events the client already has.
-    return await streams.sse(run_id, request=request, scope=f"chat:{chat_id}")
+    return await tasks.sse(task_id, context_id=chat_id, request=request)
 
 
-@app.delete("/chats/{chat_id}/runs/{run_id}", status_code=204)
-async def cancel(chat_id: str, run_id: str, streams: StreamBackendDep) -> None:
-    await streams.cancel(run_id, scope=f"chat:{chat_id}")
+@app.post("/chats/{chat_id}/tasks/{task_id}:cancel")
+async def cancel(chat_id: str, task_id: str, tasks: TasksDep) -> Task:
+    return await tasks.cancel(task_id, context_id=chat_id)

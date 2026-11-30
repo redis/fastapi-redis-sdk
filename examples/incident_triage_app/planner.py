@@ -1,8 +1,16 @@
-"""The planner: call the tools, then stream a report into the run's stream.
+"""The planner: call the tools, then stream a report into the run's task.
 
-There are two planners with one signature, ``(req, w)``: the scripted one
-here, and the model one in ``model.py``.  Redis sees no difference between
-them.  ``run_planner`` holds the rules for falling back from one to the other.
+There are two planners with one signature, ``(req, task, answer)``: the
+scripted one here, and the model one in ``model.py``.  Redis sees no
+difference between them.  ``run_planner`` holds the rules for falling back
+from one to the other.
+
+Both write the same events.  A line of progress is a status update with a
+text part.  A finished tool call is a status update with a data part,
+``{"type": "tool_result", ...}``.  The report is one artifact, ``answer``,
+written chunk by chunk.  Before either runs, the producer in ``runs.py``
+names the planner it chose in a status update with a data part,
+``{"type": "planner", "name": ...}``.
 """
 
 from __future__ import annotations
@@ -19,34 +27,57 @@ from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
 from examples.incident_triage_app.tools import Service
-from redis_fastapi import StreamWriter
+from redis_fastapi import TaskWriter
+from redis_fastapi.a2a import Part
 
 logger = logging.getLogger(__name__)
 
-# 150 ms after each word-sized delta: a report of about 100 words takes 15 to
+# 150 ms after each word-sized chunk: a report of about 100 words takes 15 to
 # 20 seconds, long enough to drop the connection or open the phone by hand.
 # Both planners use it.
 PACE = 0.15
 
 
 class TriageRequest(BaseModel):
-    run_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    # The ID of the engineer's message.  A retried start sends the same one.
+    message_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
     service: Service = "checkout"
     prompt: str = Field(default="Why is checkout slow?", min_length=1, max_length=500)
 
 
 class PlannerFailed(Exception):
-    """A planner could not finish.  ``code`` goes into the ``stream.end`` data."""
+    """A planner could not finish, and the task fails.
+
+    Readers see the SDK's generic failure, which masks every cause.  *code*
+    is for the server's log, where the SDK writes the exception.
+    """
 
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
 
 
+class Answer:
+    """Writes the report, one artifact, chunk by chunk, and counts the chunks."""
+
+    def __init__(self, task: TaskWriter) -> None:
+        self._task = task
+        self.chunks = 0
+
+    async def write(self, text: str) -> None:
+        await self._task.artifact("answer", [Part(text=text)], append=self.chunks > 0)
+        self.chunks += 1
+
+    async def close(self) -> None:
+        await self._task.artifact(
+            "answer", [Part(text="")], append=self.chunks > 0, last_chunk=True
+        )
+
+
 @dataclass(frozen=True)
 class Planner:
     name: str
-    run: Callable[[TriageRequest, StreamWriter], Awaitable[None]]
+    run: Callable[[TriageRequest, TaskWriter, Answer], Awaitable[None]]
 
 
 # -- Tool calls -------------------------------------------------------------
@@ -68,27 +99,31 @@ async def disconnect() -> None:
         await _tools.aclose()
 
 
-async def call_tool(w: StreamWriter, name: str, **params: Any) -> dict[str, Any]:
+async def call_tool(task: TaskWriter, name: str, **params: Any) -> dict[str, Any]:
     assert _tools is not None, "planner.connect(app) runs in the lifespan"
     while True:
         started = time.perf_counter()
         r = await _tools.get(f"/api/tools/{name}", params=params)
         if r.status_code != 429:
             r.raise_for_status()
-            await w.append(
-                "tool",
-                {
-                    "name": name,
-                    "params": params,
-                    "cache": r.headers.get("X-Redis-Cache", "MISS"),
-                    "ms": round((time.perf_counter() - started) * 1000),
-                },
+            await task.status(
+                [
+                    Part(
+                        data={
+                            "type": "tool_result",
+                            "name": name,
+                            "args": params,
+                            "cache": r.headers.get("X-Redis-Cache", "MISS"),
+                            "ms": round((time.perf_counter() - started) * 1000),
+                        }
+                    )
+                ]
             )
             result: dict[str, Any] = r.json()
             return result
         # The global rate limit covers these calls too: wait as told, and say so.
         wait = int(r.headers.get("Retry-After", "1"))
-        await w.append("status", {"text": f"{name} is busy, retrying in {wait} s"})
+        await task.status([Part(text=f"{name} is busy, retrying in {wait} s")])
         await asyncio.sleep(wait)
 
 
@@ -141,7 +176,7 @@ def report(req: TriageRequest, metrics: dict[str, Any], deploys: dict[str, Any])
 
 
 def chunks(text: str) -> Iterator[str]:
-    """Split the report into word-sized deltas, keeping the whitespace."""
+    """Split the report into word-sized chunks, keeping the whitespace."""
     word = ""
     for ch in text:
         if ch.isspace() and word and not word[-1].isspace():
@@ -152,14 +187,13 @@ def chunks(text: str) -> Iterator[str]:
         yield word
 
 
-async def triage_scripted(req: TriageRequest, w: StreamWriter) -> None:
-    await w.append("status", {"text": "Checking the metrics and the deploys"})
-    metrics = await call_tool(w, "metrics", service=req.service)
-    deploys = await call_tool(w, "deploys", service=req.service)
+async def triage_scripted(req: TriageRequest, task: TaskWriter, answer: Answer) -> None:
+    await task.status([Part(text="Checking the metrics and the deploys")])
+    metrics = await call_tool(task, "metrics", service=req.service)
+    deploys = await call_tool(task, "deploys", service=req.service)
     for chunk in chunks(report(req, metrics, deploys)):
-        await w.append("delta", {"text": chunk})
+        await answer.write(chunk)
         await asyncio.sleep(PACE)
-    # spawn() writes the final "stream.end" entry when this returns
 
 
 SCRIPTED = Planner("scripted", triage_scripted)
@@ -168,45 +202,31 @@ SCRIPTED = Planner("scripted", triage_scripted)
 # -- Choosing and falling back ----------------------------------------------
 
 
-class _CountingWriter:
-    """Passes appends through and counts the deltas, for the fallback rule."""
-
-    def __init__(self, w: StreamWriter) -> None:
-        self._w = w
-        self.stream_id = w.stream_id
-        self.deltas = 0
-
-    async def append(self, type: str, data: Any) -> str:
-        if type == "delta":
-            self.deltas += 1
-        return await self._w.append(type, data)
-
-
 async def run_planner(
-    planner: Planner, req: TriageRequest, w: StreamWriter, note: str | None
+    planner: Planner, req: TriageRequest, task: TaskWriter, note: str | None
 ) -> None:
     """Run *planner*, falling back to the script if the model fails early.
 
-    Before the first delta, a model failure hands the run to the scripted
-    planner, so the engineer still gets a report.  After it, the run fails
-    with ``model_error``: two planners' text in one answer would confuse.
+    Before the first chunk of the report, a model failure hands the run to
+    the scripted planner, so the engineer still gets a report.  After it, the
+    task fails: two planners' text in one answer would confuse.  The task completes when this returns.
     """
+    answer = Answer(task)
     if note:
-        await w.append("status", {"text": note})
-    if planner is SCRIPTED:
-        await triage_scripted(req, w)
-        return
-    counting = _CountingWriter(w)
+        await task.status([Part(text=note)])
     try:
-        await planner.run(req, counting)  # type: ignore[arg-type]
+        await planner.run(req, task, answer)
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        if counting.deltas:
+        if planner is SCRIPTED:
+            raise
+        if answer.chunks:
             logger.warning("model planner failed mid-answer: %s", exc)
             raise PlannerFailed("model_error") from exc
         logger.warning("model planner failed before any text: %s", exc)
-        await w.append(
-            "status", {"text": "The model is unavailable; using the scripted planner"}
+        await task.status(
+            [Part(text="The model is unavailable; using the scripted planner")]
         )
-        await triage_scripted(req, w)
+        await triage_scripted(req, task, answer)
+    await answer.close()

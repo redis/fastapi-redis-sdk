@@ -166,23 +166,28 @@ async def _check_cache_eviction_safety(ps: _PoolState) -> None:
         )
 
 
-async def _start_streams(app: FastAPI, ps: _PoolState) -> Any:
-    """Bind the stream backend to the new pool and detect server support.
-
-    Best-effort, like :func:`_probe_rate_limit_capabilities`: a Redis that is
-    unreachable at boot leaves support unknown, and the first stream call
-    asks again.  A server without support turns the feature off with one
-    warning; the application still starts.
-    """
-    backend = getattr(app.state, "_redis_streams", None)
-    if backend is None:
+def _stream_pool_size(app: FastAPI) -> int | None:
+    """The pool size stream readers need, if streams are on and need more."""
+    if getattr(app.state, "_redis_streams", None) is None:
         return None
-    backend._start()
-    try:
-        await backend.detect()
-    except Exception:
-        logger.debug("Stream capability probe skipped", exc_info=True)
-    return backend
+    from redis_fastapi.stream_backend import stream_pool_size
+
+    return stream_pool_size()
+
+
+def _start_streams(app: FastAPI) -> list[Any]:
+    """Bind the stream and task objects to the new pool.
+
+    Returns them in the order to close them at shutdown: tasks first, so
+    their producers write their last states, then streams.
+    """
+    started = []
+    for name in ("_redis_tasks", "_redis_streams"):
+        feature = getattr(app.state, name, None)
+        if feature is not None:
+            feature._start()
+            started.append(feature)
+    return started
 
 
 @asynccontextmanager
@@ -219,14 +224,17 @@ async def redis_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     ps = _PoolState()
     app.state._redis = ps
 
+    # Live stream readers each hold a connection, so a pool too small for
+    # the reader cap is built larger.  ``None`` leaves it as configured.
+    size = _stream_pool_size(app)
     if settings.cluster:
-        ps.async_cluster = _PoolState.build_async_cluster()
+        ps.async_cluster = _PoolState.build_async_cluster(size)
     elif settings.sentinel:
-        ps.async_sentinel, ps.async_pool = _PoolState.build_async_sentinel()
+        ps.async_sentinel, ps.async_pool = _PoolState.build_async_sentinel(size)
     else:
-        ps.async_pool = _PoolState.build_async_pool()
+        ps.async_pool = _PoolState.build_async_pool(size)
 
-    streams = None
+    streams: list[Any] = []
     try:
         # The startup checks swallow errors but not cancellation, so they
         # run inside the try: the pool still closes if startup is cancelled.
@@ -236,16 +244,15 @@ async def redis_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         if getattr(app.state, "_redis_caching", False):
             await _check_cache_eviction_safety(ps)
 
-        streams = await _start_streams(app, ps)
+        streams = _start_streams(app)
         yield
     finally:
         try:
-            if streams is not None:
-                # Before the pool closes: cancelled producers write their
-                # final entries.  It can wait several seconds, so the pool
-                # close below runs even if the server cancels the shutdown
-                # here.
-                await streams.aclose()
+            # Before the pool closes: cancelled task producers write their
+            # last states.  It can wait several seconds, so the pool close
+            # below runs even if the server cancels the shutdown here.
+            for feature in streams:
+                await feature.aclose()
         finally:
             ps.clear()
             if settings.cluster:

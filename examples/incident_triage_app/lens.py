@@ -22,7 +22,7 @@ from redis_fastapi import (
     AsyncRedisDep,
     RateLimitBackendDep,
     SessionStoreDep,
-    StreamBackendDep,
+    TasksDep,
     get_settings,
 )
 from redis_fastapi.sessions import session_state_of
@@ -50,16 +50,18 @@ def _key(name: str, type: str, fields: dict[str, Any] | None) -> dict[str, Any]:
     return {"name": name, "type": type, "fields": fields}
 
 
-async def _stream_keys(redis: Any, scope: str, stream_id: str) -> list[dict[str, Any]]:
-    """The run's Redis key, read as it is, under the SDK's key layout.
+async def _task_keys(redis: Any, context_id: str, task_id: str) -> list[dict[str, Any]]:
+    """The task's Redis keys, read as they are, under the SDK's key layout.
 
-    The layout is documented in the streams guide: one stream per run, named
-    from the SDK's prefix setting, the scope and the run ID.
+    The layout is the one the SDK documents: one stream of events and one
+    status hash per task, named from the SDK's prefix setting, the context ID
+    and the task ID.
     """
-    stream = f"{get_settings().prefix}:stream:{scope}:{stream_id}"
+    stream = f"{get_settings().prefix}:a2a:{{{context_id}}}:task:{task_id}"
     if not await redis.exists(stream):
         return []
     last = await redis.xrevrange(stream, count=1)
+    status = f"{stream}:status"
     return [
         _key(
             stream,
@@ -69,25 +71,26 @@ async def _stream_keys(redis: Any, scope: str, stream_id: str) -> list[dict[str,
                 "last ID": text(last[0][0]) if last else None,
                 "TTL": await redis.ttl(stream),
             },
-        )
+        ),
+        _key(status, "Hash", {"state": text(await redis.hget(status, "state"))}),
     ]
 
 
 @router.get("/lens")
 async def lens(
     request: Request,
-    streams: StreamBackendDep,
+    tasks: TasksDep,
     store: SessionStoreDep,
     redis: AsyncRedisDep,
     limits: RateLimitBackendDep,
     subject: str = Depends(subject_of),
-    stream_id: str | None = None,
+    task_id: str | None = None,
 ) -> dict[str, Any]:
     keys: list[dict[str, Any]] = []
 
-    # The run: the stream ID the page follows, or the engineer's current one,
+    # The run: the task the page follows, or the engineer's current one,
     # which this app keeps itself (runs.py).
-    from examples.incident_triage_app.runs import _current, _scope
+    from examples.incident_triage_app.runs import _context, _current
 
     current = _current(subject)
     current_id = text(await redis.get(current))
@@ -99,10 +102,12 @@ async def lens(
                 {"value": current_id, "TTL": await redis.ttl(current)},
             )
         )
-    if streams.supported is not False:  # streams off: show the other keys
-        stream_id = stream_id or current_id
-        if stream_id:
-            keys.extend(await _stream_keys(redis, _scope(subject), stream_id))
+    # The pointer holds "<taskId> <messageId>".
+    task_id = task_id or (current_id.partition(" ")[0] if current_id else None)
+    # get_task() is the access check: another engineer's task ID finds nothing.
+    context = _context(subject)
+    if task_id and await tasks.get_task(task_id, context_id=context):
+        keys.extend(await _task_keys(redis, context, task_id))
 
     # The session: the key's TTL is the absolute clock, field d's the idle one.
     session_id = session_state_of(request).session_id
@@ -149,4 +154,4 @@ async def lens(
             "ttl": budget.reset_after if budget.remaining < budget.limit else None,
         },
     ]
-    return {"subject": subject, "stream_id": stream_id, "keys": keys, "meters": meters}
+    return {"subject": subject, "task_id": task_id, "keys": keys, "meters": meters}

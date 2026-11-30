@@ -84,7 +84,8 @@ nav:
     - Caching: guide/caching.md
     - Rate Limiting: guide/rate-limiting.md
     - Sessions: guide/sessions.md
-    - Resumable Streams: guide/streams.md
+    - Redis Streams over SSE: guide/streams.md
+    - Agent Tasks: guide/tasks.md
     - Observability: guide/observability.md
     - Configuration: guide/configuration.md
     - Benchmarks: guide/benchmarks.md

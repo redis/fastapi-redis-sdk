@@ -49,9 +49,12 @@ get OpenTelemetry instrumentation out of the box. Install with
 - [**Sessions**](guide/sessions.md) - server-side sessions stored in Redis:
   automatic ID rotation on sign-in, idle and absolute timeouts enforced by
   Redis, sign-out everywhere, and `request.session` compatibility.
-- [**Resumable Streams**](guide/streams.md) - Server-Sent Events backed by
-  Redis Streams: a client resumes from its last event after a disconnect, runs
-  survive the connection, and a second device follows the same run.
+- [**Redis Streams over SSE**](guide/streams.md) - serve any Redis Stream as
+  Server-Sent Events: a client that reconnects resumes after the last entry it
+  saw, and anything that runs `XADD` is a producer.
+- [**Agent Tasks**](guide/tasks.md) - one unit of agent work on the A2A data
+  model, streamed through Redis: it survives a disconnect, can be cancelled
+  from any process, and can pause for the user's input.
 - [**Observability**](guide/observability.md) - OpenTelemetry spans and metrics
   for cache and rate-limit operations, and how to enable each layer.
 - [**Configuration**](guide/configuration.md) - Pydantic-Settings configuration

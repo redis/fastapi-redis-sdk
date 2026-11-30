@@ -172,7 +172,7 @@ Producers outside the application are not supported in phase 1.
 ### 5.1 Cursor
 
 The Redis entry ID is the cursor and the SSE `id:`. The client returns it in
-`Last-Event-ID` (the browser sends it automatically on an `EventSource`
+`Last-Event-ID` (an `EventSource` sends it automatically on
 reconnect) or in an `?after=` query parameter for clients that cannot set
 headers. This is the choice of Glance, LangGraph and nebula-chat in the
 research.
@@ -360,7 +360,7 @@ The SDK adds two things that the application cannot easily build itself:
   then. With the SDK's sessions, `session_expiry(request)` returns the
   session's absolute deadline, which Redis counts down. A
   `stream_max_connection_duration` cap (default 300) also ends every
-  connection. The browser then reconnects with `Last-Event-ID`, and the
+  connection. The client then reconnects with `Last-Event-ID`, and the
   application's dependency runs again. A revoked or signed-out session
   therefore keeps reading for at most that cap.
 
@@ -1040,13 +1040,13 @@ async def run_agent(body, w: StreamWriter) -> None:
   reaches Redis. The payload is safe with the default JSON coder, which never
   emits a raw line break, but a custom `Coder` might. The SSE encoder
   therefore splits the encoded payload at every CR, LF or CRLF and writes one
-  `data:` line per part, which the browser joins back with `\n`.
-- After the final entry, the server closes the response. The browser's
+  `data:` line per part, which the client joins back with `\n`.
+- After the final entry, the server closes the response. The client's
   reconnect at the final cursor gets a 204, which ends `EventSource` retries
   (section 5.2).
 - A comment line (`: ping`) goes out every `stream_heartbeat_interval` (default
   15). The same interval bounds each `XREAD BLOCK`.
-- A `retry:` field sets the browser's reconnect delay to a random value
+- A `retry:` field sets the client's reconnect delay to a random value
   between 1 and 3 seconds, chosen per connection. Short, because a planned
   close (the connection cap, a slow client, a deploy) happens while the run
   goes on, and a longer delay would leave the reader idle. Random, so the
@@ -1074,7 +1074,7 @@ async def run_agent(body, w: StreamWriter) -> None:
   event, with code `producer_lost`, is the fallback for a reader that cannot
   write (section 5.5). These are the only two `stream.error` codes. At
   `stream_max_connection_duration` the response ends with no event, and the
-  browser reconnects by itself through the application's dependency. An
+  client reconnects by itself through the application's dependency. An
   `expires_at` already in the past raises `StreamCredentialExpired`, which
   the handlers answer with 401 before the first byte.
 - **Reader slots.** `sse()` only prepares the response: it chooses the
@@ -1191,7 +1191,7 @@ Not built in phase 1. The core was shaped so it can be added:
 - A WebSocket has no built-in resume. The server would reuse this log as
   Discord's gateway and Socket.IO's recovery do, with the same bounded replay.
 - The research found WebSocket demand concentrated in voice and telephony, not
-  in browser text agents. Add it when a user needs it.
+  in text agents. Add it when a user needs it.
 
 ## 13. Testing
 
@@ -1278,7 +1278,7 @@ it supports the command:
     cancellation or by error releases its slot.
 25. An event type with CR, LF or NUL, an empty one, or one over 128
     characters is rejected before Redis. A payload whose encoding holds line
-    breaks reaches the browser as several `data:` lines and decodes to the
+    breaks reaches the client as several `data:` lines and decodes to the
     same text.
 26. A retried start returns `created=False`, starts no second producer, and
     its writer refuses to append with `ValueError`. This holds while the

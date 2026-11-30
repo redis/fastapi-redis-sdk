@@ -1,15 +1,24 @@
 """Start, find, follow and cancel a triage run.
 
-An engineer runs one triage at a time, and a second device finds it.  The SDK
-keeps only the run's own stream, so this app keeps the pointer to each
-engineer's current run itself: one key, claimed when a run starts and freed
-when it ends.  ``StreamBackend.finished()`` tells a stale claim from a live
+Each run is one SDK task.  An engineer runs one triage at a time, and a second
+device finds it.  The SDK keeps only the task itself, so this app keeps the
+pointer to each engineer's current task: one key, claimed when a run starts
+and freed when it ends.  ``Tasks.get_task()`` tells a stale claim from a live
 one.
+
+The start route checks only what needs no task: the session, the quota, and
+whether the engineer's slot looks free.  ``send()`` then creates the task and
+starts its producer at once.  What concerns the task is checked inside the
+producer, which runs once per task however often the start is retried: it
+claims the slot, and refuses with ``reject()`` if another run took it; then
+it asks for the model budget and chooses the planner.
 """
 
 from __future__ import annotations
 
 import logging
+import uuid
+from functools import partial
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -26,20 +35,25 @@ from examples.incident_triage_app.health import require_streams
 from examples.incident_triage_app.model import MODEL_PLANNER, model_configured
 from examples.incident_triage_app.planner import (
     SCRIPTED,
+    Planner,
     TriageRequest,
     run_planner,
 )
 from examples.incident_triage_app.session import by_subject, subject_of
 from redis_fastapi import (
     AsyncRedisDep,
+    RateLimitBackend,
     RateLimitBackendDep,
-    StreamBackend,
-    StreamBackendDep,
-    StreamWriter,
+    TaskNotCancelable,
+    TaskRequest,
+    Tasks,
+    TasksDep,
+    TaskWriter,
     get_settings,
     rate_limit,
     session_expiry,
 )
+from redis_fastapi.a2a import Message, Part
 
 router = APIRouter(prefix="/api", tags=["runs"])
 logger = logging.getLogger(__name__)
@@ -52,54 +66,157 @@ run_quota = rate_limit(
     ietf_headers=True,
 )
 
+# Compare-and-set and compare-and-delete on the pointer.  Scripts, so they
+# run on every Redis the SDK supports.  The pointer holds "<taskId>
+# <messageId>"; _FREE compares the task ID alone.
+_SWAP = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+end
+return false
+"""
+_FREE = """
+local held = redis.call('GET', KEYS[1])
+if held and string.sub(held, 1, #ARGV[1] + 1) == ARGV[1] .. ' ' then
+  return redis.call('DEL', KEYS[1])
+end
+return 0
+"""
 
-def _scope(subject: str) -> str:
-    return f"triage:{subject}"
+
+def _context(subject: str) -> str:
+    """The context of an engineer's tasks.
+
+    It is the first part of every task ID, and it comes from the session, so
+    another engineer's task ID names no task here.
+    """
+    return f"triage-{subject}"
 
 
 def _current(subject: str) -> str:
-    """The key naming the engineer's current run."""
+    """The key naming the engineer's current task.
+
+    Its value is ``"<taskId> <messageId>"``: the task, and the message that
+    started it, by which a retried start knows its own run.
+    """
     return f"{get_settings().prefix}:triage-current:{subject}"
 
 
-async def _run_over(streams: StreamBackend, subject: str, run_id: str) -> bool:
-    """Whether the run no longer holds the engineer's slot: ended, or gone."""
-    return await streams.finished(run_id, scope=_scope(subject)) is not False
+async def _holder(redis: Any, subject: str) -> tuple[str, str] | None:
+    """The task that holds the engineer's slot, and the message that started it."""
+    held = text(await redis.get(_current(subject)))
+    if held is None:
+        return None
+    task_id, _, message_id = held.partition(" ")
+    return task_id, message_id
+
+
+async def _run_over(tasks: Tasks, subject: str, task_id: str) -> bool:
+    """Whether the task no longer holds the engineer's slot: ended, or gone.
+
+    A task whose producer was lost comes back as failed, so it is over too.
+    """
+    task = await tasks.get_task(task_id, context_id=_context(subject))
+    return task is None or task.status.state.terminal
+
+
+async def _busy(redis: Any, tasks: Tasks, subject: str, message_id: str) -> bool:
+    """Whether another run of the engineer's is going on.  A look, not a claim.
+
+    The start route asks, so that a busy start gets its 409 before any task
+    exists.  Two starts at the same instant can both pass; the producer's
+    claim then lets one through.  A retried start names the message of the
+    run that holds the slot, and passes: ``send()`` finds its task.
+    """
+    holder = await _holder(redis, subject)
+    if holder is None or holder[1] == message_id:
+        return False
+    return not await _run_over(tasks, subject, holder[0])
 
 
 async def _claim(
-    redis: Any, streams: StreamBackend, subject: str, run_id: str
-) -> None:
-    """Make *run_id* the engineer's current run, or answer 409.
+    redis: Any, tasks: Tasks, subject: str, task_id: str, message_id: str
+) -> bool:
+    """Make *task_id* the engineer's current task.  ``False``: another run has it.
 
-    Called after the run's open(), so a claim always names a run that
-    exists.  A retried start finds its own claim.  A claim whose run ended
-    without freeing it - its process died - is taken over.
+    Called by the task's own producer, so a claim always names a task that
+    exists.  A claim whose task ended without freeing it - its process died -
+    is taken over.
     """
     key = _current(subject)
-    lifetime = get_settings().stream_max_run
-    if await redis.set(key, run_id, nx=True, ex=lifetime):
-        return
-    holder = await redis.get(key)
-    if holder is None:  # released a moment ago: try once more
-        if await redis.set(key, run_id, nx=True, ex=lifetime):
-            return
-        holder = await redis.get(key)
-    holder = text(holder)
-    if holder == run_id:
-        return
-    if holder is not None and await _run_over(streams, subject, holder):
+    claim = f"{task_id} {message_id}"
+    lifetime = get_settings().task_max_lifetime
+    if await redis.set(key, claim, nx=True, ex=lifetime):
+        return True
+    held = text(await redis.get(key))
+    if held is None:  # released a moment ago: try once more
+        if await redis.set(key, claim, nx=True, ex=lifetime):
+            return True
+        held = text(await redis.get(key))
+    if held == claim:
+        return True
+    if held is not None and await _run_over(tasks, subject, held.partition(" ")[0]):
         # Only while the stale claim still holds: a concurrent start wins once.
-        swapped = await redis.execute_command(
-            "SET", key, run_id, "IFEQ", holder, "EX", lifetime
+        if await redis.eval(_SWAP, 1, key, held, claim, lifetime):
+            return True
+    return False
+
+
+async def _release(redis: Any, subject: str, task_id: str) -> None:
+    await redis.eval(_FREE, 1, _current(subject), task_id)
+
+
+async def _choose_planner(limits: RateLimitBackend) -> tuple[Planner, str | None]:
+    """The planner for a new run, and a note for the engineer if it is a fallback.
+
+    The model planner costs one slot of the daily budget.  With the budget
+    spent, or not to be had because Redis did not answer, the scripted
+    planner writes the report: a run is not refused for want of a model.
+    """
+    if not model_configured():
+        return SCRIPTED, None
+    try:
+        budget = await limits.hit(
+            "all",
+            limit=MODEL_LIMIT,
+            window=MODEL_WINDOW,
+            scope=MODEL_SCOPE,
+            fail_closed=True,
         )
-        if swapped:
-            return
-    raise HTTPException(409, "A triage run is already active")
+    except Exception:
+        logger.warning("Could not ask for the model budget", exc_info=True)
+        return SCRIPTED, "The model budget could not be checked; using the script"
+    if budget.allowed:
+        return MODEL_PLANNER, None
+    return SCRIPTED, f"Daily model budget spent; back in {budget.retry_after} s"
 
 
-async def _release(redis: Any, subject: str, run_id: str) -> None:
-    await redis.execute_command("DELEX", _current(subject), "IFEQ", run_id)
+async def _triage(
+    task: TaskWriter,
+    request: TaskRequest,
+    *,
+    body: TriageRequest,
+    subject: str,
+    redis: Any,
+    tasks: Tasks,
+    limits: RateLimitBackend,
+) -> None:
+    """The producer of one run: claim the slot, choose the planner, run it.
+
+    It runs once per task: a retried start has the same message ID, finds
+    the same task, and starts no second producer.  So there is no second
+    claim and no second budget slot.
+    """
+    message_id = request.message.message_id
+    if not await _claim(redis, tasks, subject, task.task_id, message_id):
+        task.reject([Part(text="A triage run is already active")])
+        return
+    try:
+        planner, note = await _choose_planner(limits)
+        await task.status([Part(data={"type": "planner", "name": planner.name})])
+        await run_planner(planner, body, task, note)
+    finally:
+        await _release(redis, subject, task.task_id)
 
 
 @router.post(
@@ -110,69 +227,33 @@ async def _release(redis: Any, subject: str, run_id: str) -> None:
 )
 async def start(
     body: TriageRequest,
-    streams: StreamBackendDep,
+    tasks: TasksDep,
     limits: RateLimitBackendDep,
     redis: AsyncRedisDep,
     subject: str = Depends(subject_of),
 ) -> dict[str, str]:
-    # Open first, then claim: finished() can then tell a stale claim's run
-    # from this one.  A retried start finds the same run with created=False:
-    # no second producer, no second claim, no second budget slot.  A second
-    # run while one goes on is cancelled and gets 409, before any budget is
-    # spent.
-    writer = await streams.open(scope=_scope(subject), stream_id=body.run_id)
-    if not writer.created:
-        return {"stream_id": writer.stream_id}
-    try:
-        await _claim(redis, streams, subject, body.run_id)
-    except HTTPException:
-        await streams.cancel(writer.stream_id, scope=_scope(subject))
-        raise
-    planner = SCRIPTED
-    note = None
-    try:
-        if model_configured():
-            budget = await limits.hit(
-                "all",
-                limit=MODEL_LIMIT,
-                window=MODEL_WINDOW,
-                scope=MODEL_SCOPE,
-                fail_closed=True,
-            )
-            if budget.allowed:
-                planner = MODEL_PLANNER
-            else:
-                note = f"Daily model budget spent; back in {budget.retry_after} s"
-    except BaseException:
-        # No producer will run: end the run and free the engineer.  A Redis
-        # failure that got us here may fail the cancel too; the claim is
-        # released whatever happens, and the first error is the one raised.
-        try:
-            await streams.cancel(writer.stream_id, scope=_scope(subject))
-        except Exception:
-            logger.warning("Could not end run %s", writer.stream_id, exc_info=True)
-        finally:
-            await _release(redis, subject, body.run_id)
-        raise
+    message_id = body.message_id or uuid.uuid4().hex
+    # A look at the slot, so a busy start gets 409 and creates no task.  The
+    # producer's claim is what holds: see _busy().
+    if await _busy(redis, tasks, subject, message_id):
+        raise HTTPException(409, "A triage run is already active")
 
-    async def produce(w: StreamWriter) -> None:
-        try:
-            await run_planner(planner, body, w, note)
-        finally:
-            await _release(redis, subject, body.run_id)
-
-    streams.spawn(writer, produce)
-    return {"stream_id": writer.stream_id, "planner": planner.name}
+    produce = partial(
+        _triage, body=body, subject=subject, redis=redis, tasks=tasks, limits=limits
+    )
+    message = Message(message_id=message_id, parts=[Part(text=body.prompt)])
+    sent = await tasks.send(produce, message, context_id=_context(subject))
+    return {"task_id": sent.task_id}
 
 
 @router.get("/triage/runs/active")
 async def active(
-    redis: AsyncRedisDep, streams: StreamBackendDep, subject: str = Depends(subject_of)
+    redis: AsyncRedisDep, tasks: TasksDep, subject: str = Depends(subject_of)
 ) -> dict[str, str | None]:
-    current = text(await redis.get(_current(subject)))
-    if current is None or await _run_over(streams, subject, current):
-        return {"stream_id": None}
-    return {"stream_id": current}
+    holder = await _holder(redis, subject)
+    if holder is None or await _run_over(tasks, subject, holder[0]):
+        return {"task_id": None}
+    return {"task_id": holder[0]}
 
 
 def text(value: Any) -> str | None:
@@ -182,33 +263,35 @@ def text(value: Any) -> str | None:
     return value.decode() if isinstance(value, bytes) else str(value)
 
 
-@router.get("/streams/{stream_id}/events")
+@router.get("/tasks/{task_id}/events")
 async def events(
-    stream_id: str,
+    task_id: str,
     request: Request,
-    streams: StreamBackendDep,
+    tasks: TasksDep,
     subject: str = Depends(subject_of),
 ) -> Response:
-    # Never behind cache(): the stream is private to one engineer.  subject_of
-    # is the access check.  The stream's name is the scope plus the ID, and the
-    # scope comes from the session, so another engineer's run ID names no
-    # stream here and gets a 404.  The response ends when the session does,
+    # Never behind cache(): the task is private to one engineer.  subject_of
+    # is the access check.  The context comes from the session, so another
+    # engineer's task ID gets a 404.  The response ends when the session does,
     # and the reconnect runs subject_of again.
-    return await streams.sse(
-        stream_id,
+    return await tasks.sse(
+        task_id,
+        context_id=_context(subject),
         request=request,
-        scope=_scope(subject),
-        expires_at=session_expiry(request),  # sse() reads the cursor itself
+        deadline=session_expiry(request),  # sse() reads the cursor itself
     )
 
 
-@router.post("/streams/{stream_id}/cancel", status_code=204)
+@router.post("/tasks/{task_id}/cancel", status_code=204)
 async def cancel(
-    stream_id: str,
-    streams: StreamBackendDep,
+    task_id: str,
+    tasks: TasksDep,
     redis: AsyncRedisDep,
     subject: str = Depends(subject_of),
 ) -> Response:
-    await streams.cancel(stream_id, scope=_scope(subject))
-    await _release(redis, subject, stream_id)
+    try:
+        await tasks.cancel(task_id, context_id=_context(subject))
+    except TaskNotCancelable:
+        pass  # it already ended: nothing to stop
+    await _release(redis, subject, task_id)
     return Response(status_code=204)

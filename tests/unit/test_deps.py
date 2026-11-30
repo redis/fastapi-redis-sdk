@@ -86,6 +86,40 @@ class TestBuildCluster:
             _PoolState.build_async_cluster()
             mock_cls.from_url.assert_called_once()
 
+    def test_the_retry_setting_reaches_the_cluster_client(self) -> None:
+        # 0 turns off redis-py's resend of a command whose reply was lost.
+        mock_cls = MagicMock()
+        for url in ("redis://cluster:7000", None):
+            s = RedisSettings(url=url, cluster=True, cluster_error_retry_attempts=0)
+            with (
+                patch("redis_fastapi.deps.get_settings", return_value=s),
+                patch("redis_fastapi.deps.AsyncRedisCluster", mock_cls),
+            ):
+                _PoolState.build_async_cluster()
+        assert mock_cls.from_url.call_args[1]["cluster_error_retry_attempts"] == 0
+        assert mock_cls.call_args[1]["cluster_error_retry_attempts"] == 0
+
+    def test_a_given_pool_size_replaces_the_setting(self) -> None:
+        # The lifespan passes one when stream readers need a larger pool.
+        s = RedisSettings(host="cluster-node", cluster=True, max_connections=10)
+        mock_cls = MagicMock()
+        with (
+            patch("redis_fastapi.deps.get_settings", return_value=s),
+            patch("redis_fastapi.deps.AsyncRedisCluster", mock_cls),
+        ):
+            _PoolState.build_async_cluster(40)
+        assert mock_cls.call_args[1]["max_connections"] == 40
+
+    def test_an_unset_retry_setting_leaves_the_drivers_default(self) -> None:
+        s = RedisSettings(host="cluster-node", port=7001, cluster=True)
+        mock_cls = MagicMock()
+        with (
+            patch("redis_fastapi.deps.get_settings", return_value=s),
+            patch("redis_fastapi.deps.AsyncRedisCluster", mock_cls),
+        ):
+            _PoolState.build_async_cluster()
+        assert "cluster_error_retry_attempts" not in mock_cls.call_args[1]
+
     def test_build_async_cluster_kv(self) -> None:
         s = RedisSettings(host="cluster-node", port=7001, cluster=True)
         mock_cls = MagicMock()

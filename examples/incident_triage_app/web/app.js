@@ -1,9 +1,13 @@
 // The demo page: three devices, the controls, the wire log and the Redis lens.
 //
 // Each device is a Pane with its own session (the server keys the cookie by
-// ?device=...). A pane follows a run with EventSource, which reconnects by
-// itself and sends Last-Event-ID; "Drop VPN" closes it and "Reconnect" opens a
-// new one with ?after=<last entry ID>.
+// ?device=...). A run is one task. A pane follows it with EventSource, which
+// reconnects by itself and sends Last-Event-ID; "Drop VPN" closes it and
+// "Reconnect" opens a new one with ?after=<last entry ID>.
+//
+// Each SSE frame is an A2A StreamResponse with no "event:" line. The page
+// looks at which key the JSON has: artifactUpdate carries the report, and
+// statusUpdate carries progress, tool calls and the task's end.
 "use strict";
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -99,8 +103,11 @@ const cmpId = (a, b) => {
   return am - bm || as - bs;
 };
 
-const newRunId = () =>
-  "ru_" + [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const TERMINAL = new Set(["TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED"]);
+
+// The engineer's message ID. A retried start with the same one finds the same task.
+const newMessageId = () =>
+  "msg_" + [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 const ICONS = { good: "✓", warning: "▲", serious: "◆", critical: "✕" };
 
@@ -120,7 +127,7 @@ class Pane {
   resetDevice() {
     this.closeStream();
     clearInterval(this.countdown);
-    Object.assign(this, { signedIn: false, streamId: null, conn: "idle", planner: null, quota: null,
+    Object.assign(this, { signedIn: false, taskId: null, conn: "idle", planner: null, quota: null,
       countdown: null, mode: null, spamCodes: null,
       ended: null }); // ended: { code, title, text } after a 401 or a sign-out
     this.resetRun();
@@ -137,10 +144,10 @@ class Pane {
   // Resets the flow that opened this window: the run this device started
   // ends, the device signs out, and the window opens fresh next time.
   async close() {
-    const run = this.composer && this.running ? this.streamId : null;
+    const run = this.composer && this.running ? this.taskId : null;
     this.closeStream();
     this.el.classList.add("hidden");
-    if (run) await api(this, "POST", `/api/streams/${run}/cancel`);
+    if (run) await api(this, "POST", `/api/tasks/${run}/cancel`);
     if (this.signedIn) await api(this, "DELETE", "/api/session");
     this.resetDevice();
     this.render();
@@ -194,10 +201,10 @@ class Pane {
     if (r.status !== 200) return;
     const wasSignedIn = this.signedIn;
     this.signedIn = true;
-    const id = r.data?.stream_id;
-    if (id && id !== this.streamId) {
+    const id = r.data?.task_id;
+    if (id && id !== this.taskId) {
       this.resetRun("(following the active run)");
-      Object.assign(this, { streamId: id, running: true });
+      Object.assign(this, { taskId: id, running: true });
       this.follow(null);
     } else if (!wasSignedIn) {
       this.render();
@@ -208,13 +215,14 @@ class Pane {
 
   async send(service = this.service(), prompt = this.prompt()) {
     this.spamCodes = null;
-    const r = await api(this, "POST", "/api/triage/runs", { run_id: newRunId(), service, prompt });
+    const r = await api(this, "POST", "/api/triage/runs", { message_id: newMessageId(), service, prompt });
     this.quota = ["x-ratelimit-remaining", "ratelimit"]
       .filter((h) => r.headers.has(h)).map((h) => `${h}: ${r.headers.get(h)}`);
     if (r.status === 202) {
       this.closeStream();
       this.resetRun(prompt);
-      Object.assign(this, { streamId: r.data.stream_id, planner: r.data.planner, running: true });
+      // The producer names its planner in a status update: see onEvent().
+      Object.assign(this, { taskId: r.data.task_id, planner: null, running: true });
       this.follow(null);
     } else if (r.status === 429) {
       this.startCountdown(Number(r.headers.get("retry-after") || 60));
@@ -240,7 +248,7 @@ class Pane {
 
   follow(after) {
     this.closeStream();
-    const path = `/api/streams/${this.streamId}/events${after ? `?after=${after}` : ""}`;
+    const path = `/api/tasks/${this.taskId}/events${after ? `?after=${after}` : ""}`;
     const url = withDevice(path, this.device);
     const es = new EventSource(url);
     const log = wire.add({ who: this.device, method: "SSE", path, status: "open", code: 200,
@@ -248,12 +256,7 @@ class Pane {
     this.es = es;
     this.conn = "connecting";
     es.onopen = () => { this.conn = "live"; this.render(); };
-    // stream.end is the final entry spawn() writes; stream.gap and
-    // stream.error are the reader's own events. The SDK's types all start
-    // with "stream.".
-    for (const type of ["status", "tool", "delta", "stream.end", "stream.gap", "stream.error"]) {
-      es.addEventListener(type, (e) => this.onEntry(type, e, log));
-    }
+    es.onmessage = (e) => this.onEvent(e, log);
     es.addEventListener("error", () => {
       if (es.readyState === EventSource.CLOSED) this.probe(url);
       else { this.conn = "reconnecting"; this.render(); }
@@ -261,45 +264,53 @@ class Pane {
     this.render();
   }
 
-  onEntry(type, e, log) {
-    let id = e.lastEventId || null;
-    // A reader's own event (gap, producer_lost, credential_expired) has no ID; EventSource then repeats the last one.
-    if ((type === "stream.error" || type === "stream.gap") && id === this.lastId) id = null;
+  onEvent(e, log) {
+    const ev = JSON.parse(e.data);
+    const update = ev.statusUpdate;
+    const lost = Boolean(update?.metadata?.redisFastapi?.lost);
+    // A reader reports a lost producer itself. Redis does not store that
+    // update, so it has no ID, and EventSource repeats the last one.
+    const id = lost ? null : e.lastEventId || null;
     if (id && this.lastId && cmpId(id, this.lastId) <= 0) { this.repeats++; return; }
     if (id) this.lastId = id;
     this.received++;
-    log.frames.push(`${id ? `id: ${id}\n` : ""}event: ${type}\ndata: ${e.data}`);
+    log.frames.push(`${id ? `id: ${id}\n` : ""}data: ${e.data}`);
     wire.draw();
-    const data = JSON.parse(e.data);
-    // The server ended the stream at the session's deadline; the run goes on.
-    if (type === "stream.error" && data.code === "credential_expired") {
-      return this.signedOut("Your session ended", "The stream closed at the session's deadline. Sign in again to follow your runs.");
+    if (ev.artifactUpdate) {
+      // A chunk with append adds to the report; one without it starts it.
+      const chunk = ev.artifactUpdate.artifact.parts.map((p) => p.text ?? "").join("");
+      this.text = ev.artifactUpdate.append ? this.text + chunk : chunk;
+    } else if (update) {
+      const state = update.status.state;
+      const parts = update.status.message?.parts ?? [];
+      if (TERMINAL.has(state)) {
+        const said = parts.map((p) => p.text ?? "").join(" ").trim();
+        this.finish(state, update.metadata?.redisFastapi ?? {}, said);
+      } else for (const part of parts) {
+        if (part.data?.type === "tool_result") this.tools.push(part.data);
+        else if (part.data?.type === "planner") this.planner = part.data.name;
+        else if (part.text) this.statuses.push(part.text);
+      }
     }
-    // The reader fell behind the trimming: some output was skipped, and the
-    // stream goes on.
-    if (type === "stream.gap") this.statuses.push(`${data.missing} entries were skipped; the answer is incomplete.`);
-    else if (type === "status") this.statuses.push(data.text);
-    else if (type === "tool") this.tools.push(data);
-    else if (type === "delta") this.text += data.text;
-    else this.finish(type, data);
     if (this.banner?.resume) this.banner.text = `${this.received} entries since then, ${this.repeats} repeated.`;
     this.render();
   }
 
-  // The stream has one end marker; how the run ended is in the data.
-  finish(type, data) {
+  // A terminal state ends the task; why it failed is in the SDK's metadata.
+  // A refused run says why in its last message: two starts at the same
+  // instant both pass the route, and the producer of one refuses.  The next
+  // discover() brings the pane back to the run that goes on.
+  finish(state, facts, said = "") {
     this.closeStream();
     this.running = false;
-    if (type === "stream.error") {
-      this.terminal = { kind: "critical", text: `The agent stopped unexpectedly (${data.code}). Ask again to start a new run.` };
-      return;
-    }
     this.terminal = {
-      done: { kind: "good", text: "Done" },
-      cancelled: { kind: "warning", text: "Stopped. The answer above is incomplete." },
-      error: { kind: "critical", text: `The run failed (${data.code}).` },
-      producer_lost: { kind: "critical", text: "The agent stopped unexpectedly (producer_lost). Ask again to start a new run." },
-    }[data.reason];
+      TASK_STATE_COMPLETED: { kind: "good", text: "Done" },
+      TASK_STATE_CANCELED: { kind: "warning", text: "Stopped. The answer above is incomplete." },
+      TASK_STATE_FAILED: facts.lost
+        ? { kind: "critical", text: "The agent stopped unexpectedly. Ask again to start a new run." }
+        : { kind: "critical", text: `The run failed (${facts.code}).` },
+      TASK_STATE_REJECTED: { kind: "warning", text: said ? `Refused: ${said}.` : "The agent refused the run." },
+    }[state];
   }
 
   // EventSource hides the status of a refused connection, so ask for it.
@@ -315,9 +326,8 @@ class Pane {
     // A reconnect past the final entry: the run is over, nothing more will come.
     if (status === 204) return this.say("good", "The run has ended", "Nothing more to read.");
     if (status === 401) return this.signedOut("Your session ended", "This device got a 401. Sign in again to follow your runs.");
-    if (status === 404) return this.say("critical", "Run not found (404)", "It does not exist, or it is not yours.");
-    if (status === 410) return this.say("critical", "This answer has expired (410)", "Finished answers stay for 2 minutes. Ask again to start a new run.");
-    if (status === 409) return this.say("critical", "Cursor ahead of the stream (409)", "The saved position is past anything this run holds, for example after a Redis failover. Ask again to start a new run.");
+    if (status === 404) return this.say("critical", "Run not found (404)", "It has expired, or it is not yours. Finished answers stay for 2 minutes. Ask again to start a new run.");
+    if (status === 409) return this.say("critical", "Cursor ahead of the task (409)", "The saved position is past anything this run holds, for example after a Redis failover. Ask again to start a new run.");
     if (status === 422) return this.say("critical", "Invalid cursor (422)", "The saved position is not a valid entry ID.");
     if (status === 503) return this.say("serious", "Too many live readers (503)", "Press Reconnect in a few seconds.");
     this.conn = "down";
@@ -325,7 +335,7 @@ class Pane {
   }
 
   drop() {
-    if (!this.es) return this.say("warning", "Nothing to drop", "This device is not reading a stream.");
+    if (!this.es) return this.say("warning", "Nothing to drop", "This device is not following a run.");
     this.closeStream();
     this.conn = "down";
     this.say("serious", "Connection lost",
@@ -333,7 +343,7 @@ class Pane {
   }
 
   reconnect() {
-    if (!this.streamId) return this.say("warning", "Nothing to resume", "Start a run first.");
+    if (!this.taskId) return this.say("warning", "Nothing to resume", "Start a run first.");
     if (this.es) return this.say("warning", "Already connected", "Drop the VPN first.");
     Object.assign(this, { resumeAt: this.text.length, received: 0, repeats: 0, running: true });
     this.banner = { kind: "good", resume: true, title: `Resumed after ${this.lastId}`, text: "Waiting for entries…" };
@@ -449,7 +459,7 @@ class Pane {
       parts.push(`<div class="tools">${this.tools.map((t) => `
         <div class="tool"><span class="name">${esc(t.name)}</span><span class="ms">${t.ms.toLocaleString("en-US")} ms</span>
         <span class="badge ${t.cache === "HIT" ? "hit" : "miss"}">${t.cache === "HIT" ? "✓ " : ""}${esc(t.cache)}</span><span></span>
-        <span class="params">${esc(new URLSearchParams(t.params).toString())}</span></div>`).join("")}</div>`);
+        <span class="params">${esc(new URLSearchParams(t.args).toString())}</span></div>`).join("")}</div>`);
     }
     let text = this.text;
     if (this.resumeAt !== null && this.resumeAt < text.length) text = text.slice(0, this.resumeAt) + MARK + text.slice(this.resumeAt);
@@ -476,7 +486,7 @@ function showLens(text) {
   $("#lens").innerHTML = `<p class="obs-empty">${esc(text)}</p>`;
 }
 
-// XLEN per stream, one sample per refresh, for the sparkline.
+// XLEN per task, one sample per refresh, for the sparkline.
 const xlenHistory = {};
 const RUN_STATUS = {
   running: ["running", "●"], finished: ["good", ICONS.good],
@@ -535,7 +545,7 @@ function gauge(m) {
 async function refreshLens() {
   const pane = panes[focus];
   if (!pane || pane.closed) return;
-  const path = `/api/lens${pane.streamId ? `?stream_id=${pane.streamId}` : ""}`;
+  const path = `/api/lens${pane.taskId ? `?task_id=${pane.taskId}` : ""}`;
   const r = await api(pane, "GET", path, null, { log: false }).catch(() => null);
   if (!r || pane.closed || focus !== pane.device) return;
   const dot = $("#lens-refresh");
@@ -546,7 +556,7 @@ async function refreshLens() {
   }
   $("#lens-subject").textContent = r.data.subject;
   let history = null;
-  const id = r.data.stream_id;
+  const id = r.data.task_id;
   const xlen = r.data.keys.find((k) => k.type === "Stream")?.fields?.XLEN;
   if (id && xlen != null) {
     history = xlenHistory[id] ??= [];
@@ -581,7 +591,7 @@ const CONTROLS = [
   { step: "4", label: "Open on phone", run: async () => {
     panes.phone.handle = laptop().handle;
     const phone = await show("phone");
-    if (!phone.streamId) phone.say("warning", "No active run", "Start one on the laptop; the phone finds it within a few seconds.");
+    if (!phone.taskId) phone.say("warning", "No active run", "Start one on the laptop; the phone finds it within a few seconds.");
   } },
   { step: "5", label: "Be Sam", run: async () => (await show("sam")).send(laptop().service(), laptop().prompt()) },
   { step: "6", label: "Ask again ×6", run: onLaptop((p) => p.spam()) },

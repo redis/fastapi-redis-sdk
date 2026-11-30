@@ -20,7 +20,9 @@ MODEL_SCOPE = "model-runs"
 # Keeps the app under the free database's 100 operations a second.
 GLOBAL_RATE = "1200/minute"
 
-# The stream clocks are REDIS_STREAM_* settings, set in main.py.
+# The stream and task clocks are REDIS_STREAM_* and REDIS_TASK_* settings, set
+# in main.py.
 
-# Sessions need Redis 8.0.  Streams detect their own support.
+# Sessions need Redis 8.0.  Streams and tasks need 7.4, as the SDK does.
 SESSIONS_MIN_VERSION = (8, 0, 0)
+STREAMS_MIN_VERSION = (7, 4, 0)
