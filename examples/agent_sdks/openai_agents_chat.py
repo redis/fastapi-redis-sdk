@@ -36,15 +36,8 @@ from agents import Agent, Runner, function_tool
 from fastapi import FastAPI, Request, Response
 from openai.types.responses import ResponseTextDeltaEvent
 
-from redis_fastapi import (
-    FastAPIRedis,
-    Message,
-    Part,
-    Task,
-    TaskRequest,
-    TasksDep,
-    TaskWriter,
-)
+from redis_fastapi import FastAPIRedis, TaskRequest, TasksDep, TaskWriter
+from redis_fastapi.a2a import Message, Part, Task
 
 P99_SECONDS = {"checkout": 2.3, "search": 0.4, "login": 0.2}
 

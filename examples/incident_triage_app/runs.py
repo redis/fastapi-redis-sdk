@@ -5,13 +5,20 @@ device finds it.  The SDK keeps only the task itself, so this app keeps the
 pointer to each engineer's current task: one key, claimed when a run starts
 and freed when it ends.  ``Tasks.get_task()`` tells a stale claim from a live
 one.
+
+The start route checks only what needs no task: the session, the quota, and
+whether the engineer's slot looks free.  ``send()`` then creates the task and
+starts its producer at once.  What concerns the task is checked inside the
+producer, which runs once per task however often the start is retried: it
+claims the slot, and refuses with ``reject()`` if another run took it; then
+it asks for the model budget and chooses the planner.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import uuid
+from functools import partial
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -35,8 +42,7 @@ from examples.incident_triage_app.planner import (
 from examples.incident_triage_app.session import by_subject, subject_of
 from redis_fastapi import (
     AsyncRedisDep,
-    Message,
-    Part,
+    RateLimitBackend,
     RateLimitBackendDep,
     TaskNotCancelable,
     TaskRequest,
@@ -47,6 +53,7 @@ from redis_fastapi import (
     rate_limit,
     session_expiry,
 )
+from redis_fastapi.a2a import Message, Part
 
 router = APIRouter(prefix="/api", tags=["runs"])
 logger = logging.getLogger(__name__)
@@ -60,7 +67,8 @@ run_quota = rate_limit(
 )
 
 # Compare-and-set and compare-and-delete on the pointer.  Scripts, so they
-# run on every Redis the SDK supports.
+# run on every Redis the SDK supports.  The pointer holds "<taskId>
+# <messageId>"; _FREE compares the task ID alone.
 _SWAP = """
 if redis.call('GET', KEYS[1]) == ARGV[1] then
   return redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
@@ -68,7 +76,10 @@ end
 return false
 """
 _FREE = """
-if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
+local held = redis.call('GET', KEYS[1])
+if held and string.sub(held, 1, #ARGV[1] + 1) == ARGV[1] .. ' ' then
+  return redis.call('DEL', KEYS[1])
+end
 return 0
 """
 
@@ -83,8 +94,21 @@ def _context(subject: str) -> str:
 
 
 def _current(subject: str) -> str:
-    """The key naming the engineer's current task."""
+    """The key naming the engineer's current task.
+
+    Its value is ``"<taskId> <messageId>"``: the task, and the message that
+    started it, by which a retried start knows its own run.
+    """
     return f"{get_settings().prefix}:triage-current:{subject}"
+
+
+async def _holder(redis: Any, subject: str) -> tuple[str, str] | None:
+    """The task that holds the engineer's slot, and the message that started it."""
+    held = text(await redis.get(_current(subject)))
+    if held is None:
+        return None
+    task_id, _, message_id = held.partition(" ")
+    return task_id, message_id
 
 
 async def _run_over(tasks: Tasks, subject: str, task_id: str) -> bool:
@@ -96,34 +120,103 @@ async def _run_over(tasks: Tasks, subject: str, task_id: str) -> bool:
     return task is None or task.status.state.terminal
 
 
-async def _claim(redis: Any, tasks: Tasks, subject: str, task_id: str) -> None:
-    """Make *task_id* the engineer's current task, or answer 409.
+async def _busy(redis: Any, tasks: Tasks, subject: str, message_id: str) -> bool:
+    """Whether another run of the engineer's is going on.  A look, not a claim.
 
-    Called after the task's send(), so a claim always names a task that
+    The start route asks, so that a busy start gets its 409 before any task
+    exists.  Two starts at the same instant can both pass; the producer's
+    claim then lets one through.  A retried start names the message of the
+    run that holds the slot, and passes: ``send()`` finds its task.
+    """
+    holder = await _holder(redis, subject)
+    if holder is None or holder[1] == message_id:
+        return False
+    return not await _run_over(tasks, subject, holder[0])
+
+
+async def _claim(
+    redis: Any, tasks: Tasks, subject: str, task_id: str, message_id: str
+) -> bool:
+    """Make *task_id* the engineer's current task.  ``False``: another run has it.
+
+    Called by the task's own producer, so a claim always names a task that
     exists.  A claim whose task ended without freeing it - its process died -
     is taken over.
     """
     key = _current(subject)
+    claim = f"{task_id} {message_id}"
     lifetime = get_settings().task_max_lifetime
-    if await redis.set(key, task_id, nx=True, ex=lifetime):
-        return
-    holder = await redis.get(key)
-    if holder is None:  # released a moment ago: try once more
-        if await redis.set(key, task_id, nx=True, ex=lifetime):
-            return
-        holder = await redis.get(key)
-    holder = text(holder)
-    if holder == task_id:
-        return
-    if holder is not None and await _run_over(tasks, subject, holder):
+    if await redis.set(key, claim, nx=True, ex=lifetime):
+        return True
+    held = text(await redis.get(key))
+    if held is None:  # released a moment ago: try once more
+        if await redis.set(key, claim, nx=True, ex=lifetime):
+            return True
+        held = text(await redis.get(key))
+    if held == claim:
+        return True
+    if held is not None and await _run_over(tasks, subject, held.partition(" ")[0]):
         # Only while the stale claim still holds: a concurrent start wins once.
-        if await redis.eval(_SWAP, 1, key, holder, task_id, lifetime):
-            return
-    raise HTTPException(409, "A triage run is already active")
+        if await redis.eval(_SWAP, 1, key, held, claim, lifetime):
+            return True
+    return False
 
 
 async def _release(redis: Any, subject: str, task_id: str) -> None:
     await redis.eval(_FREE, 1, _current(subject), task_id)
+
+
+async def _choose_planner(limits: RateLimitBackend) -> tuple[Planner, str | None]:
+    """The planner for a new run, and a note for the engineer if it is a fallback.
+
+    The model planner costs one slot of the daily budget.  With the budget
+    spent, or not to be had because Redis did not answer, the scripted
+    planner writes the report: a run is not refused for want of a model.
+    """
+    if not model_configured():
+        return SCRIPTED, None
+    try:
+        budget = await limits.hit(
+            "all",
+            limit=MODEL_LIMIT,
+            window=MODEL_WINDOW,
+            scope=MODEL_SCOPE,
+            fail_closed=True,
+        )
+    except Exception:
+        logger.warning("Could not ask for the model budget", exc_info=True)
+        return SCRIPTED, "The model budget could not be checked; using the script"
+    if budget.allowed:
+        return MODEL_PLANNER, None
+    return SCRIPTED, f"Daily model budget spent; back in {budget.retry_after} s"
+
+
+async def _triage(
+    task: TaskWriter,
+    request: TaskRequest,
+    *,
+    body: TriageRequest,
+    subject: str,
+    redis: Any,
+    tasks: Tasks,
+    limits: RateLimitBackend,
+) -> None:
+    """The producer of one run: claim the slot, choose the planner, run it.
+
+    It runs once per task: a retried start has the same message ID, finds
+    the same task, and starts no second producer.  So there is no second
+    claim and no second budget slot.
+    """
+    message_id = request.message.message_id
+    if not await _claim(redis, tasks, subject, task.task_id, message_id):
+        task.reject([Part(text="A triage run is already active")])
+        return
+    try:
+        planner, note = await _choose_planner(limits)
+        await task.status([Part(data={"type": "planner", "name": planner.name})])
+        await run_planner(planner, body, task, note)
+    finally:
+        await _release(redis, subject, task.task_id)
 
 
 @router.post(
@@ -139,70 +232,28 @@ async def start(
     redis: AsyncRedisDep,
     subject: str = Depends(subject_of),
 ) -> dict[str, str]:
-    # send() creates the task and starts the producer at once, so the producer
-    # first waits here for its planner: the route still has to claim the
-    # engineer's slot and ask for the model budget.
-    plan: asyncio.Future[tuple[Planner, str | None]] = (
-        asyncio.get_running_loop().create_future()
-    )
+    message_id = body.message_id or uuid.uuid4().hex
+    # A look at the slot, so a busy start gets 409 and creates no task.  The
+    # producer's claim is what holds: see _busy().
+    if await _busy(redis, tasks, subject, message_id):
+        raise HTTPException(409, "A triage run is already active")
 
-    async def produce(task: TaskWriter, request: TaskRequest) -> None:
-        try:
-            planner, note = await plan
-            await run_planner(planner, body, task, note)
-        finally:
-            await _release(redis, subject, task.task_id)
-
-    # A retried start has the same message ID and finds the same task with
-    # created=False: no second producer, no second claim, no second budget
-    # slot.  A second run while one goes on is cancelled and gets 409, before
-    # any budget is spent.
-    message = Message(
-        message_id=body.message_id or uuid.uuid4().hex, parts=[Part(text=body.prompt)]
+    produce = partial(
+        _triage, body=body, subject=subject, redis=redis, tasks=tasks, limits=limits
     )
+    message = Message(message_id=message_id, parts=[Part(text=body.prompt)])
     sent = await tasks.send(produce, message, context_id=_context(subject))
-    if not sent.created:
-        return {"task_id": sent.task_id}
-    planner = SCRIPTED
-    note = None
-    try:
-        await _claim(redis, tasks, subject, sent.task_id)
-        if model_configured():
-            budget = await limits.hit(
-                "all",
-                limit=MODEL_LIMIT,
-                window=MODEL_WINDOW,
-                scope=MODEL_SCOPE,
-                fail_closed=True,
-            )
-            if budget.allowed:
-                planner = MODEL_PLANNER
-            else:
-                note = f"Daily model budget spent; back in {budget.retry_after} s"
-    except BaseException:
-        # No planner will run: cancel the task, which stops the producer.
-        # It frees its own claim, and never another task's.  A Redis failure
-        # that got us here may fail the cancel too; the producer is stopped
-        # whatever happens, and the first error is the one raised.
-        try:
-            await tasks.cancel(sent.task_id)
-        except Exception:
-            logger.warning("Could not end task %s", sent.task_id, exc_info=True)
-        finally:
-            plan.cancel()
-        raise
-    plan.set_result((planner, note))
-    return {"task_id": sent.task_id, "planner": planner.name}
+    return {"task_id": sent.task_id}
 
 
 @router.get("/triage/runs/active")
 async def active(
     redis: AsyncRedisDep, tasks: TasksDep, subject: str = Depends(subject_of)
 ) -> dict[str, str | None]:
-    current = text(await redis.get(_current(subject)))
-    if current is None or await _run_over(tasks, subject, current):
+    holder = await _holder(redis, subject)
+    if holder is None or await _run_over(tasks, subject, holder[0]):
         return {"task_id": None}
-    return {"task_id": current}
+    return {"task_id": holder[0]}
 
 
 def text(value: Any) -> str | None:

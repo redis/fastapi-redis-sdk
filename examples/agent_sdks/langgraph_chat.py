@@ -56,15 +56,8 @@ from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 from langgraph.types import Command, interrupt
 
-from redis_fastapi import (
-    FastAPIRedis,
-    Message,
-    Part,
-    Task,
-    TaskRequest,
-    TasksDep,
-    TaskWriter,
-)
+from redis_fastapi import FastAPIRedis, TaskRequest, TasksDep, TaskWriter
+from redis_fastapi.a2a import Message, Part, Task
 
 P99_SECONDS = {"checkout": 2.3, "search": 0.4, "login": 0.2}
 

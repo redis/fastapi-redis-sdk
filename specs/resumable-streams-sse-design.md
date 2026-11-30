@@ -548,7 +548,7 @@ requires.
 
 ## B4. Lifecycle
 
-**States.** The scripts below are the only writers of `state`:
+**States.** The scripts below are the only writers of `state`[^no-lua]:
 
 ```
 SUBMITTED ─▶ WORKING ─▶ COMPLETED | FAILED | CANCELED | REJECTED
@@ -728,7 +728,7 @@ class TaskWriter:
 - How `fn` finishes sets the state: return → `COMPLETED`; return after
   `require_input()` / `require_auth()` → that interrupted state; after
   `reject()` → `REJECTED`; an exception → `FAILED`, with a generic message
-  and `metadata.code`; cancelled → `CANCELED`.
+  and `metadata.code`[^masked]; cancelled → `CANCELED`.
 - Limits: `task_max_events` entries and `task_max_event_bytes` per entry,
   as today.
 
@@ -793,6 +793,110 @@ That part is O(entries), and only runs when asked for.
 **Shutdown.** As in the run design: refuse new sends, wait for in-flight
 ones, yield once, cancel the producers, give them the grace period to write
 `CANCELED`, close the pool.
+
+[^no-lua]: The implementation uses no Lua script. We want to avoid Lua in
+    this feature, and none of the goals in B1 needs it; the scripts in this
+    section were one way to meet them.
+
+    Why we avoid Lua:
+
+    - **It costs more on the server.** Every call pays for the Lua
+      interpreter, and the engine holds memory of its own. A script that
+      runs away blocks the server and is hard to stop: once it has written,
+      it cannot be killed short of shutting the server down.
+    - **It does not roll back.** A script is not a transaction that can be
+      undone. If it fails halfway, the writes it already made stay.
+    - **Versions can drift.** The script the SDK ships and the script
+      loaded on the server are two things, and they can differ. The result
+      then depends on which one ran.
+    - **It complicates Cluster and other deployments.** A script must name
+      every key, all in one slot, and one that writes runs only on the
+      primary. Active-Active (CRDT) databases restrict what a script may
+      do. Some proxies, such as Twemproxy and Envoy, support scripting only
+      in part or not at all.
+    - **It is hard to operate.** A script is hard to debug, and a slow one
+      is hard to diagnose. The Lua engine is one more attack surface.
+    - **It moves business logic into the database.** What happens then
+      depends on what the server has loaded, and not on the code the
+      application runs.
+    - **It can usually be avoided.** Often one command does the job, such
+      as a conditional write or an expiry on a field. Where none does, a
+      different design may remove the need for the check.
+
+    The aim is not to swap each script for something equivalent, but not to
+    need one. Here that took a change of design in two places: events are
+    written with no check, because the keepalive already stops a producer
+    whose task ended, and a lease replaces the comparison of clocks in
+    `get_task()`. What remained, a write that depends on a read, is a
+    transaction.
+
+    The implementation meets the goals of B1 with plain Redis commands:
+
+    - **Goals 2, 4 and 5** (a retried send starts no second producer; a
+      terminal state never changes; a task can pause and continue). A send,
+      a continuation and every change of state is a `WATCH`, `MULTI`, `EXEC`
+      transaction. It reads the keys its decision rests on, and Redis drops
+      it if one of them changed in between; the SDK then looks again. The
+      checks are the ones the scripts make, in the same order.
+    - **Goal 3** (a cancel stops a producer in another process). The
+      keepalive reads the status once per heartbeat, as this section
+      already says, and stops the producer.
+    - **Goal 6** (a dead producer is detected without readers writing).
+      Unchanged: each reader decides on its own reads.
+    - **Goal 7** (status is O(1)). `get_task()` is one `HMGET`. The
+      keepalive renews a field of the status hash each heartbeat, and Redis
+      expires it after `task_silence_timeout`, so a working task without
+      the field has lost its producer. This replaces the read-only script
+      and its use of `TIME`.
+    - **Goal 8** (Redis 7.4+). Every command used is in 7.4, the field
+      expiry (`HPEXPIRE`) included.
+
+    Three things in this section's text are done differently, and no goal
+    depends on them:
+
+    - `artifact()`, `message()`, `status()` and the pings are one plain
+      `XADD` each, with no check of the state or the owner. A write can land
+      after a cancel from another process for up to one heartbeat; it comes
+      after the terminal state, where no reader looks.
+    - `status()` writes an event and does not change the status hash, so
+      `get_task()` shows the state and not the latest progress message.
+    - `TaskEnded` does not exist: a producer whose task ended is stopped by
+      a cancel, not by an error from its next write.
+
+    The guides describe the feature as implemented: `docs/guide/tasks.md`
+    and `docs/guide/architecture.md`.
+
+[^masked]: The code is always `producer_error`, and the message is always
+    "The agent failed.". Nothing is read from the exception: not its text,
+    and not a `code` attribute it may have. The exception is logged on the
+    server. We decided this on 2026-11-25.
+
+    Why the SDK masks the cause:
+
+    - **An exception can hold what a client must not see.** A provider's
+      error carries codes such as `insufficient_quota` or `invalid_api_key`.
+      An earlier version sent any exception's string `code` attribute to
+      readers, so such a code reached every client of the task.
+    - **The update is stored.** It is an entry of the task's stream, so
+      everyone who reads the task later gets it as well.
+    - **The SDK cannot judge the detail.** It does not know which part of a
+      failure is safe to show, or useful to the user. So it shows none.
+    - **It is what comparable systems do.** We read the documentation of
+      five on that day. None forwards an exception's own attributes to
+      clients by default. The Vercel AI SDK masks errors by default and
+      lets the server supply the text. OpenAI's Responses API sends codes
+      from its own list. A2A and MCP carry the reason in a message that the
+      agent or the server writes. LangGraph's run object has no error
+      field. The check was of documentation only, and partial for OpenAI,
+      LangGraph and A2A.
+
+    Telling the user why a task failed is the application's job. A producer
+    that wants its readers to know catches the error, writes a `message()`
+    or a `status()` in its own words, and then lets the task fail; or it
+    ends the task with `reject()`, whose message is part of the final
+    state. The writer therefore has no `fail(code=...)`, and the SDK
+    exports no exception that carries a code to clients: either would give
+    failure detail a way out again.
 
 ## B5. API
 

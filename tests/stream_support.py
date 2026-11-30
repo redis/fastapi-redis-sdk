@@ -1,4 +1,4 @@
-"""Real-Redis fixtures and bounded transaction synchronization for stream tests.
+"""Real-Redis fixtures for stream tests.
 
 ``stream_case`` runs a test once per topology: standalone at ``REDIS_URL``,
 and an OSS Cluster, a Redis Enterprise database or a Sentinel-managed primary
@@ -22,7 +22,6 @@ import asyncio
 import os
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
-from contextlib import contextmanager
 from functools import partial
 from typing import Any
 
@@ -300,55 +299,3 @@ def lose_reply(monkeypatch: pytest.MonkeyPatch) -> Callable[[bytes], dict[str, i
         return sends
 
     return arm
-
-
-class _PipelineGate:
-    def __init__(self, pipe: Any, gate: dict[str, Any]) -> None:
-        self.pipe = pipe
-        self.gate = gate
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self.pipe, name)
-
-    async def __aenter__(self) -> _PipelineGate:
-        await self.pipe.__aenter__()
-        return self
-
-    async def __aexit__(self, *args: Any) -> Any:
-        return await self.pipe.__aexit__(*args)
-
-    async def execute(self, *args: Any, **kwargs: Any) -> Any:
-        if self.gate["remaining"]:
-            self.gate["remaining"] -= 1
-            if not self.gate["remaining"]:
-                self.gate["entered"].set()
-            await asyncio.wait_for(self.gate["release"].wait(), 3)
-        return await self.pipe.execute(*args, **kwargs)
-
-
-@contextmanager
-def gated_exec(
-    client: Any, monkeypatch: pytest.MonkeyPatch, count: int = 1
-) -> Iterator[dict[str, Any]]:
-    """Pause *client*'s next *count* pipelines before EXEC; Redis is untouched.
-
-    ``gate["entered"]`` is set once the last of them is waiting; set
-    ``gate["release"]`` to let them run.
-    """
-    original = type(client).pipeline
-    gate: dict[str, Any] = {
-        "remaining": count,
-        "entered": asyncio.Event(),
-        "release": asyncio.Event(),
-    }
-
-    def pipeline(instance: Any, *args: Any, **kwargs: Any) -> Any:
-        pipe = original(instance, *args, **kwargs)
-        return _PipelineGate(pipe, gate) if instance is client else pipe
-
-    with monkeypatch.context() as patch:
-        patch.setattr(type(client), "pipeline", pipeline)
-        try:
-            yield gate
-        finally:
-            gate["release"].set()

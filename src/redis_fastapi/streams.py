@@ -214,6 +214,23 @@ def encode_frame(event: SSEEvent) -> str:
     name longer than 128 characters - is not sent.  The reader cannot refuse
     an entry it did not write, so the event is logged and reduced to its
     ``id:``, if that is sound.
+
+    Why this is not ``fastapi.sse``: FastAPI ships an SSE encoder, and the
+    SDK keeps its own on purpose.  Do not replace this one without keeping
+    what follows.
+
+    - ``fastapi.sse.format_sse_event`` checks nothing.  An event name with a
+      line break goes out as it is, and adds lines to the frame.
+    - ``fastapi.sse.ServerSentEvent`` does check, by raising.  A reader
+      cannot raise in the middle of a response over an entry another
+      process wrote: it has to skip that entry and go on.
+    - FastAPI splits data with ``str.splitlines()``, which also breaks on
+      characters such as U+2028.  JSON may hold them, and the client joins
+      the pieces with ``\n``, so the data would arrive changed.  SSE knows
+      only CR, LF and CRLF as line ends, and this splits on those alone.
+    - ``EventSourceResponse`` pings on a timer of its own.  Here a ping
+      follows a read that returned nothing, so a ping means Redis answered
+      (see :meth:`RedisStreams.respond`).
     """
     event_id = event.id if _clean(event.id) else None
     if event.id is not None and event_id is None:

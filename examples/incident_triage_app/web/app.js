@@ -221,7 +221,8 @@ class Pane {
     if (r.status === 202) {
       this.closeStream();
       this.resetRun(prompt);
-      Object.assign(this, { taskId: r.data.task_id, planner: r.data.planner, running: true });
+      // The producer names its planner in a status update: see onEvent().
+      Object.assign(this, { taskId: r.data.task_id, planner: null, running: true });
       this.follow(null);
     } else if (r.status === 429) {
       this.startCountdown(Number(r.headers.get("retry-after") || 60));
@@ -281,9 +282,13 @@ class Pane {
       this.text = ev.artifactUpdate.append ? this.text + chunk : chunk;
     } else if (update) {
       const state = update.status.state;
-      if (TERMINAL.has(state)) this.finish(state, update.metadata?.redisFastapi ?? {});
-      else for (const part of update.status.message?.parts ?? []) {
+      const parts = update.status.message?.parts ?? [];
+      if (TERMINAL.has(state)) {
+        const said = parts.map((p) => p.text ?? "").join(" ").trim();
+        this.finish(state, update.metadata?.redisFastapi ?? {}, said);
+      } else for (const part of parts) {
         if (part.data?.type === "tool_result") this.tools.push(part.data);
+        else if (part.data?.type === "planner") this.planner = part.data.name;
         else if (part.text) this.statuses.push(part.text);
       }
     }
@@ -292,7 +297,10 @@ class Pane {
   }
 
   // A terminal state ends the task; why it failed is in the SDK's metadata.
-  finish(state, facts) {
+  // A refused run says why in its last message: two starts at the same
+  // instant both pass the route, and the producer of one refuses.  The next
+  // discover() brings the pane back to the run that goes on.
+  finish(state, facts, said = "") {
     this.closeStream();
     this.running = false;
     this.terminal = {
@@ -301,7 +309,7 @@ class Pane {
       TASK_STATE_FAILED: facts.lost
         ? { kind: "critical", text: "The agent stopped unexpectedly. Ask again to start a new run." }
         : { kind: "critical", text: `The run failed (${facts.code}).` },
-      TASK_STATE_REJECTED: { kind: "critical", text: "The agent refused the run." },
+      TASK_STATE_REJECTED: { kind: "warning", text: said ? `Refused: ${said}.` : "The agent refused the run." },
     }[state];
   }
 

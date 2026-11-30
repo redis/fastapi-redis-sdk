@@ -102,7 +102,8 @@ async def lens(
                 {"value": current_id, "TTL": await redis.ttl(current)},
             )
         )
-    task_id = task_id or current_id
+    # The pointer holds "<taskId> <messageId>".
+    task_id = task_id or (current_id.partition(" ")[0] if current_id else None)
     # get_task() is the access check: another engineer's task ID finds nothing.
     context = _context(subject)
     if task_id and await tasks.get_task(task_id, context_id=context):

@@ -27,9 +27,9 @@ src/redis_fastapi/       # Library source (single flat package)
   cache_backend.py       # CacheBackend (async) + SyncCacheBackend
   stream_backend.py      # StreamBackend: read any Redis Stream, resume from a cursor (Redis only)
   streams.py             # RedisStreams(StreamBackend): cursor, SSE framing, the response, setup
-  task_backend.py        # TaskBackend, TaskWriter, the Lua scripts: agent tasks (Redis only)
+  task_backend.py        # TaskBackend, TaskWriter, the watched transactions: agent tasks (Redis only)
   tasks.py               # Tasks(TaskBackend): the SSE response, setup
-  a2a.py                 # A2A v1.0 Pydantic models used by tasks
+  a2a.py                 # A2A v1.0 Pydantic models used by tasks; import them from here, not the root
   telemetry.py           # Optional OpenTelemetry instrumentation
   types.py               # Coder, KeyBuilder protocols
 tests/
@@ -183,8 +183,8 @@ one Redis Stream of A2A v1.0 events plus a status hash. The SDK implements
 A2A's data model only: no endpoints, no Agent Card, no push notifications.
 
 ```python
-from redis_fastapi import (FastAPIRedis, Message, Part, TaskRequest, TasksDep,
-                           TaskWriter)
+from redis_fastapi import FastAPIRedis, TaskRequest, TasksDep, TaskWriter
+from redis_fastapi.a2a import Message, Part
 
 FastAPIRedis(app).lifespan().streams().tasks()
 
@@ -213,8 +213,9 @@ async def events(context_id: str, task_id: str, request: Request, tasks: TasksDe
   exception `FAILED`, a cancel `CANCELED`; `require_input()`,
   `require_auth()` and `reject()` choose another state for a producer that
   then returns.
-- Lua scripts in `task_backend.py` make every status change. Do not write a task's
-  state any other way.
+- Watched transactions in `task_backend.py` make every status change. Do not
+  write a task's state any other way. An event is a plain `XADD`; the
+  keepalive stops a producer whose task ended and renews its lease.
 - `artifact()`, `message()` and `status()` are not retried: a second `XADD`
   could store the event twice.
 - Readers never write. A lost producer is reported by each reader and stored
@@ -223,6 +224,61 @@ async def events(context_id: str, task_id: str, request: Request, tasks: TasksDe
   the keys from the task ID alone.
 
 See `docs/guide/streams.md` and `docs/guide/tasks.md`.
+
+### Lua scripts are a last resort
+
+Avoid Lua scripts (`EVAL`, `EVALSHA`, `register_script`, Redis Functions).
+Use one only when either of these holds:
+
+- nothing else can meet the functional requirements;
+- every other way makes the feature much harder to use, or much slower.
+
+Before you reach for a script, try not to need one. The aim is not to
+replace a script with something equivalent:
+
+- **Look for one Redis command that does it.** Many have the condition
+  built in: `SET ... NX`, `XADD ... NOMKSTREAM`, `PEXPIRE ... LT`, an expiry
+  on a hash field (`HPEXPIRE`).
+- **Change the design so the check is not needed.** Agent tasks did this
+  twice. Events are written with no check, because the keepalive already
+  stops a producer whose task ended. And a lease that Redis expires
+  replaced a comparison of clocks in `get_task()`.
+
+Where a write still depends on a read, tasks use a watched transaction
+(`TaskBackend._watched()` in `task_backend.py`). That is a tool for what is
+left, not a recipe for turning scripts into transactions.
+
+When you do add a script, say in a comment beside it which of the two
+conditions holds and what you tried first.
+
+Why:
+
+- **It costs more on the server.** Every call pays for the Lua interpreter,
+  and the engine holds memory of its own. A script that runs away blocks the
+  server and is hard to stop.
+- **It does not roll back.** A script is not a transaction that can be
+  undone. If it fails halfway, the writes it already made stay.
+- **Versions can drift.** The script the SDK ships and the script loaded on
+  the server are two things, and they can differ.
+- **It complicates Cluster and other deployments.** A script must name every
+  key, all in one slot, and one that writes runs only on the primary.
+  Active-Active (CRDT) databases restrict scripts, and some proxies, such as
+  Twemproxy and Envoy, support them only in part or not at all.
+- **It is hard to operate.** A script is hard to debug, a slow one is hard to
+  diagnose, and the Lua engine is one more attack surface.
+- **It moves business logic into the database.** What happens then depends
+  on what the server has loaded, and not on the code the application runs.
+- **It can usually be avoided,** with one command or a different design.
+
+Two things to know:
+
+- The rate limiter has the package's one script: the window counter, used
+  only when the server lacks `INCREX` (before Redis 8.8). It meets the first
+  condition: no other way counts atomically on those servers.
+- Inside a watched transaction, use commands that take one key. redis-py's
+  async Cluster pipeline does not run a command that takes several keys,
+  such as `EXISTS` or `DEL`, while it watches; it returns the pipeline, which
+  is truthy, and sends nothing.
 
 ### Telemetry
 

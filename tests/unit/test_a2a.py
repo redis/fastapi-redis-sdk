@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from redis_fastapi import (
+from redis_fastapi.a2a import (
     Artifact,
     Message,
     Part,
@@ -472,3 +472,22 @@ class TestFastAPI:
                 }
             }
         ]
+
+
+class TestWhereTheModelsLive:
+    def test_the_package_root_exports_no_a2a_model(self) -> None:
+        # Names such as StreamResponse and Message read like Starlette's.
+        # They are imported from redis_fastapi.a2a, and the root holds the
+        # SDK's own names.
+        import redis_fastapi
+        from redis_fastapi import a2a
+
+        models = {
+            name
+            for name, value in vars(a2a).items()
+            if isinstance(value, type) and value.__module__ == a2a.__name__
+        }
+
+        assert {"Message", "Part", "Task", "TaskState", "StreamResponse"} <= models
+        assert not models & set(redis_fastapi.__all__)
+        assert not [name for name in models if hasattr(redis_fastapi, name)]

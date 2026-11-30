@@ -683,7 +683,7 @@ code. An application uses `Tasks`.
 | Method                                                                                                    | Purpose                                                                                                                                                                                                                                                         |
 |-----------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `await send(fn, message, *, context_id=None, task_id=None) -> SendResult`                                 | Start a task, or with `task_id` continue one that waits for input, and run `fn(task, request)` on it outside the request. A retried send with the same `message_id` starts nothing. Raises `TaskInvalidId`, `TaskNotFound`, `TaskNotInterrupted`, `TaskMessageConflict`, `TaskMessageTooLarge`, `StreamStoreError`. |
-| `await get_task(task_id, *, context_id=None, include_artifacts=False, history_length=0) -> Task \| None`  | The task's status, in one read-only script. `include_artifacts`, or a `history_length` other than `0` (`None` for all), also reads the stream once. **Warning:** that read has no bound and is not cached: each call reads and parses the whole task again, so do not poll with these arguments or let a client set them freely. `None` when there is no such task, or `context_id` names another context.                                 |
+| `await get_task(task_id, *, context_id=None, include_artifacts=False, history_length=0) -> Task \| None`  | The task's status, in one `HMGET`. `include_artifacts`, or a `history_length` other than `0` (`None` for all), also reads the stream once. **Warning:** that read has no bound and is not cached: each call reads and parses the whole task again, so do not poll with these arguments or let a client set them freely. `None` when there is no such task, or `context_id` names another context.                                 |
 | `await cancel(task_id, *, context_id=None) -> Task`                                                       | Set the task to `CANCELED` and stop its producer, in any process. Raises `TaskNotFound`, `TaskNotCancelable`.                                                                                                                                                   |
 | `await sse(task_id, *, context_id=None, request, deadline=None) -> Response`                              | An SSE response of A2A `StreamResponse` frames with no `event:` line. Ends at a terminal state; stays open at an interrupted one. The checks of `RedisStreams.sse()`, with `TaskNotFound` for a missing task.                                                 |
 | `await events(task_id, *, context_id=None, after=None, deadline=None, stop_at_interrupt=False) -> TaskEvents` | The same read as `sse()`, without HTTP. Every check runs at the `await`. Returns an async iterator of parsed `StreamResponse` that is also an async context manager. Takes a reader slot until it ends or is closed. |
@@ -704,7 +704,7 @@ missing task, with no Redis call.
 | `require_input(message)`, `require_auth(message)`                                                | Set the task to `INPUT_REQUIRED` or `AUTH_REQUIRED` once the producer returns.                                                                       |
 | `reject(message)`                                                                                | End the task as `REJECTED` once the producer returns.                                                                                                |
 
-The three writes raise `TaskEnded`, `TaskExpired`, `ValueError` (an event
+The three writes raise `TaskExpired`, `ValueError` (an event
 over `task_max_event_bytes`, or more than `task_max_events` events) and
 `StreamStoreError`. They are not retried.
 
@@ -717,7 +717,12 @@ over `task_max_event_bytes`, or more than `task_max_events` events) and
 | `TaskRequest` | `task_id`, `context_id`, `message` (the user's message), `continuation` (`True` when it continues a waiting task).  |
 
 The A2A models are Pydantic models with snake_case fields and A2A's camelCase
-JSON; `to_json()` returns that JSON with unset fields left out.
+JSON; `to_json()` returns that JSON with unset fields left out. Import them
+from `redis_fastapi.a2a`, not from the package root:
+
+```python
+from redis_fastapi.a2a import Message, Part, TaskState
+```
 
 | Model                     | Fields                                                                                             |
 |---------------------------|----------------------------------------------------------------------------------------------------|
@@ -754,7 +759,6 @@ StreamError
     ├── TaskMessageConflict    409  the messageId belongs to another task in the context
     ├── TaskMessageTooLarge    413  the message does not fit in one task event (also a ValueError)
     ├── TaskInvalidId          422  a malformed ID, or IDs that disagree (also a ValueError)
-    ├── TaskEnded              409  inside a producer: the task no longer accepts its writes
     └── TaskExpired            404  inside a producer: the task outlived task_max_lifetime
 ```
 
@@ -782,5 +786,4 @@ Each class carries its `status_code` and a stable `code`. The handler
 | `TaskMessageConflict`      | `task_message_conflict`      |
 | `TaskMessageTooLarge`      | `task_message_too_large`     |
 | `TaskInvalidId`            | `invalid_task_id`            |
-| `TaskEnded`                | `task_ended`                 |
 | `TaskExpired`              | `task_expired`               |

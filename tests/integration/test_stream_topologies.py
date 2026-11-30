@@ -21,7 +21,6 @@ from redis.asyncio import Redis, RedisCluster
 from redis.crc import key_slot
 
 from redis_fastapi import (
-    Part,
     RedisStreams,
     StreamCapacityExceeded,
     StreamCursorAhead,
@@ -31,11 +30,12 @@ from redis_fastapi import (
     StreamTick,
     StreamWrongType,
     TaskNotCancelable,
+    TaskNotFound,
     TaskRequest,
     Tasks,
-    TaskState,
     TaskWriter,
 )
+from redis_fastapi.a2a import Part, TaskState
 from redis_fastapi.deps import _PoolState
 from redis_fastapi.task_backend import _task_keys, context_of
 from tests.conftest import REDIS_URL, requires_redis
@@ -386,7 +386,7 @@ async def test_a_task_write_whose_reply_is_lost_stores_one_entry(
 
     async def produce(task: TaskWriter, _: TaskRequest) -> None:
         once = [Part(text="written-once")]
-        wire = lose_reply(b"EVALSHA")
+        wire = lose_reply(b"XADD")
         try:
             if write == "artifact":
                 await task.artifact("answer", once)
@@ -442,8 +442,8 @@ async def test_the_default_cluster_client_sends_a_lost_write_again(
 
 
 async def test_a_task_runs_its_whole_life(stream_case: Case) -> None:
-    # Every task script, the read-only status script included, and the
-    # keepalive's status check, on the topology's own client.
+    # Every task transaction, write and status read, and the keepalive's
+    # lease renewal, on the topology's own client.
     streams, client, _ = stream_case
     tasks = Tasks(streams, lambda: client)
 
@@ -500,7 +500,13 @@ async def test_a_task_runs_its_whole_life(stream_case: Case) -> None:
         status = await tasks.get_task(running.task_id)
         assert status is not None and status.status.state is TaskState.CANCELED
 
-        # A context's keys share one slot, so the scripts run on Cluster.
+        # A state change finds a task whose stream is gone, on every client.
+        orphan = await tasks.send(waits, user_message(), context_id="chat-1")
+        await client.delete(_task_keys("chat-1", orphan.task_id)[0])
+        with pytest.raises(TaskNotFound):
+            await tasks.cancel(orphan.task_id)
+
+        # A context's keys share one slot, so the transactions run on Cluster.
         keys = [k async for k in client.scan_iter(match="*:a2a:{chat-1}:*")]
         assert len({key_slot(k.encode()) for k in keys}) == 1 and len(keys) >= 6
     finally:

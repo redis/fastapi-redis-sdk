@@ -30,22 +30,14 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import NoPermissionError
 from starlette.websockets import WebSocketDisconnect
 
-from redis_fastapi import Artifact as A2AArtifact
 from redis_fastapi import (
     FastAPIRedis,
-    Message,
-    Part,
     RedisStreams,
-    Role,
     SendResult,
     StreamCapacityExceeded,
     StreamCursorAhead,
     StreamInvalidCursor,
-    StreamResponse,
     StreamStoreError,
-    Task,
-    TaskArtifactUpdateEvent,
-    TaskEnded,
     TaskInvalidId,
     TaskMessageConflict,
     TaskNotCancelable,
@@ -54,8 +46,17 @@ from redis_fastapi import (
     TaskRequest,
     Tasks,
     TasksDep,
-    TaskState,
     TaskWriter,
+)
+from redis_fastapi.a2a import Artifact as A2AArtifact
+from redis_fastapi.a2a import (
+    Message,
+    Part,
+    Role,
+    StreamResponse,
+    Task,
+    TaskArtifactUpdateEvent,
+    TaskState,
 )
 from redis_fastapi.task_backend import EVENT_PING, context_of
 from tests.conftest import REDIS_URL, about, aexpire_now, requires_redis
@@ -72,7 +73,7 @@ from tests.task_support import (
     settled,
     shutdown_grace,
     start_again,
-    tap_script,
+    tap_change,
     user_message,
     write_ping,
 )
@@ -290,7 +291,8 @@ async def completed(tasks: Tasks, context_id: str = "chat-1") -> SendResult:
 def commands(*clients: Any) -> Iterator[dict[str, Any]]:
     """Record the commands *clients* send, and fail them while ``down`` is set.
 
-    Yields ``{"sent": [...], "down": False}``.  Pipelines are not covered.
+    Yields ``{"sent": [...], "down": False}``.  A pipeline's commands are not
+    recorded, but no pipeline can be made while ``down`` is set.
     """
     control: dict[str, Any] = {"sent": [], "down": False}
 
@@ -303,13 +305,23 @@ def commands(*clients: Any) -> Iterator[dict[str, Any]]:
 
         return execute_command
 
+    def wrap_pipeline(original: Any) -> Any:
+        def pipeline(*args: Any, **options: Any) -> Any:
+            if control["down"]:
+                raise RedisConnectionError("Redis is down")
+            return original(*args, **options)
+
+        return pipeline
+
     for client in clients:
         client.execute_command = wrap(client.execute_command)
+        client.pipeline = wrap_pipeline(client.pipeline)
     try:
         yield control
     finally:
         for client in clients:
             del client.execute_command
+            del client.pipeline
 
 
 # ---------------------------------------------------------------------------
@@ -446,7 +458,7 @@ class TestSend:
         assert len(held.requests) == 1
         assert states(events) == ["WORKING", "COMPLETED"]
 
-    async def test_a_lost_script_reply_still_counts_as_created(
+    async def test_a_lost_reply_still_counts_as_created(
         self, tasks: Tasks, client: Any
     ) -> None:
         runs: list[TaskRequest] = []
@@ -454,7 +466,7 @@ class TestSend:
         async def producer(task: TaskWriter, request: TaskRequest) -> None:
             runs.append(request)
 
-        with tap_script(client, "send_new", lose=1) as tap:
+        with tap_change(client, "send_new", lose=1) as tap:
             result = await tasks.send(producer, user_message(), context_id="chat-1")
         await read_all(tasks, result.task_id)
 
@@ -472,7 +484,7 @@ class TestSend:
     ) -> None:
         waiting = await interrupted(tasks)
 
-        with tap_script(client, "send_continue", lose=1) as tap:
+        with tap_change(client, "send_continue", lose=1) as tap:
             result = await tasks.send(hello, user_message(), task_id=waiting.task_id)
         await read_all(tasks, result.task_id)
 
@@ -493,7 +505,7 @@ class TestSend:
         message = user_message()
         never = Counted()
 
-        with tap_script(client, "send_new", lose=3):
+        with tap_change(client, "send_new", lose=3):
             with pytest.raises(StreamStoreError):
                 await tasks.send(never, message, context_id="chat-1")
 
@@ -525,7 +537,7 @@ class TestContinue:
     async def test_a_task_with_no_lifetime_left_is_not_continued(
         self, tasks: Tasks, client: Any
     ) -> None:
-        # The script reads the stream's TTL before it writes.  Without one it
+        # The send reads the stream's TTL before it writes.  Without one it
         # cannot date the message key, so it must stop with nothing written.
         waiting = await interrupted(tasks)
         stream, _ = keys_of(waiting.task_id)
@@ -769,8 +781,8 @@ class TestOwnership:
     ) -> None:
         # The first producer's interrupt reaches Redis, but its reply is
         # lost.  Before it retries, the user answers and a second producer
-        # starts.  The retry, and anything else the first producer writes,
-        # must not touch the task.
+        # starts.  The retry, and any other state the first producer asks
+        # for, must not touch the task.
         earlier: list[TaskWriter] = []
 
         async def asks(task: TaskWriter, request: TaskRequest) -> None:
@@ -778,7 +790,7 @@ class TestOwnership:
             task.require_input([Part(text="Which region?")])
 
         held = Held(then=lambda task: task.artifact("answer", [Part(text="eu-1")]))
-        with tap_script(client, "transition", hold_reply=1) as tap:
+        with tap_change(client, "transition", hold_reply=1) as tap:
             result = await tasks.send(asks, user_message(), context_id="chat-1")
             await asyncio.wait_for(tap.entered.wait(), 3)
             first_owner = (await stored(client, result.task_id))["owner"]
@@ -789,15 +801,9 @@ class TestOwnership:
 
             tap.release.set()
             await producer_ended(earlier[0])
-            retried = [call[2] for call in tap.calls]
+            retried = [call["state"] for call in tap.calls]
 
         assert retried == ["TASK_STATE_INPUT_REQUIRED"] * 2
-        with pytest.raises(TaskEnded):
-            await earlier[0].artifact("answer", [Part(text="stale")])
-        with pytest.raises(TaskEnded):
-            await earlier[0].message([Part(text="stale")])
-        with pytest.raises(TaskEnded):
-            await earlier[0].status([Part(text="stale")])
         for state in (TaskState.FAILED, TaskState.COMPLETED, TaskState.INPUT_REQUIRED):
             change = await change_state(tasks, result.task_id, state, owner=first_owner)
             assert (change.result, change.state) == ("not_owner", "TASK_STATE_WORKING")
@@ -967,14 +973,14 @@ class TestStates:
         # The producer has returned and is about to write COMPLETED.  The
         # cancel must not interrupt that write, and the write must find the
         # task already ended.
-        with tap_script(client, "transition", hold_before=1) as tap:
+        with tap_change(client, "transition", hold_before=1) as tap:
             result = await tasks.send(_returns, user_message(), context_id="chat-1")
             await asyncio.wait_for(tap.entered.wait(), 3)
 
             task = await tasks.cancel(result.task_id)
             tap.release.set()
             await settled(tasks)
-            asked = [call[2] for call in tap.calls]
+            asked = [call["state"] for call in tap.calls]
 
         assert task.status.state is TaskState.CANCELED
         assert asked == ["TASK_STATE_COMPLETED", "TASK_STATE_CANCELED"]
@@ -1093,20 +1099,14 @@ class TestCancel:
             "CANCELED",
         ]
 
-    async def test_a_write_after_a_cancel_from_another_process_is_refused(
+    async def test_a_write_after_a_cancel_from_another_process_reaches_no_reader(
         self, tasks: Tasks, client: Any, process: Process
     ) -> None:
+        # A write checks nothing, so one that comes before the producer's
+        # next status check lands after the terminal state.  No reader goes
+        # that far, and the task stays cancelled.
         other, _ = process()
-        outcome: list[str] = []
-
-        async def write(task: TaskWriter) -> None:
-            try:
-                await task.artifact("answer", [Part(text="late")])
-            except TaskEnded:
-                outcome.append("refused")
-                raise
-
-        held = Held(then=write)
+        held = Held(then=lambda task: task.artifact("answer", [Part(text="late")]))
         result = await tasks.send(held, user_message(), context_id="chat-1")
         await held.started.wait()
 
@@ -1114,33 +1114,26 @@ class TestCancel:
         held.release.set()  # before the producer's next status check
         await settled(tasks)
 
-        assert outcome == ["refused"]
         assert kinds(await entries(client, result.task_id, pings=True)) == [
             "task",
             "WORKING",
             "CANCELED",
+            "artifact-update",
         ]
+        events = await read_all(tasks, result.task_id)
+        assert states(events) == ["WORKING", "CANCELED"]
+        assert all(event.artifact_update is None for event in events)
+        task = await tasks.get_task(result.task_id, include_artifacts=True)
+        assert task is not None and task.status.state is TaskState.CANCELED
+        assert not task.artifacts
+        assert await stored_state(client, result.task_id) == "CANCELED"
 
     async def test_a_cancel_from_another_process_stops_the_producer_in_a_heartbeat(
         self, tasks: Tasks, client: Any, process: Process
     ) -> None:
         # Waits one heartbeat.
         other, _ = process()
-        refused: list[str] = []
-
-        async def keep_writing(task: TaskWriter) -> None:
-            for write in (
-                lambda: task.artifact("answer", [Part(text="late")]),
-                lambda: task.message([Part(text="late")]),
-                lambda: task.status([Part(text="late")]),
-                lambda: write_ping(task),
-            ):
-                try:
-                    await write()
-                except TaskEnded:
-                    refused.append("refused")
-
-        held = Held(on_cancel=keep_writing)
+        held = Held()
         result = await tasks.send(held, user_message(), context_id="chat-1")
         await held.started.wait()
 
@@ -1154,7 +1147,6 @@ class TestCancel:
         # Within about one heartbeat.  The bound is loose, so a stalled CI
         # runner does not fail it; the wait_for above is the hard limit.
         assert waited < 2.5
-        assert refused == ["refused"] * 4
         raw = kinds(await entries(client, result.task_id, pings=True))
         assert raw[-1] == "CANCELED"
         assert raw.count("CANCELED") == 1
@@ -1167,7 +1159,7 @@ class TestCancel:
         result = await tasks.send(held, user_message(), context_id="chat-1")
         await held.started.wait()
 
-        with tap_script(client, "transition", lose=1) as tap:
+        with tap_change(client, "transition", lose=1) as tap:
             task = await tasks.cancel(result.task_id)
             cancels = len(tap.calls)
         await asyncio.wait_for(held.cancelled.wait(), 1)
@@ -1190,7 +1182,7 @@ class TestCancel:
         # completed by then: the retry must say so.
         result = await completed(tasks)
 
-        with tap_script(client, "transition", lose=1):
+        with tap_change(client, "transition", lose=1):
             with pytest.raises(TaskNotCancelable):
                 await tasks.cancel(result.task_id)
 
@@ -1209,10 +1201,10 @@ class TestRetriedWrites:
     async def test_a_retried_end_or_interrupt_adds_no_second_entry(
         self, producer: Any, state: str, tasks: Tasks, client: Any
     ) -> None:
-        with tap_script(client, "transition", lose=1) as tap:
+        with tap_change(client, "transition", lose=1) as tap:
             result = await tasks.send(producer, user_message(), context_id="chat-1")
             await settled(tasks)
-            asked = [call[2] for call in tap.calls]
+            asked = [call["state"] for call in tap.calls]
 
         assert asked == [f"TASK_STATE_{state}"] * 2
         raw = kinds(await entries(client, result.task_id, pings=True))
@@ -1232,13 +1224,13 @@ class TestRetriedWrites:
                 caught.append(exc)
                 raise
 
-        with tap_script(client, "transition", lose=1) as tap:
+        with tap_change(client, "write", lose=1) as tap:
             result = await tasks.send(producer, user_message(), context_id="chat-1")
             await settled(tasks)
-            asked = [call[2] for call in tap.calls]
+            writes = len(tap.calls)
 
         assert len(caught) == 1
-        assert asked == ["TASK_STATE_WORKING", "TASK_STATE_FAILED"]
+        assert writes == 1
         assert kinds(await entries(client, result.task_id)) == [
             "task",
             "WORKING",
@@ -1249,7 +1241,7 @@ class TestRetriedWrites:
     async def test_an_artifact_whose_reply_is_lost_is_not_retried(
         self, tasks: Tasks, client: Any
     ) -> None:
-        with tap_script(client, "write", lose=1) as tap:
+        with tap_change(client, "write", lose=1) as tap:
             result = await tasks.send(hello, user_message(), context_id="chat-1")
             await settled(tasks)
             writes = len(tap.calls)
@@ -1756,6 +1748,133 @@ class TestSSE:
 # ---------------------------------------------------------------------------
 
 
+async def _lease(client: Any, task_id: str) -> int:
+    """What is left of the producer's lease, in ms.  Negative: there is none."""
+    reply = await client.execute_command(
+        "HPTTL", keys_of(task_id)[1], "FIELDS", 1, "alive"
+    )
+    return int(reply[0])
+
+
+class TestLease:
+    """The ``alive`` field of the status hash: the producer's lease.
+
+    The fixture sets ``task_silence_timeout`` to 3 seconds.  No test here
+    waits for it: each sets the field's TTL itself.  Two wait one heartbeat.
+    """
+
+    async def test_a_working_task_holds_a_lease_of_the_silence_timeout(
+        self, tasks: Tasks, client: Any
+    ) -> None:
+        held = Held()
+        result = await tasks.send(held, user_message(), context_id="chat-1")
+        await held.started.wait()
+
+        assert 2000 < await _lease(client, result.task_id) <= 3000
+        assert (await stored(client, result.task_id))["alive"] == "1"
+
+    async def test_the_keepalive_renews_the_lease_each_heartbeat(
+        self, tasks: Tasks, client: Any
+    ) -> None:
+        # Waits one heartbeat, of one second.
+        held = Held()
+        result = await tasks.send(held, user_message(), context_id="chat-1")
+        await held.started.wait()
+        status = keys_of(result.task_id)[1]
+        await client.execute_command("HPEXPIRE", status, 1900, "FIELDS", 1, "alive")
+        assert await _lease(client, result.task_id) <= 1900
+
+        async def renewed() -> None:
+            while await _lease(client, result.task_id) <= 2000:
+                await asyncio.sleep(0.05)
+
+        await asyncio.wait_for(renewed(), 1.8)
+        assert 2000 < await _lease(client, result.task_id) <= 3000
+
+    async def test_a_write_does_not_touch_the_status(
+        self, tasks: Tasks, client: Any
+    ) -> None:
+        held = Held()
+        result = await tasks.send(held, user_message(), context_id="chat-1")
+        await held.started.wait()
+        before = await stored(client, result.task_id)
+        writer = held.writers[0]
+
+        with commands(client) as redis:
+            await writer.artifact("answer", [Part(text="1")])
+            await writer.message([Part(text="1")])
+            await writer.status([Part(text="1")])
+
+        assert redis["sent"] == ["XADD"] * 3
+        assert await stored(client, result.task_id) == before
+
+    async def test_an_expired_lease_reports_the_task_lost_until_the_next_heartbeat(
+        self, tasks: Tasks, client: Any
+    ) -> None:
+        # Waits one heartbeat, of one second.
+        held = Held()
+        result = await tasks.send(held, user_message(), context_id="chat-1")
+        await held.started.wait()
+        await aexpire_now(client, keys_of(result.task_id)[1], "alive")
+
+        task = await tasks.get_task(result.task_id)
+
+        assert task is not None and task.status.state is TaskState.FAILED
+        assert task.metadata == _LOST
+        # Nothing was stored: the producer was only stalled, and its
+        # keepalive takes the lease again.
+        assert await stored_state(client, result.task_id) == "WORKING"
+
+        async def recovered() -> Task:
+            while True:
+                found = await tasks.get_task(result.task_id)
+                assert found is not None
+                if found.status.state is TaskState.WORKING:
+                    return found
+                await asyncio.sleep(0.05)
+
+        task = await asyncio.wait_for(recovered(), 1.8)
+        assert task.metadata is None
+
+    @pytest.mark.parametrize("end", ["interrupt", "return", "cancel"])
+    async def test_a_task_with_no_producer_holds_no_lease(
+        self, end: str, tasks: Tasks, client: Any
+    ) -> None:
+        if end == "interrupt":
+            result = await interrupted(tasks)
+        elif end == "return":
+            result = await completed(tasks)
+        else:
+            held = Held()
+            result = await tasks.send(held, user_message(), context_id="chat-1")
+            await held.started.wait()
+            await tasks.cancel(result.task_id)
+
+        assert "alive" not in await stored(client, result.task_id)
+        task = await tasks.get_task(result.task_id)
+        assert task is not None and task.metadata is None
+        assert task.status.state is not TaskState.FAILED
+
+    async def test_a_continued_task_takes_a_new_lease(
+        self, tasks: Tasks, client: Any
+    ) -> None:
+        held = Held()
+
+        async def ask_then_hold(task: TaskWriter, request: TaskRequest) -> None:
+            if not request.continuation:
+                task.require_input([Part(text="Which region?")])
+                return
+            await held(task, request)
+
+        waiting = await interrupted(tasks, producer=ask_then_hold)
+        assert await _lease(client, waiting.task_id) < 0
+
+        await tasks.send(ask_then_hold, user_message("eu"), task_id=waiting.task_id)
+        await held.started.wait()
+
+        assert 2000 < await _lease(client, waiting.task_id) <= 3000
+
+
 @pytest.fixture()
 async def read_only_client(client: Any) -> AsyncIterator[Any]:
     """A client whose ACL user may not run a write command."""
@@ -1783,14 +1902,14 @@ class TestReaderAcl:
     ) -> None:
         # The commands the guide lists for a process that only serves task
         # readers: the stream reader's, two more for sse() and events(), and
-        # five more for get_task().
+        # one more for get_task().
         result = await completed(tasks)
         name = f"task-reader-{uuid.uuid4().hex[:8]}"
         await client.execute_command(
             "ACL", "SETUSER", name, "on", ">secret", "~*", "-@all",
             "+xread", "+xrange", "+xinfo|stream", "+type", "+multi", "+exec",
             "+hget", "+exists",
-            "+evalsha_ro", "+eval_ro", "+xrevrange", "+hgetall", "+time",
+            "+hmget",
         )  # fmt: skip
         narrow = async_redis.Redis.from_url(
             REDIS_URL,
@@ -1873,7 +1992,7 @@ class TestLostProducer:
             assert update.status.message.message_id == f"lost-{lost.task_id}"
         assert one.states() == two.states() == ["WORKING", "FAILED"]
 
-        # get_task() reports the same, from Redis's clock.
+        # get_task() reports the same, from the lease Redis let expire.
         task = None
         for _ in range(30):
             task = await readers.get_task(lost.task_id)
@@ -1887,12 +2006,15 @@ class TestLostProducer:
         assert task.status.message is not None
         assert task.status.message.message_id == f"lost-{lost.task_id}"
 
-        # No reader wrote: the task is stored as its producer left it.
+        # No reader wrote: the task is stored as its producer left it, but
+        # for the lease, which ran out by itself.
+        after = await stored(client, lost.task_id)
+        assert before[1]["alive"] == "1" and "alive" not in after
         assert before == (
             await entries(client, lost.task_id, pings=True),
-            await stored(client, lost.task_id),
+            {**after, "alive": "1"},
         )
-        assert before[1]["state"] == "TASK_STATE_WORKING"
+        assert after["state"] == "TASK_STATE_WORKING"
 
         # A task that waits for input has no producer by design.
         assert not patient.done
@@ -1944,11 +2066,10 @@ class TestLostProducer:
 
 
 class TestGetTask:
-    async def test_the_status_is_one_read_only_script(
+    async def test_the_status_is_one_plain_read(
         self, tasks: Tasks, client: Any
     ) -> None:
         result = await interrupted(tasks)
-        await tasks.get_task(result.task_id)  # loads the script
 
         with commands(client) as redis:
             task = await tasks.get_task(result.task_id)
@@ -1959,9 +2080,9 @@ class TestGetTask:
             await tasks.get_task(result.task_id, include_artifacts=True)
             with_artifacts = redis["sent"][len(cheap) :]
 
-        assert by_default == ["EVALSHA_RO"]
-        assert cheap == ["EVALSHA_RO"] * 3
-        assert with_artifacts == ["EVALSHA_RO", "XRANGE"]
+        assert by_default == ["HMGET"]
+        assert cheap == ["HMGET"] * 3
+        assert with_artifacts == ["HMGET", "XRANGE"]
         assert task is not None
         assert (task.id, task.context_id) == (result.task_id, "chat-1")
         assert task.status.state is TaskState.INPUT_REQUIRED
@@ -2160,11 +2281,11 @@ class TestShutdown:
             await asyncio.Event().wait()
 
         if kind == "new":
-            script, options = "send_new", {"context_id": "chat-1"}
+            change, options = "send_new", {"context_id": "chat-1"}
         else:
             waiting = await interrupted(tasks)
-            script, options = "send_continue", {"task_id": waiting.task_id}
-        with tap_script(client, script, hold_before=1) as tap:
+            change, options = "send_continue", {"task_id": waiting.task_id}
+        with tap_change(client, change, hold_before=1) as tap:
             send = asyncio.create_task(tasks.send(producer, user_message(), **options))
             await asyncio.wait_for(tap.entered.wait(), 3)
             close = asyncio.create_task(tasks.aclose())

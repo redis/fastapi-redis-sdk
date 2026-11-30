@@ -28,7 +28,6 @@ from redis_fastapi.task_backend import (
     ReadEvent,
     ReadHidden,
     ReadLost,
-    ReadQuiet,
     TaskBackend,
 )
 
@@ -51,7 +50,7 @@ class Tasks(TaskBackend):
         streams: The application's :class:`RedisStreams`, which reads the
             task streams and frames their responses.
         client: A callable returning the async Redis client, for the tasks'
-            own calls: their scripts and status reads.
+            own calls: their transactions, writes and status reads.
     """
 
     def __init__(
@@ -69,9 +68,9 @@ class Tasks(TaskBackend):
     ) -> AsyncGenerator[list[SSEItem], None]:
         """One list per read, so a replay page goes out as one chunk."""
 
-        def frame(item: ReadEvent | ReadHidden | ReadLost | ReadQuiet) -> SSEItem:
-            if isinstance(item, ReadQuiet):
-                return StreamTick(0)  # ": ping"
+        def frame(item: ReadEvent | ReadHidden | ReadLost | StreamTick) -> SSEItem:
+            if isinstance(item, StreamTick):
+                return item  # ": ping"
             if isinstance(item, ReadHidden):
                 return SSEEvent(None, id=item.id)  # id-only
             if isinstance(item, ReadLost):

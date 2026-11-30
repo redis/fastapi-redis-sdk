@@ -147,7 +147,8 @@ Run an agent outside the request and stream its output through Redis, on the [A2
 
 ```python
 from fastapi import FastAPI, Request
-from redis_fastapi import FastAPIRedis, Message, Part, TaskRequest, TasksDep, TaskWriter
+from redis_fastapi import FastAPIRedis, TaskRequest, TasksDep, TaskWriter
+from redis_fastapi.a2a import Message, Part
 
 app = FastAPI()
 FastAPIRedis(app).lifespan().streams().tasks()

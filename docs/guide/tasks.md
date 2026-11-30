@@ -9,8 +9,9 @@ and continue.
 ```python
 from fastapi import Depends, FastAPI, HTTPException, Request
 from redis_fastapi import (
-    FastAPIRedis, Message, Part, TaskRequest, TasksDep, TaskWriter, session_expiry,
+    FastAPIRedis, TaskRequest, TasksDep, TaskWriter, session_expiry,
 )
+from redis_fastapi.a2a import Message, Part
 
 app = FastAPI()
 FastAPIRedis(app).lifespan().streams().tasks()
@@ -79,9 +80,12 @@ Redis Stream of events plus a small status hash. `send()` creates both and
 runs your producer outside the request, in the FastAPI process. Readers are
 ordinary stream readers: they only read, on any process of the application.
 
-Lua scripts make every status change. So a terminal state never changes, a
-cancel from any process stops the producer, and a producer from an earlier
-attempt cannot write over the one that continued the task.
+A transaction that watches the task's status makes every status change. So a
+terminal state never changes, and a producer from an earlier attempt cannot
+change the state of the one that continued the task. An event is one plain
+`XADD`. Beside each producer the SDK runs a keepalive, which reads the status
+once per heartbeat and stops a producer whose task was cancelled or taken
+over, in any process.
 
 ### Relation to A2A
 
@@ -96,6 +100,8 @@ application keeps its own routes and its own access checks.
 
 The Python types are Pydantic models with snake_case fields and A2A's
 camelCase JSON, so `Message` works as a request body and `Task` as a response.
+Import them from `redis_fastapi.a2a`; the package root holds the SDK's own
+names.
 A message and an artifact must have `parts`, as in A2A. A field of A2A that the
 models do not declare, such as a message's `referenceTaskIds`, is kept and
 written back as it came; read it from `model_extra`.
@@ -158,6 +164,35 @@ Context IDs and message IDs may use 1 to 128 of `A-Z a-z 0-9 _ . -`. A
 malformed ID, or a message whose own `contextId` or `taskId` disagrees with
 the call, raises `TaskInvalidId`, answered with `422`.
 
+### Checks before a task runs
+
+`send()` creates the task and starts its producer in one step. There is no
+way to create a task first and start it later. So decide where each check
+belongs:
+
+- **Before `send()`, what needs no task.** Access, a rate limit, a look at
+  whether the user may start anything now. A failure is an ordinary HTTP
+  error, and no task exists.
+- **Inside the producer, what concerns the task.** A slot only one task may
+  hold, a budget to spend once per task. A producer runs once per task,
+  however often the send is retried, so the check runs once too. To refuse,
+  call `reject()` and return: the task ends as `REJECTED` with your message,
+  and the client reads it from the task like any other end.
+
+```python
+async def triage(task: TaskWriter, request: TaskRequest) -> None:
+    if not await claim_slot(request.context_id, task.task_id):
+        task.reject([Part(text="Another run is already active.")])
+        return
+    ...
+```
+
+A check before `send()` cannot hold a place for the task: two requests at
+the same instant can both pass it. Use it to answer the common case early,
+and make the producer's check the one that decides. The
+[incident triage example](https://github.com/redis/fastapi-redis-sdk/tree/main/examples/incident_triage_app)
+does both.
+
 ---
 
 ## The producer
@@ -182,7 +217,7 @@ async def triage(task: TaskWriter, request: TaskRequest) -> None:
 |----------------------------------------------------------------------|-----------------------------------------------------------------------------------|
 | `await artifact(artifact_id, parts, *, name, append, last_chunk)`    | An artifact, or a chunk of one                                                    |
 | `await message(parts)`                                               | A message from the agent                                                          |
-| `await status(message=None)`                                         | Progress: a `WORKING` status update with an optional message, such as a tool call |
+| `await status(message=None)`                                         | Progress: a `WORKING` status update with an optional message, such as a tool call. Readers get it; `get_task()` does not show its message |
 | `require_input(message)`, `require_auth(message)`, `reject(message)` | Nothing yet: they choose the state the task gets when the producer returns        |
 
 Each `await` returns the entry ID. To stream text, write a first chunk, then
@@ -204,10 +239,31 @@ failed.", and `metadata.redisFastapi.code` set to `producer_error`, whatever
 the exception was. The exception itself is logged, and nothing of it is sent:
 not its text, and not a `code` attribute it may have.
 
+The SDK masks the cause on purpose. An exception can hold what a client must
+not see: a provider's error code such as `insufficient_quota` or
+`invalid_api_key`, or internal text. The update is stored in the task, so
+everyone who reads the task later would get it too. The SDK cannot tell
+which detail is safe or useful to show, so it shows none.
+
+Telling the user why a task failed is the application's job. Catch the
+error in the producer, say what the user should know in your own words, and
+then let the task fail, or refuse it:
+
+```python
+async def triage(task: TaskWriter, request: TaskRequest) -> None:
+    try:
+        ...
+    except ProviderQuotaError:
+        await task.message([Part(text="The assistant is unavailable right now.")])
+        raise                      # the task still ends FAILED, masked
+```
+
+Readers get your message as an event before the `FAILED` update. To end the
+task with your message in its final state, call `reject([...])` and return;
+the task then ends as `REJECTED`.
+
 Inside the producer, a write raises:
 
-- `TaskEnded` when the task no longer accepts this producer: it was cancelled,
-  it ended, or another producer continues it. Let it unwind the producer.
 - `TaskExpired` when the task outlived `task_max_lifetime`.
 - `ValueError` for an event over `task_max_event_bytes`, or once the producer
   has written `task_max_events` events.
@@ -320,6 +376,11 @@ update and stops. The producer stops too: in the same process at once, in
 another process within one `stream_heartbeat_interval`. The cancel reaches the
 model call or tool the producer waits on.
 
+A write checks only that the task still exists. So a producer in another
+process can still write for up to one heartbeat after the cancel. Those
+events land after the terminal state, where no reader and no `get_task()`
+looks; they use memory until the task expires.
+
 A task in an interrupted state can be cancelled. A task that already reached a
 terminal state raises `TaskNotCancelable` (`409`). A closed connection never
 cancels a task.
@@ -352,6 +413,11 @@ sends a last update and ends:
 - **A Redis outage is not silence.** A reader counts only reads that
   succeeded.
 - **An interrupted task is never lost.** It has no producer by design.
+- **`get_task()` finds out from a lease.** The keepalive beside a producer
+  renews a field in the status hash once per heartbeat, and Redis expires it
+  after `task_silence_timeout`. A working task without the field has lost
+  its producer. The producer's process sets the length, so use one
+  `task_silence_timeout` in every process of the application.
 
 ---
 
@@ -362,10 +428,12 @@ task = await tasks.get_task(task_id)
 ```
 
 `get_task()` returns a `Task` with its `id`, `context_id` and `status`, or
-`None` when there is no such task. By default it is one read-only script,
-whatever the task's length. A live task whose stream has been silent for
+`None` when there is no such task. By default it is one `HMGET`,
+whatever the task's length. A live task whose producer has renewed nothing for
 `task_silence_timeout` comes back `FAILED` with the lost marker in its
-`metadata`, as its readers report it.
+`metadata`, as its readers report it. The `status` is the one of the task's
+last change of state: a progress update from `status()` is an event for
+readers, and `get_task()` does not show its message.
 
 Two arguments also read the task's stream, which costs one pass over it:
 
@@ -539,16 +607,17 @@ Pass the credential's expiry as `deadline` to `sse()`, as for any stream (see
 
 A process that only serves task readers runs no write command. On top of the
 [stream reader's commands](streams.md#redis-permissions) it needs two more
-for `sse()` and `events()`, and five more for `get_task()`:
+for `sse()` and `events()`, and one more for `get_task()`:
 
 ```
 +xread +xrange +xinfo|stream +type +multi +exec
 +hget +exists
-+evalsha_ro +eval_ro +xrevrange +hgetall +time
++hmget
 ```
 
 A process that calls `send()` or `cancel()`, or runs producers, writes: give
-it full command rights on the SDK's keys.
+it full command rights on the SDK's keys. It runs no Lua script: its state
+changes are `WATCH`, `MULTI` and `EXEC` transactions.
 
 ---
 
@@ -579,7 +648,7 @@ The rules are the same for every SDK:
   `request.continuation` is `True`.
 - **Let errors and cancels pass.** An exception from the SDK, such as a
   provider error, fails the task. A cancel reaches the model call or tool the
-  SDK waits on. Do not catch `TaskEnded` or `asyncio.CancelledError`.
+  SDK waits on. Do not catch `asyncio.CancelledError`.
 - **The conversation lives elsewhere.** Keep it in the SDK's own session or
   checkpoint store, keyed by `request.context_id`.
 
@@ -602,8 +671,8 @@ apply as well: `401`, `409 cursor_ahead`, `422 invalid_cursor` and `503`.
 | `422`  | A malformed ID, or a message whose IDs disagree with the call    | `TaskInvalidId`       | `invalid_task_id`       |
 | `503`  | Redis unavailable, or the application is shutting down           | `StreamStoreError`    | `stream_unavailable`    |
 
-`TaskEnded` and `TaskExpired` are raised only inside a producer. `TaskError`
-is the base of the task exceptions, and itself a `StreamError`.
+`TaskExpired` is raised only inside a producer. `TaskError` is the base of
+the task exceptions, and itself a `StreamError`.
 
 ---
 
@@ -612,7 +681,12 @@ is the base of the task exceptions, and itself a `StreamError`.
 - **No write retry.** The SDK does not repeat a failed `artifact()`,
   `message()` or `status()`, because a second write could store the event
   twice. Unless the producer catches the error, the task fails. Sends,
-  interrupts, ends and cancels are retried: their scripts apply once.
+  interrupts, ends and cancels are retried: each applies once.
+- **A write is not checked against the task's state.** It lands after a
+  cancel from another process, for up to one heartbeat, and no reader sees
+  it. A producer whose last status change lost its reply, and which a
+  continuation then replaced, could also write once more into the continued
+  task before its keepalive stops it; readers would see that event.
 - **Redis Cluster can store an event twice.** redis-py's Cluster client sends
   a command again by itself, below the SDK. Set
   `REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS=0` in the process that writes; see
@@ -638,11 +712,13 @@ Every key uses the SDK's `prefix` setting (`REDIS_PREFIX`, default
 
 ```
 <prefix>:a2a:{<contextId>}:task:<taskId>          Stream   the task's events, and hidden pings
-<prefix>:a2a:{<contextId>}:task:<taskId>:status   Hash     state, status (JSON), owner
+<prefix>:a2a:{<contextId>}:task:<taskId>:status   Hash     state, status (JSON), owner, alive
 <prefix>:a2a:{<contextId>}:msg:<messageId>        String   the task and send that took this messageId
 ```
 
-The stream and the status hash expire together. The task ID begins with the
+The stream and the status hash expire together. `alive` is the producer's
+lease: a field with a TTL of its own, present only while a producer works
+(see [Producers that stop](#producers-that-stop)). The task ID begins with the
 context ID, so the SDK builds a task's keys from its ID alone. Events are
 stored as A2A JSON, unencrypted: anyone who can read the key can read them.
 

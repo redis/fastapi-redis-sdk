@@ -1,7 +1,8 @@
 """Helpers for the agent-task tests.
 
 A message builder, a reader for ``Tasks.sse()`` that needs no HTTP server,
-and wrappers that hold or lose the reply of a Lua script on one client.
+and wrappers that hold or lose the reply of a task's transaction or write on
+one client.
 
 The last section, "Inside the SDK", holds every helper that reads or drives
 private state of ``redis_fastapi.task_backend``.  A test calls the helper, and never
@@ -20,19 +21,11 @@ from typing import Any
 
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import NoScriptError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from starlette.requests import Request
 
-from redis_fastapi import (
-    Message,
-    Part,
-    StreamResponse,
-    Tasks,
-    TaskState,
-    TaskWriter,
-    task_backend,
-)
+from redis_fastapi import Tasks, TaskWriter, task_backend
+from redis_fastapi.a2a import Message, Part, StreamResponse, TaskState
 from redis_fastapi.task_backend import EVENT_PING, context_of
 from tests.stream_support import drop_connection, parse_sse
 
@@ -169,66 +162,67 @@ class SSEReader:
 
 
 # ---------------------------------------------------------------------------
-# Scripts
+# Transactions and writes
 # ---------------------------------------------------------------------------
 
 
 @dataclass
-class ScriptTap:
-    """What a wrapped client did with the script it watches.
+class ChangeTap:
+    """What a wrapped client did with the change it watches.
 
     Attributes:
-        calls: The argument lists of every call of the script.
+        calls: The keyword arguments of every call of a transaction, or the
+            fields of every write.
         entered: Set when a held call is waiting.
         release: Set it to let held calls go on.
     """
 
-    calls: list[tuple[Any, ...]] = field(default_factory=list)
+    calls: list[dict[str, Any]] = field(default_factory=list)
     entered: asyncio.Event = field(default_factory=asyncio.Event)
     release: asyncio.Event = field(default_factory=asyncio.Event)
 
 
+def _made_by(pipe: Any, client: Any) -> bool:
+    """Whether *client* made the pipeline *pipe*."""
+    if getattr(pipe, "cluster_client", None) is client:
+        return True
+    pool = getattr(pipe, "connection_pool", None)
+    return pool is not None and pool is getattr(client, "connection_pool", None)
+
+
 @contextmanager
-def tap_script(
+def tap_change(
     client: Any,
-    script: str,
+    change: str,
     *,
     lose: int = 0,
     hold_before: int = 0,
     hold_reply: int = 0,
-) -> Iterator[ScriptTap]:
-    """Watch *script* on *client*, and disturb its first calls.
+) -> Iterator[ChangeTap]:
+    """Watch one kind of change on *client*, and disturb its first calls.
 
     Args:
-        client: The client whose ``evalsha`` to wrap.  Other clients, and
-            other scripts on this one, are untouched.
-        script: The script's name: ``send_new``, ``send_continue``,
-            ``transition`` or ``write``.
+        client: The client whose changes to wrap.  Other clients, and other
+            changes on this one, are untouched.
+        change: ``send_new``, ``send_continue`` or ``transition`` for a
+            transaction, or ``write`` for a producer's ``XADD``.
         lose: Run this many calls in Redis, then raise a timeout in place of
-            the reply: the SDK cannot tell whether the script ran.
+            the reply: the SDK cannot tell whether the change was made.
         hold_before: Pause this many calls before they reach Redis, until
             ``release`` is set.
         hold_reply: Run this many calls in Redis, pause until ``release`` is
             set, then lose the reply.
     """
-    # Reaches into the SDK: a script is known only by its private object.
-    script = getattr(task_backend, f"_{script}")
-    tap = ScriptTap()
-    original = client.evalsha
+    tap = ChangeTap()
     left = {"lose": lose, "hold_before": hold_before, "hold_reply": hold_reply}
 
-    async def evalsha(sha: str, numkeys: int, *args: Any) -> Any:
-        if sha != script.sha:
-            return await original(sha, numkeys, *args)
-        tap.calls.append(args)
+    async def disturbed(call: Any, seen: dict[str, Any]) -> Any:
+        tap.calls.append(seen)
         if left["hold_before"]:
             left["hold_before"] -= 1
             tap.entered.set()
             await asyncio.wait_for(tap.release.wait(), 10)
-        try:
-            reply = await original(sha, numkeys, *args)
-        except NoScriptError:  # the first use on this server
-            reply = await client.eval(script.source, numkeys, *args)
+        reply = await call()
         if left["hold_reply"]:
             left["hold_reply"] -= 1
             tap.entered.set()
@@ -239,12 +233,37 @@ def tap_script(
             raise RedisTimeoutError("reply lost")
         return reply
 
-    client.evalsha = evalsha
+    if change == "write":
+        original = client.xadd
+
+        async def xadd(name: Any, fields: Any, *args: Any, **kwargs: Any) -> Any:
+            return await disturbed(
+                lambda: original(name, fields, *args, **kwargs), dict(fields)
+            )
+
+        client.xadd = xadd
+        try:
+            yield tap
+        finally:
+            tap.release.set()
+            del client.xadd
+        return
+
+    # Reaches into the SDK: a transaction is known only by its private name.
+    name = f"_{change}"
+    function = getattr(task_backend, name)
+
+    async def transaction(pipe: Any, keys: list[str], **kwargs: Any) -> Any:
+        if not _made_by(pipe, client):
+            return await function(pipe, keys, **kwargs)
+        return await disturbed(lambda: function(pipe, keys, **kwargs), kwargs)
+
+    setattr(task_backend, name, transaction)
     try:
         yield tap
     finally:
         tap.release.set()
-        del client.evalsha
+        setattr(task_backend, name, function)
 
 
 def data_of(entry: tuple[str, dict[str, str]]) -> dict[str, Any]:

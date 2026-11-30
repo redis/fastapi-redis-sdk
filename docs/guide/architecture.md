@@ -678,6 +678,14 @@ Four rules hold this together:
 4. **The cursor is the last entry read.** When the reader skips entries, it
    sends an `id:` with no data, so the client's cursor never falls behind.
 
+The SDK frames events itself (`encode_frame` in `streams.py`) and does not
+use `fastapi.sse`. A reader sends entries that another process wrote, so it
+must make a frame safe without refusing the entry: it skips an event name
+that would break the frame, and splits data only where SSE ends a line.
+FastAPI's formatter checks nothing, its event model raises, and it splits
+data on more characters than SSE does. The docstring of `encode_frame` has
+the details.
+
 The code has the two layers the other features have. `stream_backend.py` and
 `task_backend.py` talk to Redis and import no HTTP code. `streams.py` and
 `tasks.py` add the SSE response on top: `RedisStreams` extends
@@ -694,8 +702,8 @@ See [Redis Streams over SSE](streams.md) for the API and the client side.
 ### Agent tasks
 
 Agent tasks separate the work from the connection. A task is one Redis Stream
-of A2A events plus a status hash. The send request creates both in one script
-and returns at once; a producer task writes events; and the events route, on
+of A2A events plus a status hash. The send request creates both in one
+transaction and returns at once; a producer task writes events; and the events route, on
 any API process, reads the stream through `RedisStreams`.
 
 ```mermaid
@@ -706,30 +714,37 @@ sequenceDiagram
     participant R as Redis
 
     B->>A: POST /messages (messageId)
-    A->>R: send script: create the stream and status, claim the messageId
+    A->>R: send transaction: create the stream and status, claim the messageId
     A->>P: start the producer
     A-->>B: taskId
 
     loop each event
-        P->>R: write script: XADD if the task is WORKING and this producer owns it
+        P->>R: XADD the event
     end
-    opt quiet for long
-        P->>R: XADD ping (hidden)
+    loop each heartbeat
+        P->>R: read the status, renew the lease; XADD a hidden ping if quiet
     end
-    P->>R: transition script: last status, shorten the lifetime
+    P->>R: transition: last status, shorten the lifetime
 ```
 
-1. **Scripts make every status change.** A terminal state never changes, and
-   the first one wins. The status hash names the producer that owns the task,
-   so a producer from an earlier attempt cannot write over the one that
-   continued it.
+1. **A watched transaction makes every status change.** It reads the status
+   under `WATCH` and writes in `MULTI`, so a change by someone else in
+   between makes it look again. A terminal state never changes, and the
+   first one wins. The status hash names the producer that owns the task,
+   so a producer from an earlier attempt cannot change the state of the one
+   that continued it. An event is one plain `XADD`, with no check: the
+   producer's writes are the hot path, and the next point covers what a
+   check would.
 2. **Cancel reaches any process.** Each producer checks the status hash once
    per `stream_heartbeat_interval`, and stops when the task ended or changed
    owner.
 3. **Readers decide for themselves that a producer is gone.** A reader that
    sees a working task add no entry for `task_silence_timeout` reports it
    lost, and stores nothing. A quiet producer writes hidden pings, so that
-   never happens to a live one.
+   never happens to a live one. `get_task()` blocks on no read, so it uses
+   a lease instead: the producer's keepalive renews a field of the status
+   hash each heartbeat, Redis expires it after `task_silence_timeout`, and
+   a working task without it is lost.
 4. **One lifetime.** The keys' TTL is set when the task is created and only
    ever shortened, so a producer killed mid-task leaves keys that expire by
    themselves.

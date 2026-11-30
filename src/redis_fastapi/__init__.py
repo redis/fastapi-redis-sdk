@@ -2,18 +2,6 @@
 
 __version__ = "0.10.0"
 
-from redis_fastapi.a2a import (
-    Artifact,
-    Message,
-    Part,
-    Role,
-    StreamResponse,
-    Task,
-    TaskArtifactUpdateEvent,
-    TaskState,
-    TaskStatus,
-    TaskStatusUpdateEvent,
-)
 from redis_fastapi.cache import (
     CacheHitException,
     add_redis_caching,
@@ -61,7 +49,6 @@ from redis_fastapi.exceptions import (
     StreamNotFound,
     StreamStoreError,
     StreamWrongType,
-    TaskEnded,
     TaskError,
     TaskExpired,
     TaskInvalidId,
@@ -133,7 +120,6 @@ from redis_fastapi.types import (
     Challenge,
     Coder,
     Encryptor,
-    JsonableCoder,
     JsonCoder,
     KeyBuilder,
     OnReject,
@@ -143,7 +129,6 @@ from redis_fastapi.types import (
 )
 
 __all__ = [
-    "Artifact",
     "AsyncRedisDep",
     "CacheBackend",
     "CacheBackendDep",
@@ -156,13 +141,10 @@ __all__ = [
     "FastAPIRedis",
     "Identifier",
     "JsonCoder",
-    "JsonableCoder",
     "KeyBuilder",
     "LoadedSession",
-    "Message",
     "OnReject",
     "Outcome",
-    "Part",
     "Rate",
     "RateLimitBackend",
     "RateLimitBackendDep",
@@ -173,7 +155,6 @@ __all__ = [
     "RedisSessionStore",
     "RedisSettings",
     "RedisStreams",
-    "Role",
     "SSEEvent",
     "StreamBackend",
     "SendResult",
@@ -201,7 +182,6 @@ __all__ = [
     "StreamInvalidCursor",
     "StreamInvalidName",
     "StreamNotFound",
-    "StreamResponse",
     "StreamStoreError",
     "StreamSubscription",
     "StreamTick",
@@ -213,10 +193,7 @@ __all__ = [
     "SyncRateLimitBackendDep",
     "SyncSessionStore",
     "SyncSessionStoreDep",
-    "Task",
     "TaskBackend",
-    "TaskArtifactUpdateEvent",
-    "TaskEnded",
     "TaskEvents",
     "TaskError",
     "TaskExpired",
@@ -227,9 +204,6 @@ __all__ = [
     "TaskNotFound",
     "TaskNotInterrupted",
     "TaskRequest",
-    "TaskState",
-    "TaskStatus",
-    "TaskStatusUpdateEvent",
     "TaskWriter",
     "Tasks",
     "TasksDep",

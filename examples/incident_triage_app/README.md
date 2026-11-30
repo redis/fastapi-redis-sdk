@@ -19,16 +19,26 @@ that replica shuts down, the task ends as canceled. If it dies, the task's
 readers see it fail, with `metadata.redisFastapi.lost` set. Either way the
 engineer asks again.
 
-The planner writes three kinds of events:
+The start route checks what needs no task: the session, the quota, and
+whether the engineer's slot looks free. `send()` then creates the task and
+starts its producer at once. The producer checks what concerns the task. It
+claims the engineer's slot, and refuses the task with `reject()` if another
+run took it in the same instant. Then it asks for the model budget and
+chooses the planner. A retried start finds the same task and starts no second
+producer, so these checks run once per run.
+
+The producer and its planner write four kinds of events:
 
 | What happens | The task's event |
 |---|---|
+| The planner is chosen | `statusUpdate`, working, with a data part: `{"type": "planner", "name"}` |
 | A line of progress | `statusUpdate`, working, with a text part |
 | A tool call that finished | `statusUpdate`, working, with a data part: `{"type": "tool_result", "name", "args", "cache", "ms"}` |
 | A chunk of the report | `artifactUpdate`: a chunk of the `answer` artifact, added with `append` |
 
 The task ends with a `statusUpdate` whose state is `TASK_STATE_COMPLETED`,
-`TASK_STATE_CANCELED` or `TASK_STATE_FAILED`.
+`TASK_STATE_CANCELED`, `TASK_STATE_FAILED` or, for a run its producer
+refused, `TASK_STATE_REJECTED`.
 
 ## Run it
 
@@ -91,7 +101,7 @@ sign-in form when you press any of its controls.
 | `POST /api/session` | Sign in with `{"handle": "alex"}`. |
 | `DELETE /api/session` | Sign this device out. |
 | `DELETE /api/sessions` | Sign out everywhere. |
-| `POST /api/triage/runs` | Start a run: `{"message_id", "service", "prompt"}`. `202` with the run's `task_id`, or `409` if one is active, or `429`. A retried start with the same `message_id` finds the same task. |
+| `POST /api/triage/runs` | Start a run: `{"message_id", "service", "prompt"}`. `202` with the run's `task_id`, or `409` if one is active, or `429`. A retried start with the same `message_id` finds the same task. Of two starts at the same instant, both get `202`, and one task ends as rejected. |
 | `GET /api/triage/runs/active` | The active run's task ID, or `null`. |
 | `GET /api/tasks/{id}/events` | The task as SSE: each frame is an A2A `StreamResponse`. Resume with `Last-Event-ID` or `?after=<entry ID>`. |
 | `POST /api/tasks/{id}/cancel` | Stop the run. |

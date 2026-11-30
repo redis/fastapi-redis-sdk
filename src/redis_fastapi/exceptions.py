@@ -202,17 +202,6 @@ class TaskInvalidId(TaskError, ValueError):
     code = "invalid_task_id"
 
 
-class TaskEnded(TaskError):
-    """Raised inside a producer whose task no longer accepts its writes.
-
-    The task was cancelled, reached another terminal state, or continues
-    under another producer.  Let it unwind the producer.
-    """
-
-    status_code = 409
-    code = "task_ended"
-
-
 class TaskExpired(TaskError):
     """Raised inside a producer whose task outlived ``task_max_lifetime``."""
 

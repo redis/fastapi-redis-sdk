@@ -8,7 +8,9 @@ from one to the other.
 Both write the same events.  A line of progress is a status update with a
 text part.  A finished tool call is a status update with a data part,
 ``{"type": "tool_result", ...}``.  The report is one artifact, ``answer``,
-written chunk by chunk.
+written chunk by chunk.  Before either runs, the producer in ``runs.py``
+names the planner it chose in a status update with a data part,
+``{"type": "planner", "name": ...}``.
 """
 
 from __future__ import annotations
@@ -25,7 +27,8 @@ from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
 from examples.incident_triage_app.tools import Service
-from redis_fastapi import Part, TaskWriter
+from redis_fastapi import TaskWriter
+from redis_fastapi.a2a import Part
 
 logger = logging.getLogger(__name__)
 
@@ -43,8 +46,11 @@ class TriageRequest(BaseModel):
 
 
 class PlannerFailed(Exception):
-    """A planner could not finish.  The SDK fails the task and puts ``code``
-    into the status update's metadata."""
+    """A planner could not finish, and the task fails.
+
+    Readers see the SDK's generic failure, which masks every cause.  *code*
+    is for the server's log, where the SDK writes the exception.
+    """
 
     def __init__(self, code: str) -> None:
         super().__init__(code)
@@ -203,8 +209,7 @@ async def run_planner(
 
     Before the first chunk of the report, a model failure hands the run to
     the scripted planner, so the engineer still gets a report.  After it, the
-    task fails with ``model_error``: two planners' text in one answer would
-    confuse.  The task completes when this returns.
+    task fails: two planners' text in one answer would confuse.  The task completes when this returns.
     """
     answer = Answer(task)
     if note:

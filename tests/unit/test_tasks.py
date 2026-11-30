@@ -10,29 +10,25 @@ The lifecycle runs against a real server in the integration suite.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 from collections.abc import Callable
 from typing import Any
 
+import fakeredis.aioredis
 import pytest
 from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
 from redis.crc import key_slot
-from redis.exceptions import NoScriptError, ResponseError
+from redis.exceptions import ResponseError, WatchError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from redis_fastapi import (
     FastAPIRedis,
-    Message,
-    Part,
     RedisStreams,
     SendResult,
     StreamConfigurationError,
     StreamError,
-    StreamResponse,
     StreamStoreError,
-    TaskEnded,
     TaskError,
     TaskExpired,
     TaskInvalidId,
@@ -44,18 +40,17 @@ from redis_fastapi import (
     TaskRequest,
     Tasks,
     TasksDep,
-    TaskState,
     TaskWriter,
     add_redis_tasks,
     task_backend,
 )
+from redis_fastapi.a2a import Message, Part, StreamResponse, TaskState
 from redis_fastapi.lifespan import _start_streams
 from redis_fastapi.task_backend import (
     EVENT_PING,
     METADATA_KEY,
     _lost,
     _message_key,
-    _Script,
     _task_keys,
     context_of,
 )
@@ -79,34 +74,96 @@ async def _unused_producer(task: TaskWriter, request: TaskRequest) -> None:
     raise AssertionError("this producer must not run")
 
 
-class FakeScripts:
-    """A client that answers every script with one fixed reply.
+class Spy:
+    """An in-memory Redis that records what the SDK asks of it, and can fail.
+
+    The SDK's transactions and writes run for real, on fakeredis.  With an
+    *error*, every call raises it and nothing reaches the store.
 
     Attributes:
-        calls: ``(sha, keys, args)`` of every script call.
+        redis: The store, for a test to prepare or inspect.
+        calls: ``("pipeline",)`` for every transaction started, and
+            ``(command, key, ...)`` for every plain command.
     """
 
-    def __init__(self, reply: Any = None, error: BaseException | None = None) -> None:
-        self.reply = reply
+    def __init__(
+        self, error: BaseException | None = None, *, decode: bool = True
+    ) -> None:
+        self.redis = fakeredis.aioredis.FakeRedis(decode_responses=decode)
         self.error = error
-        self.calls: list[tuple[str, list[Any], list[Any]]] = []
+        self.calls: list[tuple[Any, ...]] = []
 
-    async def evalsha(self, sha: str, numkeys: int, *args: Any) -> Any:
-        self.calls.append((sha, list(args[:numkeys]), list(args[numkeys:])))
+    def pipeline(self, **options: Any) -> Any:
+        self.calls.append(("pipeline",))
         if self.error is not None:
             raise self.error
-        if callable(self.reply):
-            return self.reply(sha, *args)
-        return self.reply
+        return self.redis.pipeline(**options)
 
-    evalsha_ro = evalsha
+    async def _plain(self, command: str, *args: Any, **options: Any) -> Any:
+        self.calls.append((command, *args))
+        if self.error is not None:
+            raise self.error
+        return await getattr(self.redis, command)(*args, **options)
+
+    async def xadd(self, name: str, fields: Any, **options: Any) -> Any:
+        return await self._plain("xadd", name, fields, **options)
+
+    async def hmget(self, name: str, *fields: str) -> Any:
+        return await self._plain("hmget", name, *fields)
+
+    async def exists(self, name: str) -> Any:
+        return await self._plain("exists", name)
+
+    def writes(self) -> list[dict[str, str]]:
+        """The fields of every plain ``XADD``."""
+        return [call[2] for call in self.calls if call[0] == "xadd"]
 
 
-def _fake_tasks(reply: Any = None, error: BaseException | None = None) -> Tasks:
-    client = FakeScripts(reply, error)
+def _fake_tasks(error: BaseException | None = None, *, decode: bool = True) -> Tasks:
+    client = Spy(error, decode=decode)
     tasks = Tasks(RedisStreams(lambda: client), lambda: client)  # type: ignore[arg-type, return-value]
     tasks.fake = client  # type: ignore[attr-defined]
     return tasks
+
+
+def _store(tasks: Tasks) -> Any:
+    return tasks.fake.redis  # type: ignore[attr-defined]
+
+
+async def _held_producer(task: TaskWriter, request: TaskRequest) -> None:
+    await asyncio.Event().wait()
+
+
+async def _asks(task: TaskWriter, request: TaskRequest) -> None:
+    task.require_input([Part(text="Which region?")])
+
+
+async def _settled(tasks: Tasks) -> None:
+    """Wait until no producer of *tasks* runs."""
+    while tasks._producers:
+        await asyncio.sleep(0.005)
+
+
+async def _working(tasks: Tasks, context_id: str = "chat-1") -> SendResult:
+    """Start a task whose producer never returns."""
+    return await tasks.send(_held_producer, user_message(), context_id=context_id)
+
+
+async def _waiting(tasks: Tasks, context_id: str = "chat-1") -> SendResult:
+    """Start a task and let it pause for input."""
+    result = await tasks.send(_asks, user_message(), context_id=context_id)
+    while (await _fields(tasks, result.task_id))[
+        "state"
+    ] != "TASK_STATE_INPUT_REQUIRED":
+        await asyncio.sleep(0.005)
+    return result
+
+
+async def _live_writer(tasks: Tasks) -> TaskWriter:
+    """A writer on a task whose stream exists, as after a send."""
+    writer = _writer(tasks)
+    await _store(tasks).xadd(writer._keys[0], {"event": "task", "data": "{}"})
+    return writer
 
 
 def _writer(tasks: Tasks) -> TaskWriter:
@@ -198,11 +255,11 @@ class TestKeys:
 
         assert len(slots) > 40
 
-    async def test_send_passes_one_contexts_keys_to_the_script(
+    async def test_send_writes_the_keys_of_one_context(
         self, settings_env: Callable[..., None]
     ) -> None:
         settings_env(prefix="app")
-        tasks = _fake_tasks(lambda sha, *args: ["created", args[3]])
+        tasks = _fake_tasks()
 
         async def producer(task: TaskWriter, request: TaskRequest) -> None:
             pass
@@ -212,7 +269,7 @@ class TestKeys:
         )
         await tasks.aclose()
 
-        _, keys, _ = tasks.fake.calls[0]  # type: ignore[attr-defined]
+        keys = sorted(await _store(tasks).keys("*"))
         assert keys == [
             "app:a2a:{team-a.chat-42}:msg:m1",
             f"app:a2a:{{team-a.chat-42}}:task:{result.task_id}",
@@ -313,7 +370,7 @@ class TestSendChecks:
 
 class TestSendWithAFake:
     async def test_the_producer_gets_the_message_with_the_tasks_ids(self) -> None:
-        tasks = _fake_tasks(lambda sha, *args: ["created", args[3]])
+        tasks = _fake_tasks()
         seen: list[TaskRequest] = []
 
         async def producer(task: TaskWriter, request: TaskRequest) -> None:
@@ -335,17 +392,18 @@ class TestSendWithAFake:
         assert request.message.context_id == "chat-1"
 
     async def test_a_message_may_name_the_context_the_call_passes(self) -> None:
-        tasks = _fake_tasks(["taken", f"{_TASK_ID} other-token"])
-        tasks.fake.exists = lambda key: _true()  # type: ignore[attr-defined]
+        tasks = _fake_tasks()
+        message = user_message(context_id="chat-1")
+        first = await tasks.send(_held_producer, message, context_id="chat-1")
 
-        result = await tasks.send(
-            _unused_producer, user_message(context_id="chat-1"), context_id="chat-1"
-        )
+        # A retried send: the message ID is taken, and nothing is started.
+        result = await tasks.send(_unused_producer, message, context_id="chat-1")
+        await tasks.aclose()
 
-        assert result == SendResult(_TASK_ID, "chat-1", False)
+        assert result == SendResult(first.task_id, "chat-1", False)
 
     async def test_a_context_is_generated_when_none_is_given(self) -> None:
-        tasks = _fake_tasks(lambda sha, *args: ["created", args[3]])
+        tasks = _fake_tasks()
 
         async def producer(task: TaskWriter, request: TaskRequest) -> None:
             pass
@@ -358,25 +416,33 @@ class TestSendWithAFake:
         assert len(first.context_id) == 32
         assert context_of(first.task_id) == first.context_id
 
-    @pytest.mark.parametrize(
-        ("reply", "error"),
-        [
-            (["conflict"], TaskMessageConflict),
-            (["missing"], TaskNotFound),
-            (["busy", "TASK_STATE_WORKING"], TaskNotInterrupted),
-            (["busy", "TASK_STATE_COMPLETED"], TaskNotInterrupted),
-        ],
-    )
+    @pytest.mark.parametrize("case", ["missing", "working", "ended", "conflict"])
     async def test_a_refused_continuation_raises_and_starts_nothing(
-        self, reply: list[str], error: type[Exception]
+        self, case: str
     ) -> None:
-        tasks = _fake_tasks(reply)
+        tasks = _fake_tasks()
+        message = user_message()
+        error: type[Exception] = TaskNotInterrupted
+        if case == "missing":
+            task_id, error = _TASK_ID, TaskNotFound
+        elif case == "working":
+            task_id = (await _working(tasks)).task_id
+        elif case == "ended":
+            task_id = (await _working(tasks)).task_id
+            await tasks.cancel(task_id)
+            await _settled(tasks)
+        else:
+            # The message ID already started another task of the context.
+            await tasks.send(_held_producer, message, context_id="chat-1")
+            task_id, error = (await _waiting(tasks)).task_id, TaskMessageConflict
+        running = len(tasks._producers)
 
         with pytest.raises(error):
-            await tasks.send(_unused_producer, user_message(), task_id=_TASK_ID)
+            await tasks.send(_unused_producer, message, task_id=task_id)
 
-        assert not tasks._producers
+        assert len(tasks._producers) == running
         assert tasks._sending == 0
+        await tasks.aclose()
 
     async def test_a_refused_command_is_not_retried_and_hides_redis_text(self) -> None:
         tasks = _fake_tasks(error=ResponseError("NOPERM user 'app' key 'secret'"))
@@ -395,10 +461,6 @@ class TestSendWithAFake:
             await tasks.get_task(_TASK_ID)
 
         assert len(tasks.fake.calls) == 3  # type: ignore[attr-defined]
-
-
-async def _true() -> bool:
-    return True
 
 
 # ---------------------------------------------------------------------------
@@ -463,11 +525,11 @@ class TestBeforeAnyRedisCall:
         assert caught.value.status_code == 503
 
     async def test_send_works_again_after_a_new_startup(self) -> None:
-        tasks = _fake_tasks(["conflict"])
+        tasks = _fake_tasks()
         await tasks.aclose()
         tasks._start()
 
-        with pytest.raises(TaskMessageConflict):  # the call reached the script
+        with pytest.raises(TaskNotFound):  # the call reached Redis
             await tasks.send(_unused_producer, user_message(), task_id=_TASK_ID)
 
 
@@ -530,8 +592,7 @@ class TestEventLimits:
         self, settings_env: Callable[..., None]
     ) -> None:
         settings_env(task_max_event_bytes=400)
-        tasks = _fake_tasks(["ok", "1-0"])
-        writer = _writer(tasks)
+        writer = await _live_writer(_fake_tasks())
 
         await writer.artifact("a", [Part(text="x" * 150)])
         with pytest.raises(ValueError, match="task_max_event_bytes"):
@@ -540,10 +601,10 @@ class TestEventLimits:
     async def test_an_event_of_exactly_the_limit_passes(
         self, settings_env: Callable[..., None]
     ) -> None:
-        tasks = _fake_tasks(["ok", "1-0"])
-        writer = _writer(tasks)
+        tasks = _fake_tasks()
+        writer = await _live_writer(tasks)
         await writer.artifact("a", [Part(text="x" * 100)])
-        size = len(tasks.fake.calls[0][2][2].encode())  # type: ignore[attr-defined]
+        size = len(tasks.fake.writes()[0]["data"].encode())  # type: ignore[attr-defined]
 
         settings_env(task_max_event_bytes=size)
         await writer.artifact("a", [Part(text="x" * 100)])
@@ -555,14 +616,8 @@ class TestEventLimits:
         self, settings_env: Callable[..., None]
     ) -> None:
         settings_env(task_max_events=3)
-        tasks = _fake_tasks(
-            lambda sha, *args: (
-                ["applied", "TASK_STATE_WORKING", "1-0"]
-                if sha == task_backend._transition.sha
-                else ["ok", "1-0"]
-            )
-        )
-        writer = _writer(tasks)
+        tasks = _fake_tasks()
+        writer = await _live_writer(tasks)
 
         await writer.artifact("a", [Part(text="1")])
         await writer.message([Part(text="2")])
@@ -582,86 +637,488 @@ class TestEventLimits:
         self, settings_env: Callable[..., None]
     ) -> None:
         settings_env(task_max_events=1)
-        tasks = _fake_tasks(["ok", "1-0"])
-        writer = _writer(tasks)
+        tasks = _fake_tasks()
+        writer = await _live_writer(tasks)
 
         for _ in range(5):
             await writer._write(EVENT_PING, "")
         await writer.artifact("a", [Part(text="1")])
 
-        assert len(tasks.fake.calls) == 6  # type: ignore[attr-defined]
+        assert len(tasks.fake.writes()) == 6  # type: ignore[attr-defined]
 
     async def test_each_producer_has_its_own_count(
         self, settings_env: Callable[..., None]
     ) -> None:
         settings_env(task_max_events=1)
-        tasks = _fake_tasks(["ok", "1-0"])
+        tasks = _fake_tasks()
 
-        await _writer(tasks).artifact("a", [Part(text="1")])
-        await _writer(tasks).artifact("a", [Part(text="1")])  # a continuation
+        await (await _live_writer(tasks)).artifact("a", [Part(text="1")])
+        await (await _live_writer(tasks)).artifact(
+            "a", [Part(text="1")]
+        )  # a continuation
 
 
-class TestWriterReplies:
-    @pytest.mark.parametrize(
-        ("reply", "error"), [(["missing"], TaskExpired), (["ended"], TaskEnded)]
-    )
-    async def test_a_refused_write_raises(
-        self, reply: list[str], error: type[Exception]
-    ) -> None:
-        writer = _writer(_fake_tasks(reply))
+class TestWrites:
+    async def test_a_write_is_one_xadd_with_the_events_fields(self) -> None:
+        tasks = _fake_tasks()
+        writer = await _live_writer(tasks)
 
-        with pytest.raises(error):
+        ids = [
+            await writer.artifact("a", [Part(text="1")]),
+            await writer.message([Part(text="2")]),
+            await writer.status([Part(text="3")]),
+        ]
+
+        artifact, message, status = tasks.fake.writes()  # type: ignore[attr-defined]
+        assert list(artifact) == list(message) == ["event", "data"]
+        assert (artifact["event"], message["event"]) == ("artifact-update", "message")
+        # A status update names its state, as the reader's end check needs.
+        assert list(status) == ["event", "state", "data"]
+        assert (status["event"], status["state"]) == (
+            "status-update",
+            "TASK_STATE_WORKING",
+        )
+        stored = await _store(tasks).xrange(writer._keys[0])
+        assert [entry_id for entry_id, _ in stored[1:]] == ids
+
+    async def test_a_write_to_an_expired_task_raises_and_creates_nothing(self) -> None:
+        tasks = _fake_tasks()
+        writer = _writer(tasks)  # no stream: the task expired
+
+        with pytest.raises(TaskExpired):
             await writer.artifact("a", [Part(text="1")])
-        with pytest.raises(error):
+        with pytest.raises(TaskExpired):
             await writer.message([Part(text="1")])
+        with pytest.raises(TaskExpired):
+            await writer.status()
 
-    @pytest.mark.parametrize(
-        ("reply", "error"),
-        [
-            (["missing"], TaskExpired),
-            (["terminal", "TASK_STATE_CANCELED"], TaskEnded),
-            (["not_owner", "TASK_STATE_WORKING"], TaskEnded),
-        ],
-    )
-    async def test_a_refused_status_raises(
-        self, reply: list[str], error: type[Exception]
-    ) -> None:
-        with pytest.raises(error):
-            await _writer(_fake_tasks(reply)).status()
+        assert await _store(tasks).keys("*") == []
 
-    @pytest.mark.parametrize("write", ["artifact", "status"])
+    async def test_a_write_reads_no_status(self) -> None:
+        # The write checks nothing: the keepalive stops a producer whose
+        # task ended.  So a write after a cancel still lands.
+        tasks = _fake_tasks()
+        result = await _working(tasks)
+        (writer,) = tasks._producers
+        other = Tasks(RedisStreams(tasks._client), tasks._client)
+        await other.cancel(result.task_id)  # another process: no one is told
+        tasks.fake.calls.clear()  # type: ignore[attr-defined]
+
+        await writer.artifact("a", [Part(text="late")])
+
+        assert [call[0] for call in tasks.fake.calls] == ["xadd"]  # type: ignore[attr-defined]
+        await tasks.aclose()
+
+    @pytest.mark.parametrize("write", ["artifact", "message", "status"])
     async def test_a_write_is_not_retried_after_a_timeout(self, write: str) -> None:
-        # A second XADD could store the chunk twice.
+        # A second XADD could store the event twice.
         tasks = _fake_tasks(error=RedisTimeoutError("slow"))
         writer = _writer(tasks)
 
         with pytest.raises(StreamStoreError):
             if write == "artifact":
                 await writer.artifact("a", [Part(text="1")])
+            elif write == "message":
+                await writer.message([Part(text="1")])
             else:
                 await writer.status()
 
         assert len(tasks.fake.calls) == 1  # type: ignore[attr-defined]
 
-    async def test_a_script_falls_back_to_its_source_once(self) -> None:
-        script = _Script("return 1")
-        calls: list[tuple[Any, ...]] = []
 
-        class Client:
-            async def evalsha(self, *args: Any) -> Any:
-                calls.append(("evalsha", *args))
-                raise NoScriptError("NOSCRIPT")
+# ---------------------------------------------------------------------------
+# Watched transactions
+# ---------------------------------------------------------------------------
 
-            async def eval(self, *args: Any) -> Any:
-                calls.append(("eval", *args))
-                return 1
 
-        assert await script(Client(), ["k"], ["a"]) == 1
-        assert script.sha == hashlib.sha1(b"return 1").hexdigest()  # noqa: S324
-        assert calls == [
-            ("evalsha", script.sha, 1, "k", "a"),
-            ("eval", "return 1", 1, "k", "a"),
+async def _fields(tasks: Tasks, task_id: str) -> dict[str, str]:
+    """The task's status hash."""
+    fields: dict[str, str] = await _store(tasks).hgetall(
+        task_backend._task_keys("chat-1", task_id)[1]
+    )
+    return fields
+
+
+async def _entries(tasks: Tasks, task_id: str) -> list[str]:
+    """The state or the event of each entry of the task's stream."""
+    raw = await _store(tasks).xrange(task_backend._task_keys("chat-1", task_id)[0])
+    return [fields.get("state", fields["event"]) for _, fields in raw]
+
+
+class TestWatched:
+    async def test_a_change_runs_again_when_a_watched_key_changed(self) -> None:
+        tasks = _fake_tasks()
+        store = _store(tasks)
+        runs: list[str | None] = []
+
+        async def change(pipe: Any) -> str | None:
+            seen = await pipe.get("k")
+            runs.append(seen)
+            if len(runs) == 1:
+                await store.set("k", "theirs")  # someone else, in between
+            pipe.multi()
+            pipe.set("k", "ours")
+            await pipe.execute()
+            return seen
+
+        assert await tasks._watched(["k"], change) == "theirs"
+        assert runs == [None, "theirs"]
+        assert await store.get("k") == "ours"
+
+    async def test_a_change_that_always_loses_gives_up(self) -> None:
+        tasks = _fake_tasks()
+        store = _store(tasks)
+        runs = 0
+
+        async def change(pipe: Any) -> None:
+            nonlocal runs
+            runs += 1
+            await store.incr("k")
+            pipe.multi()
+            pipe.set("other", "1")
+            await pipe.execute()
+
+        with pytest.raises(WatchError):
+            await tasks._watched(["k"], change)
+
+        assert runs == task_backend._WATCH_ATTEMPTS
+        assert await store.get("other") is None
+
+    async def test_a_change_that_only_reads_leaves_no_watch_behind(self) -> None:
+        tasks = _fake_tasks()
+
+        async def change(pipe: Any) -> str:
+            await pipe.get("k")
+            return "read"
+
+        assert await tasks._watched(["k"], change) == "read"
+        assert await tasks._watched(["k"], change) == "read"
+
+
+class TestTransition:
+    async def test_a_terminal_state_never_changes(self) -> None:
+        tasks = _fake_tasks()
+        result = await _working(tasks)
+        await tasks.cancel(result.task_id)
+        await _settled(tasks)
+        before = await _entries(tasks, result.task_id)
+
+        with pytest.raises(TaskNotCancelable):
+            await tasks.cancel(result.task_id)
+        change = await tasks._change(
+            result.task_id, "chat-1", TaskState.COMPLETED, retry=False
+        )
+
+        assert (change.result, change.state) == ("terminal", "TASK_STATE_CANCELED")
+        assert await _entries(tasks, result.task_id) == before
+        assert before == ["task", "TASK_STATE_WORKING", "TASK_STATE_CANCELED"]
+
+    async def test_another_attempt_cannot_change_the_state(self) -> None:
+        tasks = _fake_tasks()
+        result = await _working(tasks)
+
+        change = await tasks._change(
+            result.task_id,
+            "chat-1",
+            TaskState.COMPLETED,
+            owner="another-attempt",
+            retry=False,
+        )
+
+        assert (change.result, change.state) == ("not_owner", "TASK_STATE_WORKING")
+        assert (await _fields(tasks, result.task_id))["state"] == "TASK_STATE_WORKING"
+        await tasks.aclose()
+
+    async def test_a_repeated_interrupt_adds_no_second_entry(self) -> None:
+        tasks = _fake_tasks()
+        waiting = await _waiting(tasks)
+        owner = (await _fields(tasks, waiting.task_id))["owner"]
+
+        change = await tasks._change(
+            waiting.task_id,
+            "chat-1",
+            TaskState.INPUT_REQUIRED,
+            owner=owner,
+            retry=False,
+        )
+
+        assert (change.result, change.entry_id) == ("applied", None)
+        assert await _entries(tasks, waiting.task_id) == [
+            "task",
+            "TASK_STATE_WORKING",
+            "TASK_STATE_INPUT_REQUIRED",
         ]
+
+    async def test_a_task_that_expired_is_missing(self) -> None:
+        tasks = _fake_tasks()
+
+        change = await tasks._change(
+            _TASK_ID, "chat-1", TaskState.CANCELED, retry=False
+        )
+
+        assert change.result == "missing"
+        assert await _store(tasks).keys("*") == []
+
+    async def test_a_status_with_no_stream_is_missing_and_brings_none_back(
+        self,
+    ) -> None:
+        # Not a state the SDK leaves, since both keys expire together.  The
+        # change must still not create a stream with no expiry.
+        tasks = _fake_tasks()
+        result = await _working(tasks)
+        stream, status = task_backend._task_keys("chat-1", result.task_id)
+        await _store(tasks).delete(stream)
+
+        change = await tasks._change(
+            result.task_id, "chat-1", TaskState.CANCELED, retry=False
+        )
+
+        assert change.result == "missing"
+        assert not await _store(tasks).exists(stream)
+        assert (await _store(tasks).hget(status, "state")) == "TASK_STATE_WORKING"
+        await tasks.aclose()
+
+    async def test_an_end_shortens_both_keys_and_never_extends_them(
+        self, settings_env: Callable[..., None]
+    ) -> None:
+        settings_env(task_max_lifetime=900, task_done_ttl=40)
+        tasks = _fake_tasks()
+        store = _store(tasks)
+        long = await _working(tasks)
+        short = await _working(tasks)
+        for key in task_backend._task_keys("chat-1", short.task_id):
+            await store.expire(key, 5)  # little of its lifetime is left
+
+        await tasks.cancel(long.task_id)
+        await tasks.cancel(short.task_id)
+        await _settled(tasks)
+
+        for key in task_backend._task_keys("chat-1", long.task_id):
+            assert 38 <= await store.ttl(key) <= 40
+        for key in task_backend._task_keys("chat-1", short.task_id):
+            assert await store.ttl(key) <= 5
+
+    async def test_a_cancel_that_loses_a_race_looks_again(self) -> None:
+        # The task ends between the cancel's read and its write.  Redis drops
+        # the cancel's transaction, and the second look finds the task ended.
+        tasks = _fake_tasks()
+        result = await _working(tasks)
+        status = task_backend._task_keys("chat-1", result.task_id)[1]
+        original = task_backend._transition
+        looks = 0
+
+        async def racing(pipe: Any, keys: list[str], **kwargs: Any) -> Any:
+            nonlocal looks
+            looks += 1
+            if looks == 1:
+                execute = pipe.execute
+
+                async def after_the_read(*args: Any, **options: Any) -> Any:
+                    await _store(tasks).hset(status, "state", "TASK_STATE_COMPLETED")
+                    return await execute(*args, **options)
+
+                pipe.execute = after_the_read
+            return await original(pipe, keys, **kwargs)
+
+        task_backend._transition = racing  # type: ignore[assignment]
+        try:
+            with pytest.raises(TaskNotCancelable):
+                await tasks.cancel(result.task_id)
+        finally:
+            task_backend._transition = original
+        await tasks.aclose()
+
+        assert looks == 2
+        # The cancel wrote nothing.
+        assert await _entries(tasks, result.task_id) == ["task", "TASK_STATE_WORKING"]
+        assert (await _fields(tasks, result.task_id))["state"] == "TASK_STATE_COMPLETED"
+
+
+# ---------------------------------------------------------------------------
+# The producer's lease
+# ---------------------------------------------------------------------------
+
+
+def _status_json(state: TaskState) -> str:
+    return task_backend._status_event(_TASK_ID, "chat-1", state)[0].to_json()
+
+
+async def _stored_task(tasks: Tasks, state: TaskState, *, alive: bool) -> None:
+    """Put a status hash for ``_TASK_ID`` into the store."""
+    fields = {"state": state.value, "status": _status_json(state), "owner": "token"}
+    if alive:
+        fields["alive"] = "1"
+    await _store(tasks).hset(
+        task_backend._task_keys("chat-1", _TASK_ID)[1], mapping=fields
+    )
+
+
+async def _lease(tasks: Tasks, task_id: str) -> int:
+    """What is left of the lease, in ms.  Negative: there is none."""
+    reply = await _store(tasks).execute_command(
+        "HPTTL", task_backend._task_keys("chat-1", task_id)[1], "FIELDS", 1, "alive"
+    )
+    return int(reply[0])
+
+
+class TestLease:
+    """A working task with no ``alive`` field has lost its producer."""
+
+    async def test_get_task_is_one_hmget_of_the_status_hash(
+        self, settings_env: Callable[..., None]
+    ) -> None:
+        settings_env(prefix="app")
+        tasks = _fake_tasks()
+        await _stored_task(tasks, TaskState.WORKING, alive=True)
+
+        task = await tasks.get_task(_TASK_ID)
+
+        assert task is not None and task.status.state is TaskState.WORKING
+        assert task.metadata is None
+        assert tasks.fake.calls == [  # type: ignore[attr-defined]
+            ("hmget", f"app:a2a:{{chat-1}}:task:{_TASK_ID}:status", "status", "alive")
+        ]
+
+    async def test_a_working_task_whose_lease_expired_is_lost(self) -> None:
+        tasks = _fake_tasks()
+        await _stored_task(tasks, TaskState.WORKING, alive=False)
+
+        task = await tasks.get_task(_TASK_ID)
+
+        assert task is not None and task.status.state is TaskState.FAILED
+        assert task.metadata == {METADATA_KEY: {"lost": True}}
+        assert task.status.message is not None
+        assert task.status.message.message_id == f"lost-{_TASK_ID}"
+
+    @pytest.mark.parametrize(
+        "state",
+        [
+            TaskState.INPUT_REQUIRED,
+            TaskState.AUTH_REQUIRED,
+            TaskState.COMPLETED,
+            TaskState.FAILED,
+            TaskState.CANCELED,
+            TaskState.REJECTED,
+        ],
+    )
+    async def test_a_task_with_no_producer_needs_no_lease(
+        self, state: TaskState
+    ) -> None:
+        tasks = _fake_tasks()
+        await _stored_task(tasks, state, alive=False)
+
+        task = await tasks.get_task(_TASK_ID)
+
+        assert task is not None and task.status.state is state
+        assert task.metadata is None
+
+    async def test_a_task_with_no_status_is_none(self) -> None:
+        assert await _fake_tasks().get_task(_TASK_ID) is None
+
+    async def test_get_task_takes_bytes(self) -> None:
+        tasks = _fake_tasks(decode=False)
+        await _stored_task(tasks, TaskState.WORKING, alive=True)
+
+        task = await tasks.get_task(_TASK_ID)
+
+        assert task is not None and task.status.state is TaskState.WORKING
+
+    async def test_a_send_takes_a_lease_of_the_silence_timeout(
+        self, settings_env: Callable[..., None]
+    ) -> None:
+        settings_env(stream_heartbeat_interval=1, task_silence_timeout=7)
+        tasks = _fake_tasks()
+
+        result = await _working(tasks)
+
+        assert 6000 < await _lease(tasks, result.task_id) <= 7000
+        await tasks.aclose()
+
+    async def test_a_continue_takes_a_new_lease(
+        self, settings_env: Callable[..., None]
+    ) -> None:
+        settings_env(stream_heartbeat_interval=1, task_silence_timeout=7)
+        tasks = _fake_tasks()
+        waiting = await _waiting(tasks)
+        assert await _lease(tasks, waiting.task_id) < 0  # no producer, no lease
+
+        await tasks.send(_held_producer, user_message(), task_id=waiting.task_id)
+
+        assert 6000 < await _lease(tasks, waiting.task_id) <= 7000
+        await tasks.aclose()
+
+    @pytest.mark.parametrize(
+        "state", [TaskState.INPUT_REQUIRED, TaskState.COMPLETED, TaskState.CANCELED]
+    )
+    async def test_leaving_the_working_state_drops_the_lease(
+        self, state: TaskState
+    ) -> None:
+        tasks = _fake_tasks()
+        result = await _working(tasks)
+        owner = (await _fields(tasks, result.task_id))["owner"]
+
+        await tasks._change(result.task_id, "chat-1", state, owner=owner, retry=False)
+
+        assert "alive" not in await _fields(tasks, result.task_id)
+        await tasks.aclose()
+
+    async def test_the_keepalive_renews_the_lease_of_its_own_task(
+        self, settings_env: Callable[..., None]
+    ) -> None:
+        settings_env(stream_heartbeat_interval=1, task_silence_timeout=7)
+        tasks = _fake_tasks()
+        result = await _working(tasks)
+        status = task_backend._task_keys("chat-1", result.task_id)[1]
+        owner = (await _fields(tasks, result.task_id))["owner"]
+        await _store(tasks).hdel(status, "alive")  # it ran out
+
+        renewed = await tasks._watched(
+            [status], lambda pipe: task_backend._renew(pipe, status, owner)
+        )
+
+        assert renewed is True
+        assert 6000 < await _lease(tasks, result.task_id) <= 7000
+        await tasks.aclose()
+
+    @pytest.mark.parametrize("case", ["another owner", "ended", "expired"])
+    async def test_the_keepalive_renews_nothing_for_a_task_it_lost(
+        self, case: str
+    ) -> None:
+        tasks = _fake_tasks()
+        result = await _working(tasks)
+        status = task_backend._task_keys("chat-1", result.task_id)[1]
+        owner = (await _fields(tasks, result.task_id))["owner"]
+        if case == "another owner":
+            await _store(tasks).hset(status, "owner", "another-attempt")
+        elif case == "ended":
+            await tasks.cancel(result.task_id)
+        else:
+            await _store(tasks).delete(status)
+        await _store(tasks).hdel(status, "alive")
+
+        renewed = await tasks._watched(
+            [status], lambda pipe: task_backend._renew(pipe, status, owner)
+        )
+
+        assert renewed is False
+        assert "alive" not in await _fields(tasks, result.task_id)
+        if case == "expired":
+            assert not await _store(tasks).exists(status)  # nothing came back
+        await tasks.aclose()
+
+    async def test_progress_is_an_event_and_not_a_state_change(self) -> None:
+        tasks = _fake_tasks()
+        result = await _working(tasks)
+        (writer,) = tasks._producers
+        before = await _fields(tasks, result.task_id)
+
+        await writer.status([Part(text="Calling the search tool")])
+
+        assert await _fields(tasks, result.task_id) == before
+        task = await tasks.get_task(result.task_id)
+        assert task is not None and task.status.message is None
+        assert (await _entries(tasks, result.task_id))[-1] == "TASK_STATE_WORKING"
+        await tasks.aclose()
 
 
 # ---------------------------------------------------------------------------
@@ -876,7 +1333,6 @@ _ERRORS = [
     (TaskMessageConflict, 409, "task_message_conflict"),
     (TaskMessageTooLarge, 413, "task_message_too_large"),
     (TaskInvalidId, 422, "invalid_task_id"),
-    (TaskEnded, 409, "task_ended"),
     (TaskExpired, 404, "task_expired"),
 ]
 

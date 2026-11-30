@@ -39,15 +39,8 @@ from google.adk.agents.run_config import RunConfig, StreamingMode
 from google.adk.runners import InMemoryRunner
 from google.genai import types
 
-from redis_fastapi import (
-    FastAPIRedis,
-    Message,
-    Part,
-    Task,
-    TaskRequest,
-    TasksDep,
-    TaskWriter,
-)
+from redis_fastapi import FastAPIRedis, TaskRequest, TasksDep, TaskWriter
+from redis_fastapi.a2a import Message, Part, Task
 
 APP = "triage"
 USER = "on-call"  # one user; take it from your authentication instead

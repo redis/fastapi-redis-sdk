@@ -306,6 +306,13 @@ class TestEncodeFrame:
     def test_no_id_line_without_an_id(self) -> None:
         assert encode_frame(SSEEvent("x", "t")) == "event: t\ndata: x\n\n"
 
+    def test_data_is_split_only_where_sse_ends_a_line(self) -> None:
+        # U+2028 and its like end a line for str.splitlines(), not for SSE.
+        # JSON may hold them, and a split there would change the data.
+        data = '{"text": "a\u2028b\u2029c\x0bd\x1ce"}'
+
+        assert encode_frame(SSEEvent(data, id="1-0")) == f"id: 1-0\ndata: {data}\n\n"
+
     def test_line_breaks_become_several_data_lines(self) -> None:
         frame = encode_frame(SSEEvent("one\ntwo\r\nthree\rfour", "t"))
         assert frame == ("event: t\ndata: one\ndata: two\ndata: three\ndata: four\n\n")

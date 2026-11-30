@@ -5,20 +5,27 @@ A helper on top of :mod:`redis_fastapi.stream_backend`, on the data model of
 Redis Stream of A2A events plus a small status hash::
 
     <prefix>:a2a:{<contextId>}:task:<taskId>          Stream  the task's events
-    <prefix>:a2a:{<contextId>}:task:<taskId>:status   Hash    state, status, owner
+    <prefix>:a2a:{<contextId>}:task:<taskId>:status   Hash    state, status, owner, alive
     <prefix>:a2a:{<contextId>}:msg:<messageId>        String  "<taskId> <token>"
 
 A context's keys share one Cluster hash tag, so a send creates the task and
-records its ``messageId`` in one script.  The task ID starts with the context
+records its ``messageId`` in one transaction.  The task ID starts with the context
 ID, so every later call finds the keys from the task ID alone.
 
 :meth:`TaskBackend.send` creates a task, or continues one that waits for
 input, and runs the producer outside the request.  A disconnect never stops
-it.  Lua scripts make every status change, so a terminal state never changes,
-a cancel from any process stops the producer, and a producer from an earlier
-attempt cannot write over the attempt that continued the task.  Readers only
-read: one that sees a working task go silent reports its producer as lost,
-and stores nothing.
+it.  A transaction that watches the task's status makes every status change,
+so a terminal state never changes, and a producer from an earlier attempt
+cannot change the state of the attempt that continued the task.  An event is
+one plain ``XADD``, with no check: a keepalive beside each producer reads the
+status once per heartbeat and stops a producer whose task was cancelled or
+taken over, in any process.
+
+The ``alive`` field is the producer's lease.  The keepalive renews it each
+heartbeat, and Redis expires it after ``task_silence_timeout``, so a working
+task without it has lost its producer, and :meth:`TaskBackend.get_task`
+needs no clock.  Readers only read: one that sees a working task go silent
+reports its producer as lost, and stores nothing.
 
 This module talks to Redis only, through the public API of
 :class:`~redis_fastapi.stream_backend.StreamBackend` and its own client.
@@ -29,7 +36,6 @@ this module never imports.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 import re
 import secrets
@@ -41,8 +47,8 @@ from datetime import datetime, timezone
 from typing import Any, NamedTuple, TypeVar
 
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import NoScriptError
 from redis.exceptions import TimeoutError as RedisTimeoutError
+from redis.exceptions import WatchError
 
 from redis_fastapi._errors import STORE_ERRORS
 from redis_fastapi._replies import as_text
@@ -66,7 +72,6 @@ from redis_fastapi.exceptions import (
     StreamError,
     StreamNotFound,
     StreamStoreError,
-    TaskEnded,
     TaskExpired,
     TaskInvalidId,
     TaskMessageConflict,
@@ -81,20 +86,21 @@ from redis_fastapi.stream_backend import (
     StreamEntry,
     StreamSubscription,
     StreamTick,
-    parse_cursor,
 )
 from redis_fastapi.telemetry import record_stream_operation, stream_span, timed_stream
 
 logger = logging.getLogger(__name__)
 
 # Failures after which Redis may or may not have applied a write.  The
-# scripts that are retried after one are safe to repeat.
+# transactions that are retried after one are safe to repeat.
 _AMBIGUOUS_ERRORS: tuple[type[BaseException], ...] = (
     RedisConnectionError,
     RedisTimeoutError,
     OSError,
 )
 _ATTEMPTS = 3
+# How often a transaction starts again when a watched key changed under it.
+_WATCH_ATTEMPTS = 5
 
 # Shutdown: how long aclose() waits for sends in flight and for producers to
 # write CANCELED, and how often it repeats a cancel that did not arrive.
@@ -120,123 +126,165 @@ EVENT_ARTIFACT = "artifact-update"
 EVENT_STATUS = "status-update"
 EVENT_PING = "ping"
 
+_WORKING = TaskState.WORKING.value
+
 _T = TypeVar("_T")
 
 
 # ---------------------------------------------------------------------------
-# Scripts
+# Transactions
 # ---------------------------------------------------------------------------
-
-# KEYS[1] = msg key, KEYS[2] = stream, KEYS[3] = status
-# ARGV[1] = "<taskId> <token>", ARGV[2] = token,
-# ARGV[3] = the task event JSON (SUBMITTED), ARGV[4] = WORKING status JSON,
-# ARGV[5] = max lifetime (ms), ARGV[6] = the WORKING status-update event JSON
-_SEND_NEW = """
-local taken = redis.call('GET', KEYS[1])
-if taken then return {'taken', taken} end
-redis.call('XADD', KEYS[2], '*', 'event', 'task', 'data', ARGV[3])
-redis.call('XADD', KEYS[2], '*', 'event', 'status-update',
-           'state', 'TASK_STATE_WORKING', 'data', ARGV[6])
-redis.call('HSET', KEYS[3], 'state', 'TASK_STATE_WORKING', 'status', ARGV[4],
-           'owner', ARGV[2])
-redis.call('PEXPIRE', KEYS[2], ARGV[5])
-redis.call('PEXPIRE', KEYS[3], ARGV[5])
-redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[5])
-return {'created', ARGV[1]}
-"""
-
-# KEYS as above; ARGV[1] = "<taskId> <token>", ARGV[2] = token,
-# ARGV[3] = the user's message event JSON, ARGV[4] = WORKING status JSON,
-# ARGV[5] = the WORKING status-update event JSON, ARGV[6] = taskId
-_SEND_CONTINUE = """
-local taken = redis.call('GET', KEYS[1])
-if taken then
-  if string.sub(taken, 1, #ARGV[6] + 1) ~= ARGV[6] .. ' ' then return {'conflict'} end
-  return {'taken', taken}
-end
-local ttl = redis.call('PTTL', KEYS[2])
-if ttl <= 0 then return {'missing'} end
-local state = redis.call('HGET', KEYS[3], 'state')
-if state ~= 'TASK_STATE_INPUT_REQUIRED' and state ~= 'TASK_STATE_AUTH_REQUIRED' then
-  return {'busy', state}
-end
-redis.call('XADD', KEYS[2], '*', 'event', 'message', 'data', ARGV[3])
-redis.call('XADD', KEYS[2], '*', 'event', 'status-update',
-           'state', 'TASK_STATE_WORKING', 'data', ARGV[5])
-redis.call('HSET', KEYS[3], 'state', 'TASK_STATE_WORKING', 'status', ARGV[4],
-           'owner', ARGV[2])
-redis.call('SET', KEYS[1], ARGV[1], 'PX', ttl)
-return {'created', ARGV[1]}
-"""
-
-# Every status change after the send: progress, an interrupt, an end, cancel.
-# KEYS[1] = stream, KEYS[2] = status
-# ARGV[1] = new state, ARGV[2] = status JSON, ARGV[3] = event JSON,
-# ARGV[4] = owner token ("" for cancel), ARGV[5] = done TTL (ms)
-_TRANSITION = """
-local TERMINAL = {TASK_STATE_COMPLETED=1, TASK_STATE_FAILED=1,
-                  TASK_STATE_CANCELED=1, TASK_STATE_REJECTED=1}
-if redis.call('EXISTS', KEYS[1]) == 0 then return {'missing'} end
-local cur = redis.call('HMGET', KEYS[2], 'state', 'owner')
-if TERMINAL[cur[1]] then return {'terminal', cur[1]} end
-if ARGV[4] ~= '' and cur[2] ~= ARGV[4] then return {'not_owner', cur[1]} end
-if cur[1] == ARGV[1] and ARGV[1] ~= 'TASK_STATE_WORKING' then
-  return {'applied', cur[1]}
-end
-local id = redis.call('XADD', KEYS[1], '*', 'event', 'status-update',
-                      'state', ARGV[1], 'data', ARGV[3])
-redis.call('HSET', KEYS[2], 'state', ARGV[1], 'status', ARGV[2])
-if TERMINAL[ARGV[1]] then
-  redis.call('PEXPIRE', KEYS[1], ARGV[5], 'LT')
-  redis.call('PEXPIRE', KEYS[2], redis.call('PTTL', KEYS[1]))
-end
-return {'applied', ARGV[1], id}
-"""
-
-# An artifact, a message or a ping: checked before it is written, so nothing
-# lands after a terminal or interrupted state, or from another attempt.
-# KEYS[1] = stream, KEYS[2] = status
-# ARGV[1] = owner, ARGV[2] = event, ARGV[3] = data
-_WRITE = """
-local cur = redis.call('HMGET', KEYS[2], 'state', 'owner')
-if not cur[1] then return {'missing'} end
-if cur[1] ~= 'TASK_STATE_WORKING' or cur[2] ~= ARGV[1] then
-  return {'ended'}
-end
-return {'ok', redis.call('XADD', KEYS[1], 'NOMKSTREAM', '*',
-                         'event', ARGV[2], 'data', ARGV[3])}
-"""
-
-# KEYS[1] = stream, KEYS[2] = status.  Read-only.
-_GET = """
-local last = redis.call('XREVRANGE', KEYS[1], '+', '-', 'COUNT', 1)
-local time = redis.call('TIME')
-return {redis.call('HGETALL', KEYS[2]), last[1] and last[1][1] or false, time[1]}
-"""
+#
+# Each function below gets a pipeline that already watches the keys its
+# decision rests on.  It reads on that pipeline, and either returns, or calls
+# ``multi()``, queues its writes and awaits ``execute()``.  If a watched key
+# changed in between, Redis drops the writes and ``TaskBackend._watched``
+# runs the function again.  Each returns a reply the caller can act on, and
+# each is safe to repeat after a lost reply.
 
 
-class _Script:
-    """A Lua script, run by its SHA with one fallback to its source."""
-
-    def __init__(self, source: str, *, read_only: bool = False) -> None:
-        self.source = source
-        self.sha = hashlib.sha1(source.encode(), usedforsecurity=False).hexdigest()
-        self.read_only = read_only
-
-    async def __call__(self, client: Any, keys: list[str], args: list[Any]) -> Any:
-        by_sha = client.evalsha_ro if self.read_only else client.evalsha
-        try:
-            return await by_sha(self.sha, len(keys), *keys, *args)
-        except NoScriptError:
-            by_source = client.eval_ro if self.read_only else client.eval
-            return await by_source(self.source, len(keys), *keys, *args)
+def _start_working(
+    pipe: Any, stream: str, status: str, token: str, working: str, event: str
+) -> None:
+    """Queue what hands a task to a new producer: the update and the lease."""
+    pipe.xadd(stream, {"event": EVENT_STATUS, "state": _WORKING, "data": event})
+    pipe.hset(
+        status,
+        mapping={"state": _WORKING, "status": working, "owner": token, "alive": "1"},
+    )
+    pipe.hpexpire(status, _lease_ms(), "alive")
 
 
-_send_new = _Script(_SEND_NEW)
-_send_continue = _Script(_SEND_CONTINUE)
-_transition = _Script(_TRANSITION)
-_write = _Script(_WRITE)
-_get = _Script(_GET, read_only=True)
+async def _send_new(
+    pipe: Any,
+    keys: list[str],
+    *,
+    claim: str,
+    token: str,
+    task_event: str,
+    working: str,
+    working_event: str,
+    lifetime_ms: int,
+) -> list[str | None]:
+    """Create a task, unless its ``messageId`` is taken.  Watches the msg key.
+
+    *keys* are the msg key, the stream and the status hash; *claim* is
+    ``"<taskId> <token>"``.  Returns ``["taken", claim]`` or
+    ``["created", claim]``.
+    """
+    msg, stream, status = keys
+    taken = as_text(await pipe.get(msg))
+    if taken is not None:
+        return ["taken", taken]
+    pipe.multi()
+    pipe.xadd(stream, {"event": EVENT_TASK, "data": task_event})
+    _start_working(pipe, stream, status, token, working, working_event)
+    pipe.pexpire(stream, lifetime_ms)
+    pipe.pexpire(status, lifetime_ms)
+    pipe.set(msg, claim, px=lifetime_ms)
+    await pipe.execute()
+    return ["created", claim]
+
+
+async def _send_continue(
+    pipe: Any,
+    keys: list[str],
+    *,
+    claim: str,
+    token: str,
+    message_event: str,
+    working: str,
+    working_event: str,
+    task_id: str,
+) -> list[str | None]:
+    """Continue a task that waits for input.  Watches the msg key and the status.
+
+    Returns ``["taken", claim]``, ``["conflict"]`` for a ``messageId`` that
+    belongs to another task, ``["missing"]``, ``["busy", state]`` or
+    ``["created", claim]``.
+    """
+    msg, stream, status = keys
+    taken = as_text(await pipe.get(msg))
+    if taken is not None:
+        if not taken.startswith(f"{task_id} "):
+            return ["conflict"]
+        return ["taken", taken]
+    ttl = await pipe.pttl(stream)
+    if ttl <= 0:
+        return ["missing"]
+    state = as_text(await pipe.hget(status, "state"))
+    if state not in _INTERRUPTED:
+        return ["busy", state]
+    pipe.multi()
+    pipe.xadd(stream, {"event": EVENT_MESSAGE, "data": message_event})
+    _start_working(pipe, stream, status, token, working, working_event)
+    pipe.set(msg, claim, px=ttl)
+    await pipe.execute()
+    return ["created", claim]
+
+
+async def _transition(
+    pipe: Any,
+    keys: list[str],
+    *,
+    state: str,
+    status_json: str,
+    event: str,
+    owner: str,
+    done_ms: int,
+) -> list[str | None]:
+    """Leave the working state: an interrupt, an end or a cancel.
+
+    Watches the status hash.  *keys* are the stream and the status hash;
+    *owner* is the producer's token, or ``""`` for a cancel, which anyone
+    may make.  The new state has no producer, so the lease goes.  A terminal
+    state shortens the life of both keys to *done_ms* and never extends it.
+
+    Returns ``["missing"]``, ``["terminal", state]``, ``["not_owner", state]``
+    or ``["applied", state, entry_id]``; the entry ID is absent when the
+    state was already set, which is a repeat of this change.
+    """
+    stream, status = keys
+    current, holder = (as_text(v) for v in await pipe.hmget(status, "state", "owner"))
+    # PTTL, not EXISTS: redis-py's Cluster pipeline cannot run a command that
+    # takes several keys, such as EXISTS, while it watches.  -2 is "no key".
+    if current is None or await pipe.pttl(stream) == -2:
+        return ["missing"]
+    if current in _TERMINAL:
+        return ["terminal", current]
+    if owner and holder != owner:
+        return ["not_owner", current]
+    if current == state:
+        return ["applied", current]
+    pipe.multi()
+    pipe.xadd(
+        stream,
+        {"event": EVENT_STATUS, "state": state, "data": event},
+        nomkstream=True,
+    )
+    pipe.hset(status, mapping={"state": state, "status": status_json})
+    pipe.hdel(status, "alive")
+    if state in _TERMINAL:
+        pipe.pexpire(stream, done_ms, lt=True)
+        pipe.pexpire(status, done_ms, lt=True)
+    replies = await pipe.execute()
+    return ["applied", state, as_text(replies[0])]
+
+
+async def _renew(pipe: Any, status: str, owner: str) -> bool:
+    """Renew the lease of the producer *owner*.  Watches the status hash.
+
+    Returns ``False``, and renews nothing, when the task ended, expired or
+    has another owner: the producer must stop.
+    """
+    state, holder = (as_text(v) for v in await pipe.hmget(status, "state", "owner"))
+    if state is None or state in _TERMINAL or holder != owner:
+        return False
+    pipe.multi()
+    pipe.hset(status, "alive", "1")
+    pipe.hpexpire(status, _lease_ms(), "alive")
+    await pipe.execute()
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -270,6 +318,11 @@ def _task_keys(context_id: str, task_id: str) -> tuple[str, str]:
 
 def _message_key(context_id: str, message_id: str) -> str:
     return f"{get_settings().prefix}:a2a:{{{context_id}}}:msg:{message_id}"
+
+
+def _lease_ms() -> int:
+    """How long a working task's ``alive`` field lasts after a renewal."""
+    return get_settings().task_silence_timeout * 1000
 
 
 def _now() -> str:
@@ -381,10 +434,10 @@ Producer = Callable[["TaskWriter", TaskRequest], Awaitable[None]]
 
 
 class _Change(NamedTuple):
-    """The transition script's answer.
+    """The transition's answer.
 
     ``result`` is ``applied``, ``terminal``, ``not_owner`` or ``missing``;
-    ``state`` the state the script left or found; ``entry_id`` the entry it
+    ``state`` the state the transition left or found; ``entry_id`` the entry it
     added, if any; ``status`` the status this call asked for; ``retried``
     whether an earlier try failed after Redis may have applied it.
     """
@@ -413,10 +466,6 @@ class ReadHidden:
 @dataclass(frozen=True)
 class ReadLost:
     data: str
-
-
-class ReadQuiet:
-    pass
 
 
 class TaskEvents:
@@ -468,6 +517,11 @@ class TaskWriter:
     :meth:`require_auth` and :meth:`reject` choose another state for a
     producer that then returns.
 
+    A write is one ``XADD`` and checks nothing but that the task still
+    exists.  A producer whose task was cancelled in another process is
+    stopped within a heartbeat; what it writes until then lands after the
+    terminal state, where no reader looks.
+
     Attributes:
         task_id: The task.
         context_id: The task's context.
@@ -505,7 +559,6 @@ class TaskWriter:
         chunk followed by appended ones, and mark the last with *last_chunk*.
 
         Raises:
-            TaskEnded: The task no longer accepts this producer's writes.
             TaskExpired: The task outlived ``task_max_lifetime``.
             ValueError: The event is larger than ``task_max_event_bytes``,
                 or this producer already wrote ``task_max_events`` events.
@@ -544,26 +597,16 @@ class TaskWriter:
         """Report progress: a working status with an optional message.
 
         Use it for a step the user should see, such as a tool call.  Returns
-        the entry ID.
+        the entry ID.  Readers get the update; ``get_task()`` does not show
+        its message, since progress is an event and not a change of state.
 
         Raises:
             The same as :meth:`artifact`.
         """
-        self._count()
-        change = await self._tasks._change(
-            self.task_id,
-            self.context_id,
-            TaskState.WORKING,
-            parts=message,
-            owner=self._owner,
-            retry=False,
+        _, event = _status_event(
+            self.task_id, self.context_id, TaskState.WORKING, parts=message
         )
-        if change.result == "missing":
-            raise TaskExpired(f"task {self.task_id} has expired")
-        if change.result != "applied":
-            raise TaskEnded(f"task {self.task_id} no longer accepts this producer")
-        self._last_write = time.monotonic()
-        return change.entry_id or ""
+        return await self._write(EVENT_STATUS, event, state=_WORKING)
 
     def require_input(self, message: list[Part]) -> None:
         """Pause for the user's input once the producer returns.
@@ -599,23 +642,24 @@ class TaskWriter:
             )
         self._events += 1
 
-    async def _write(self, event: str, data: str) -> str:
+    async def _write(self, event: str, data: str, *, state: str | None = None) -> str:
+        """Add one entry to the task's stream, unless the task expired."""
         if event != EVENT_PING:
             self._count()
+        fields: dict[Any, Any] = {"event": event, "data": data}
+        if state is not None:
+            fields = {"event": event, "state": state, "data": data}
         try:
-            reply = _reply(
-                await _write(
-                    self._tasks._client(), self._keys, [self._owner, event, data]
-                )
+            # NOMKSTREAM: a write must not bring an expired task back.
+            entry = await self._tasks._client().xadd(
+                self._keys[0], fields, nomkstream=True
             )
         except STORE_ERRORS as exc:
             raise StreamStoreError("Redis did not confirm the write") from exc
-        if reply[0] == "missing":
+        if entry is None:
             raise TaskExpired(f"task {self.task_id} has expired")
-        if reply[0] != "ok":
-            raise TaskEnded(f"task {self.task_id} no longer accepts this producer")
         self._last_write = time.monotonic()
-        return reply[1] or ""
+        return as_text(entry) or ""
 
 
 # ---------------------------------------------------------------------------
@@ -637,7 +681,7 @@ class TaskBackend:
         streams: The stream backend that reads the task streams.  Tasks use
             only its public API.
         client: A callable returning the async Redis client, for the tasks'
-            own calls: their scripts and status reads.
+            own calls: their transactions, writes and status reads.
     """
 
     def __init__(
@@ -672,6 +716,27 @@ class TaskBackend:
                 raise StreamStoreError("Redis refused a task command") from exc
         raise AssertionError("unreachable")  # pragma: no cover
 
+    async def _watched(
+        self, keys: list[str], change: Callable[[Any], Awaitable[_T]]
+    ) -> _T:
+        """Run *change* in a transaction that fails if *keys* change under it.
+
+        *change* gets a pipeline that watches *keys*.  A write by someone
+        else between its reads and its ``execute()`` makes Redis drop the
+        transaction, and *change* runs again on fresh values.
+
+        Raises:
+            WatchError: If the keys changed under every attempt.
+        """
+        for _ in range(_WATCH_ATTEMPTS):
+            async with self._client().pipeline(transaction=True) as pipe:
+                try:
+                    await pipe.watch(*keys)
+                    return await change(pipe)
+                except WatchError:
+                    continue
+        raise WatchError("the task kept changing")
+
     def _locate(self, task_id: str, context_id: str | None) -> str | None:
         """The task's context, or ``None`` when *context_id* names another.
 
@@ -694,21 +759,26 @@ class TaskBackend:
         metadata: dict[str, Any] | None = None,
         retry: bool,
     ) -> _Change:
-        """Run the transition script: every status change after the send."""
+        """Run the transition: an interrupt, an end or a cancel."""
         status, event = _status_event(
             task_id, context_id, state, parts=parts, metadata=metadata
         )
         keys = list(_task_keys(context_id, task_id))
-        args = [
-            state.value,
-            status.to_json(),
-            event,
-            owner,
-            get_settings().task_done_ttl * 1000,
-        ]
+        done_ms = get_settings().task_done_ttl * 1000
 
         async def attempt() -> Any:
-            return await _transition(self._client(), keys, args)
+            return await self._watched(
+                [keys[1]],
+                lambda pipe: _transition(
+                    pipe,
+                    keys,
+                    state=state.value,
+                    status_json=status.to_json(),
+                    event=event,
+                    owner=owner,
+                    done_ms=done_ms,
+                ),
+            )
 
         if retry:
             raw, retried = await self._retry(attempt)
@@ -795,34 +865,44 @@ class TaskBackend:
         keys = [_message_key(context, message.message_id), stream, status_key]
         working, working_event = _status_event(task_id, context, TaskState.WORKING)
         if continuation:
-            script = _send_continue
-            args: list[Any] = [
-                claim,
-                token,
-                self._encode_message(StreamResponse(message=message)),
-                working.to_json(),
-                working_event,
-                task_id,
-            ]
+            message_event = self._encode_message(StreamResponse(message=message))
+            watch = [keys[0], keys[2]]
+
+            async def change(pipe: Any) -> list[str | None]:
+                return await _send_continue(
+                    pipe,
+                    keys,
+                    claim=claim,
+                    token=token,
+                    message_event=message_event,
+                    working=working.to_json(),
+                    working_event=working_event,
+                    task_id=task_id,
+                )
         else:
-            script = _send_new
             submitted = Task(
                 id=task_id,
                 context_id=context,
                 status=TaskStatus(state=TaskState.SUBMITTED, timestamp=_now()),
                 history=[message],
             )
-            args = [
-                claim,
-                token,
-                self._encode_message(StreamResponse(task=submitted)),
-                working.to_json(),
-                get_settings().task_max_lifetime * 1000,
-                working_event,
-            ]
+            task_event = self._encode_message(StreamResponse(task=submitted))
+            watch = [keys[0]]
+
+            async def change(pipe: Any) -> list[str | None]:
+                return await _send_new(
+                    pipe,
+                    keys,
+                    claim=claim,
+                    token=token,
+                    task_event=task_event,
+                    working=working.to_json(),
+                    working_event=working_event,
+                    lifetime_ms=get_settings().task_max_lifetime * 1000,
+                )
 
         async def attempt() -> Any:
-            return await script(self._client(), keys, args)
+            return await self._watched(watch, change)
 
         # Counted, so shutdown waits for this send before it stops producers.
         self._sending += 1
@@ -850,8 +930,8 @@ class TaskBackend:
             if reply[0] == "busy":
                 record_stream_operation(operation="send", result="busy")
                 raise TaskNotInterrupted(f"task {task_id} is not waiting for input")
-            # "created", or "taken" by this call's own claim: a script that ran
-            # and whose reply was lost.  Either way exactly one producer starts.
+            # "created", or "taken" by this call's own claim: a transaction
+            # that ran and whose reply was lost.  Either way exactly one producer starts.
             record_stream_operation(operation="send", result="created")
             writer = TaskWriter(self, task_id=task_id, context_id=context, owner=token)
             if self._closing:
@@ -931,8 +1011,8 @@ class TaskBackend:
                 await asyncio.gather(keepalive, return_exceptions=True)
         except asyncio.CancelledError:
             state = TaskState.CANCELED
-        except (TaskEnded, TaskExpired):
-            return  # the task is no longer this producer's to end
+        except TaskExpired:
+            return  # the task is gone: there is nothing left to end
         except Exception:
             # Logged here, masked for readers: the exception may hold what
             # they must not see, such as a provider's error code or text.
@@ -955,7 +1035,7 @@ class TaskBackend:
     ) -> None:
         """Make the producer's last status change: an end or an interrupt.
 
-        Retried, which is safe: the script applies it once.  A reply of
+        Retried, which is safe: the transition applies it once.  A reply of
         ``terminal``, ``not_owner`` or ``missing`` means the task was already
         ended, continued by another attempt, or expired, and nothing is
         written.
@@ -980,37 +1060,39 @@ class TaskBackend:
             )
 
     async def _keepalive(self, writer: TaskWriter) -> None:
-        """Watch the task's status, and ping while the producer is quiet.
+        """Watch the task's status, renew the lease, and ping while quiet.
 
         Wakes every ``stream_heartbeat_interval``.  A task that was ended,
         that another attempt now owns, or that expired stops the producer, so
-        a cancel from another process reaches it within a heartbeat.  Once a
-        third of ``task_silence_timeout`` has passed since the last write, a
-        hidden ping goes out on every wake, so no reader takes a long tool
+        a cancel from another process reaches it within a heartbeat.
+        Otherwise the wake renews the lease that ``get_task()`` reads.  Once
+        a third of ``task_silence_timeout`` has passed since the last write,
+        a hidden ping goes out on every wake, so no reader takes a long tool
         call for a dead producer.
         """
         settings = get_settings()
         interval = settings.stream_heartbeat_interval
         quiet = settings.task_silence_timeout / 3
+        status = writer._keys[1]
         delay = float(interval)
         while True:
             await asyncio.sleep(delay)
             delay = float(interval)
             try:
-                state, owner = _reply(
-                    await self._client().hmget(writer._keys[1], "state", "owner")
+                owned = await self._watched(
+                    [status], lambda pipe: _renew(pipe, status, writer._owner)
                 )
             except STORE_ERRORS:
                 logger.debug("Task status check failed; will retry", exc_info=True)
                 continue
-            if state is None or state in _TERMINAL or owner != writer._owner:
+            if not owned:
                 self._stop(writer)
                 return
             if time.monotonic() - writer._last_write < quiet:
                 continue
             try:
                 await writer._write(EVENT_PING, "")
-            except (TaskEnded, TaskExpired):
+            except TaskExpired:
                 self._stop(writer)
                 return
             except StreamStoreError:
@@ -1067,10 +1149,10 @@ class TaskBackend:
     ) -> Task | None:
         """The task's current status, or ``None`` when there is no such task.
 
-        One read-only script by default.  A working task whose stream has
-        been silent for ``task_silence_timeout`` comes back as
-        ``TASK_STATE_FAILED`` with the lost marker in its ``metadata``, as
-        its readers report it.
+        One ``HMGET`` by default.  A working task whose producer has written
+        nothing for ``task_silence_timeout`` has let its lease expire, and
+        comes back as ``TASK_STATE_FAILED`` with the lost marker in its
+        ``metadata``, as its readers report it.
 
         Args:
             task_id: The task.
@@ -1090,19 +1172,15 @@ class TaskBackend:
         if context is None:
             return None
         keys = list(_task_keys(context, task_id))
-        raw, _ = await self._retry(lambda: _get(self._client(), keys, []))
-        flat = _reply(raw[0])
-        fields = dict(zip(flat[::2], flat[1::2], strict=False))
-        last_id = as_text(raw[1]) if raw[1] else None
-        if not fields.get("status") or last_id is None:
+        raw, _ = await self._retry(
+            lambda: self._client().hmget(keys[1], "status", "alive")
+        )
+        stored, alive = _reply(raw)
+        if not stored:
             return None
-        status = TaskStatus.model_validate_json(fields["status"] or "")
+        status = TaskStatus.model_validate_json(stored)
         metadata = None
-        silent_ms = int(raw[2]) * 1000 - parse_cursor(last_id)[0]
-        if (
-            status.state in LIVE_STATES
-            and silent_ms >= get_settings().task_silence_timeout * 1000
-        ):
+        if status.state in LIVE_STATES and alive is None:
             status, metadata = _lost(task_id, context)[0], _LOST_METADATA
         task = Task(id=task_id, context_id=context, status=status, metadata=metadata)
         if include_artifacts or history_length != 0:
@@ -1214,7 +1292,7 @@ class TaskBackend:
         task_id: str,
         context_id: str,
         state: str | None,
-    ) -> AsyncGenerator[list[ReadEvent | ReadHidden | ReadLost | ReadQuiet], None]:
+    ) -> AsyncGenerator[list[ReadEvent | ReadHidden | ReadLost | StreamTick], None]:
         """What a reader sees of the task, shared by events() and Tasks.sse().
 
         One list per read of the subscription, so a replay page stays in one
@@ -1226,7 +1304,7 @@ class TaskBackend:
         """
         timeout = get_settings().task_silence_timeout
         async for page in subscription.pages():
-            seen: list[ReadEvent | ReadHidden | ReadLost | ReadQuiet] = []
+            seen: list[ReadEvent | ReadHidden | ReadLost | StreamTick] = []
             for item in page:
                 if isinstance(item, StreamTick):
                     silent = state in _LIVE and item.quiet_for >= timeout
@@ -1238,7 +1316,7 @@ class TaskBackend:
                         record_stream_operation(operation="lost", result="ok")
                         yield [ReadLost(_lost(task_id, context_id)[1])]
                         return
-                    seen.append(ReadQuiet())
+                    seen.append(item)  # a quiet read, as the stream reports it
                 elif (
                     item.fields.get("event") == EVENT_PING or "data" not in item.fields
                 ):
