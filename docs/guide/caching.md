@@ -132,7 +132,12 @@ async def update_profile(body: Profile, user: User = Depends(get_current_user)):
 
 Keys follow the pattern
 `{prefix}:{{eviction_group}}:{path}:{sorted_query_params}`.
-Slashes become colons; query parameters are sorted alphabetically.
+Each path segment is percent-encoded and the segments are joined with
+colons, so a colon in a key is always a separator.  Query parameters
+are sorted alphabetically and encoded the same way.  Two URLs the
+router can tell apart never share a key: `/items/page=2` builds
+`items:page%3D2` while `/items?page=2` builds `items:page=2`, and
+`/items/a:b` builds `items:a%3Ab` while `/items/a/b` builds `items:a:b`.
 
 When an eviction group is provided it is wrapped in Redis
 [hash-tag](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/#hash-tags)
@@ -143,14 +148,14 @@ mode.
 
 | Request (eviction_group=`products`) | Key |
 |---------|-----|
-| `GET /api/v1/items` | `redis:fastapi:cache:{products}:api:v1:items` |
-| `GET /items?z=2&a=1` | `redis:fastapi:cache:{products}:items:a=1&z=2` |
+| `GET /api/v1/items` | `rf:c:{products}:api:v1:items` |
+| `GET /items?z=2&a=1` | `rf:c:{products}:items:a=1&z=2` |
 
 Without an eviction group, no hash tag is added:
 
 | Request (no eviction group) | Key |
 |---------|-----|
-| `GET /api/v1/items` | `redis:fastapi:cache:api:v1:items` |
+| `GET /api/v1/items` | `rf:c:api:v1:items` |
 
 All three factories use the same `key_builder` function (defaulting to
 `default_key_builder`), which builds the key from the incoming `Request`.
@@ -215,7 +220,7 @@ releases where this applies.
     what they return, say — put a build identifier in the prefix:
 
     ```bash
-    REDIS_PREFIX=redis:fastapi:build-a3f91c
+    REDIS_PREFIX=rf:build-a3f91c
     ```
 
     Keys then move wholesale each release, old ones expire on their TTL, and
@@ -404,6 +409,13 @@ with TestClient(app) as client:
     r2 = client.get("/items")
     assert r2.headers["X-Redis-Cache"] == "HIT"
 ```
+
+!!! note "Template routes in tests"
+
+    `TestClient` exposes `response.template` and `response.context` for a
+    route that returns a `TemplateResponse`. A cache hit renders no template,
+    so a hit has neither. Assert on them only for a miss, or for a route that
+    is not cached.
 
 ### Error handling
 

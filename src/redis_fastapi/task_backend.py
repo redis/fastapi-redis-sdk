@@ -312,12 +312,12 @@ def context_of(task_id: str) -> str:
 
 def _task_keys(context_id: str, task_id: str) -> tuple[str, str]:
     """The task's stream key and status key."""
-    stream = f"{get_settings().prefix}:a2a:{{{context_id}}}:task:{task_id}"
+    stream = f"{get_settings().pattern_prefix('task')}:{{{context_id}}}:task:{task_id}"
     return stream, f"{stream}:status"
 
 
 def _message_key(context_id: str, message_id: str) -> str:
-    return f"{get_settings().prefix}:a2a:{{{context_id}}}:msg:{message_id}"
+    return f"{get_settings().pattern_prefix('task')}:{{{context_id}}}:msg:{message_id}"
 
 
 def _lease_ms() -> int:

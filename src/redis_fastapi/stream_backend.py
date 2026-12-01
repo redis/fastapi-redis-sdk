@@ -368,7 +368,10 @@ class StreamBackend:
     # -- keys and cursors ----------------------------------------------------
 
     def key(self, *parts: str) -> str:
-        """Build ``<prefix>:<part>:<part>...`` from validated parts.
+        """Build ``<prefix>:x:<part>:<part>...`` from validated parts.
+
+        The segment ``x`` keeps the application's streams apart from the keys
+        of the cache, the rate limiter and sessions, whatever the parts are.
 
         Optional: a read takes any key.
         Use it to keep the application's streams under the SDK's prefix and
@@ -385,7 +388,7 @@ class StreamBackend:
                 raise StreamInvalidName(
                     f"invalid key part {part!r}: use 1-200 of A-Z a-z 0-9 _ . -"
                 )
-        return ":".join((get_settings().prefix, *parts))
+        return ":".join((get_settings().pattern_prefix("stream"), *parts))
 
     # -- reading -------------------------------------------------------------
 

@@ -521,7 +521,7 @@ function stat(name, v, history) {
     ${sub ? `<div class="stat-sub">${esc(sub)}</div>` : ""}${name === "XLEN" && history ? spark(history) : ""}</div>`;
 }
 
-const PREFIX = "redis:fastapi:";
+const PREFIX = "rf:";
 const title = (name) => name.startsWith(PREFIX)
   ? `<span class="prefix">${PREFIX}</span>${esc(name.slice(PREFIX.length))}` : esc(name);
 
@@ -565,9 +565,11 @@ async function refreshLens() {
   }
   const keys = r.data.keys.map((k) => panel(k, history));
   if (!id) keys.unshift(`<p class="obs-empty">No run yet. An empty database is a valid start.</p>`);
-  $("#lens").innerHTML = keys.join("") + `<section class="panel">
-    <div class="panel-head"><span class="panel-title">${title(`${PREFIX}ratelimit:…`)}</span><span class="panel-type">counters</span></div>
-    <div class="gauges">${r.data.meters.map(gauge).join("")}</div></section>`;
+  // One panel for each counter, under the full name of its key.
+  const counters = r.data.meters.map((m) => `<section class="panel">
+    <div class="panel-head"><span class="panel-title">${title(m.key)}</span><span class="panel-type">counter</span></div>
+    <div class="gauges">${gauge(m)}</div></section>`);
+  $("#lens").innerHTML = keys.join("") + counters.join("");
 }
 
 // -- Controls ---------------------------------------------------------------

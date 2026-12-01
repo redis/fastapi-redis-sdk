@@ -64,7 +64,7 @@ class TestTTLExpiry:
         assert r2.json()["value"] == val1
 
         # The entry carries the route's TTL; let it run out
-        (key,) = real_redis.scan_iter(match="*:cache:short-ttl")
+        (key,) = real_redis.scan_iter(match="*:c:short-ttl")
         assert real_redis.ttl(key) in (0, 1)
         expire_now(real_redis, key)
 
@@ -134,7 +134,7 @@ class TestDefaultNoExpiry:
         assert r2.json()["value"] == val1
 
         # No TTL at all, so nothing can expire it
-        (key,) = real_redis.scan_iter(match="*:cache:no-ttl")
+        (key,) = real_redis.scan_iter(match="*:c:no-ttl")
         assert real_redis.ttl(key) == -1
         r3 = no_ttl_client.get("/no-ttl")
         assert r3.headers["X-Redis-Cache"] == "HIT"
@@ -154,7 +154,7 @@ class TestDefaultNoExpiry:
         no_ttl_client.get("/no-ttl")
 
         # Find the cache key
-        keys = real_redis.keys("redis:fastapi:cache:*")
+        keys = real_redis.keys("rf:c:*")
         assert len(keys) >= 1
         ttl = real_redis.ttl(keys[0])
         # -1 means no expiry set

@@ -181,7 +181,7 @@ class TestSyncRateLimitBackendDep:
         with TestClient(app) as tc:
             assert tc.get("/limited").json()["allowed"] is True
             assert tc.get("/limited").json()["allowed"] is False
-            (key,) = real_redis.scan_iter(match=f"*:ratelimit:{test_prefix}")
+            (key,) = real_redis.scan_iter(match=f"*:r:{test_prefix}")
             assert about(real_redis.ttl(key), 60)  # the window is the key's TTL
             expire_now(real_redis, key)  # the window elapses
             assert tc.get("/limited").json()["allowed"] is True

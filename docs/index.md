@@ -48,7 +48,8 @@ get OpenTelemetry instrumentation out of the box. Install with
   identifiers, and `X-RateLimit-*` / `Retry-After` headers.
 - [**Sessions**](guide/sessions.md) - server-side sessions stored in Redis:
   automatic ID rotation on sign-in, idle and absolute timeouts enforced by
-  Redis, sign-out everywhere, and `request.session` compatibility.
+  Redis, attribute TTL, session search, sign-out everywhere, and
+  `request.session` compatibility.
 - [**Redis Streams over SSE**](guide/streams.md) - serve any Redis Stream as
   Server-Sent Events: a client that reconnects resumes after the last entry it
   saw, and anything that runs `XADD` is a producer.
