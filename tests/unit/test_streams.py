@@ -223,13 +223,20 @@ class TestKey:
     def test_joins_the_parts_under_the_prefix(self, settings_env: Any) -> None:
         settings_env(prefix="myapp")
         streams = RedisStreams(_no_redis)
-        assert streams.key("notify", "u1") == "myapp:notify:u1"
-        assert streams.key("feed") == "myapp:feed"
+        assert streams.key("notify", "u1") == "myapp:x:notify:u1"
+        assert streams.key("feed") == "myapp:x:feed"
+
+    def test_no_part_can_name_another_feature_s_key(self, settings_env: Any) -> None:
+        # ``s`` is the segment of a session key, ``c`` of a cache entry.
+        settings_env(prefix="myapp")
+        streams = RedisStreams(_no_redis)
+        assert streams.key("s", "abc") == "myapp:x:s:abc"
+        assert streams.key("c", "abc") == "myapp:x:c:abc"
 
     @pytest.mark.parametrize("part", ["a", "x" * 200, "t.e_s-t", "A9"])
     def test_valid_parts(self, settings_env: Any, part: str) -> None:
         settings_env(prefix="p")
-        assert RedisStreams(_no_redis).key(part) == f"p:{part}"
+        assert RedisStreams(_no_redis).key(part) == f"p:x:{part}"
 
     @pytest.mark.parametrize(
         "part",

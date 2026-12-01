@@ -50,6 +50,7 @@ for _name, _value in {
 
 from fastapi import FastAPI
 from starlette.requests import Request
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from examples.incident_triage_app import config, lens, planner, runs, session, tools
 from examples.incident_triage_app.devices import DeviceCookies
@@ -66,6 +67,34 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         await planner.disconnect()
+
+
+class FreshPage:
+    """Make the browser check the page's files with the server on each load.
+
+    The files carry no ``Cache-Control``, so a browser may keep them for days.
+    After a deploy an old ``app.js`` would then call routes the new app does
+    not have.  With ``no-cache`` the browser sends the ``ETag`` each time and
+    gets a ``304`` when nothing changed.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["path"].startswith("/api/"):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_fresh(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                message["headers"] = [
+                    *message["headers"],
+                    (b"cache-control", b"no-cache"),
+                ]
+            await send(message)
+
+        await self.app(scope, receive, send_fresh)
 
 
 def _everyone(request: Request) -> str:
@@ -96,6 +125,7 @@ FastAPIRedis(app).lifespan().caching().rate_limiting(
     skip=_no_session,
 ).streams().tasks()
 app.add_middleware(DeviceCookies)  # outermost: before the session middleware
+app.add_middleware(FreshPage)
 
 app.include_router(session.router)
 app.include_router(tools.router)

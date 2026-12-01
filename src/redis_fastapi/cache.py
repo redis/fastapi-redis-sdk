@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from inspect import isawaitable
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from fastapi import Depends, Request
 from redis.exceptions import RedisError
@@ -82,9 +82,15 @@ def default_key_builder(
 ) -> str:
     """Build a cache key from the request path and query string.
 
-    Slashes in the path are replaced with colons.
-    Query params are sorted by name and URL-encoded, so distinct query
-    strings never share a key.
+    Each path segment is percent-encoded and the segments are joined with
+    colons, so a colon in the key is always a separator.  Query params are
+    sorted by name and URL-encoded the same way.  Two URLs the router can
+    tell apart never share a key: ``/items/page=2`` and ``/items?page=2``
+    differ, and so do ``/items/a:b`` and ``/items/a/b``.
+
+    The path is read from ``request.scope["path"]``, the decoded path the
+    router matched on.  ``request.url.path`` re-parses that string as a
+    URL, so a decoded ``?`` or ``#`` in a segment would cut the key short.
 
     When an *eviction_group* is provided it is wrapped in Redis hash-tag
     braces (``{eviction_group}``) so that all keys in the same group
@@ -100,7 +106,10 @@ def default_key_builder(
     Returns:
         The colon-delimited cache key string.
     """
-    path = request.url.path.strip("/").replace("/", ":")
+    path = ":".join(
+        quote(segment, safe="")
+        for segment in request.scope["path"].strip("/").split("/")
+    )
     parts: list[str] = []
     if prefix:
         parts.append(prefix)
@@ -1382,15 +1391,17 @@ class CacheResponseCaptureMiddleware:
         response_status = 200
         response_headers: list[tuple[bytes, bytes]] = []
         passthrough = False
+        started = False
         pending: CachePending | None = None
 
         # Flow: start → buffer body chunks → on final chunk: cache + send
         async def capture_send(message: Message) -> None:
             nonlocal response_body, response_status, response_headers
-            nonlocal passthrough, pending
+            nonlocal passthrough, started, pending
 
             # 1. Response start: decide whether to buffer or passthrough
             if message["type"] == "http.response.start":
+                started = True
                 pending = getattr(request.state, "redis_cache_pending", None)
                 if pending is None:
                     passthrough = True
@@ -1400,7 +1411,22 @@ class CacheResponseCaptureMiddleware:
                 response_headers = list(message.get("headers", []))
                 return
 
-            # Any other message type (pathsend, zerocopysend, trailers, debug, …):
+            # http.response.debug carries test metadata (the template and its
+            # context), not response content.  Forward it whenever it arrives
+            # and leave buffering alone.  Starlette's TemplateResponse sends it
+            # before the start, which is the order a buffered start produces
+            # anyway, and TestClient accepts it at any point.
+            if message["type"] == "http.response.debug":
+                await send(message)
+                return
+
+            # Any other message before the start has no start to flush, so
+            # forward it as-is and leave the response to be handled as usual.
+            if not started:
+                await send(message)
+                return
+
+            # Any other message type (pathsend, zerocopysend, trailers, …):
             # we can't buffer/cache it, so flush the buffered start and pass it
             # through unmarked: nothing was stored, so it must not claim a MISS,
             # and tests/integration/test_cache_extension_messages.py pins the

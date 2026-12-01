@@ -24,7 +24,9 @@ from redis_fastapi import (
     SessionStoreDep,
     TasksDep,
     get_settings,
+    parse_rate,
 )
+from redis_fastapi.session_layout import FIELD_CREATED
 from redis_fastapi.sessions import session_state_of
 
 router = APIRouter(prefix="/api", tags=["lens"])
@@ -57,7 +59,7 @@ async def _task_keys(redis: Any, context_id: str, task_id: str) -> list[dict[str
     status hash per task, named from the SDK's prefix setting, the context ID
     and the task ID.
     """
-    stream = f"{get_settings().prefix}:a2a:{{{context_id}}}:task:{task_id}"
+    stream = f"{get_settings().pattern_prefix('task')}:{{{context_id}}}:task:{task_id}"
     if not await redis.exists(stream):
         return []
     last = await redis.xrevrange(stream, count=1)
@@ -109,25 +111,27 @@ async def lens(
     if task_id and await tasks.get_task(task_id, context_id=context):
         keys.extend(await _task_keys(redis, context, task_id))
 
-    # The session: the key's TTL is the absolute clock, field d's the idle one.
+    # The session: the key's TTL is the idle clock, and the TTL of the field
+    # s:created is the absolute one.
     session_id = session_state_of(request).session_id
     session_key = getattr(store, "session_key", None)
     if session_id and session_key is not None:
         name = session_key(session_id)
-        absolute = await redis.ttl(name)
-        idle = await redis.execute_command("HTTL", name, "FIELDS", 1, "d")
+        idle = await redis.ttl(name)
+        created = await redis.execute_command("HTTL", name, "FIELDS", 1, FIELD_CREATED)
+        absolute = int(created[0])
         keys.append(
             _key(
                 name,
                 "Hash",
                 {
-                    "idle TTL": f"{idle[0]} s of {config.SESSION_IDLE_TTL}",
+                    "idle TTL": f"{idle} s of {config.SESSION_IDLE_TTL}",
                     "absolute TTL": f"{absolute:,} s of {config.SESSION_ABSOLUTE_TTL:,}",
                 },
             )
         )
 
-    # The two counters this engineer can see.
+    # The three counters this engineer can see.
     quota = await limits.peek(
         subject,
         limit=config.RUN_LIMIT,
@@ -140,18 +144,35 @@ async def lens(
         window=config.MODEL_WINDOW,
         scope=config.MODEL_SCOPE,
     )
+    # The global limiter: one counter for everyone, with no scope (main.py).
+    rate = parse_rate(config.GLOBAL_RATE)
+    everyone = await limits.peek("all", limit=rate.limit, window=rate.window, scope="")
+    # The counters' keys, under the SDK's documented layout:
+    # <prefix>:r:<scope>:<identifier>, or <prefix>:r:<identifier> with no scope.
+    counters = get_settings().pattern_prefix("ratelimit")
     meters = [
         {
+            "key": f"{counters}:{config.RUN_SCOPE}:{subject}",
             "label": f"Runs · {subject}",
             "used": quota.limit - quota.remaining,
             "limit": quota.limit,
             "ttl": quota.reset_after if quota.remaining < quota.limit else None,
         },
         {
+            "key": f"{counters}:{config.MODEL_SCOPE}:all",
             "label": "Model runs today · everyone",
             "used": budget.limit - budget.remaining,
             "limit": budget.limit,
             "ttl": budget.reset_after if budget.remaining < budget.limit else None,
+        },
+        {
+            "key": f"{counters}:all",
+            "label": "Requests this minute · everyone",
+            "used": everyone.limit - everyone.remaining,
+            "limit": everyone.limit,
+            "ttl": (
+                everyone.reset_after if everyone.remaining < everyone.limit else None
+            ),
         },
     ]
     return {"subject": subject, "task_id": task_id, "keys": keys, "meters": meters}

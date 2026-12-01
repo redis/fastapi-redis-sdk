@@ -27,7 +27,7 @@ async def notifications(user_id: str, request: Request, streams: StreamsDep):
 ```
 
 ```
-XADD redis:fastapi:notify:42 * event mention data '{"from":"ana"}'
+XADD rf:x:notify:42 * event mention data '{"from":"ana"}'
 ```
 
 `require_self` is your own access check; the SDK has none (see
@@ -386,10 +386,11 @@ Two things to know when you write:
 
 `sse()` and `read()` take any key. `key()` is an optional helper
 that builds one under the SDK's prefix (`REDIS_PREFIX`, default
-`redis:fastapi`):
+`rf`) and the segment `x`, which keeps your streams apart from the SDK's
+other keys:
 
 ```python
-streams.key("notify", "42")   # "redis:fastapi:notify:42"
+streams.key("notify", "42")   # "rf:x:notify:42"
 ```
 
 Each part may use 1 to 200 of `A-Z a-z 0-9 _ . -`. Any other part raises

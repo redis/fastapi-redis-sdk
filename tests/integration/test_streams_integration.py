@@ -48,7 +48,7 @@ from redis_fastapi import (
     session_expiry,
 )
 from redis_fastapi.config import get_settings
-from tests.conftest import REDIS_URL, requires_redis
+from tests.conftest import REDIS_URL, requires_query_engine, requires_redis
 from tests.stream_support import add, collect, drop_connection, parse_sse
 
 pytestmark = [pytest.mark.integration, requires_redis]
@@ -111,7 +111,7 @@ def _app(**options: Any) -> FastAPI:
 
 def _feed_key(name: str) -> str:
     """The key the app's route reads for *name*."""
-    return f"{get_settings().prefix}:feed:{name}"
+    return f"{get_settings().pattern_prefix('stream')}:feed:{name}"
 
 
 def _seed(redis: Any, key: str, count: int, end: bool = True) -> list[str]:
@@ -619,6 +619,7 @@ class TestHttp:
                 assert client.get(f"/feeds/{name}").status_code == 200
             assert app.state._redis_streams._closing is True
 
+    @requires_query_engine  # revoke_all() finds the sessions with a search
     def test_a_revoked_session_fails_on_the_reconnect(
         self, settings_env: Callable[..., None], real_redis: Any, name: str
     ) -> None:

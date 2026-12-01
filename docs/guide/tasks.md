@@ -708,7 +708,7 @@ the task exceptions, and itself a `StreamError`.
 ## Redis keys
 
 Every key uses the SDK's `prefix` setting (`REDIS_PREFIX`, default
-`redis:fastapi`):
+`rf`):
 
 ```
 <prefix>:a2a:{<contextId>}:task:<taskId>          Stream   the task's events, and hidden pings

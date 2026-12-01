@@ -98,8 +98,6 @@ jobs:
         #   8.8 - rate limiting uses the atomic INCREX command (Redis 8.8+).
         #   7.4 - latest minor of the 7.x line and the SDK's documented server
         #         floor; rate limiting degrades to the atomic Lua EVAL script.
-        #
-        # Redis Streams over SSE and agent tasks run the same way on both.
         redis-version: ["8.8", "7.4"]
 
     services:

@@ -316,11 +316,10 @@ flood your logs.
 ### Binary belongs somewhere else
 
 `cache()` refuses binary **by choice, not by necessity**. An entry is a JSON
-envelope with a text `body`, and base64 could carry arbitrary bytes through it
-— an earlier version of this library did exactly that. So no claim below rests
-on the format being unable to hold the bytes. The reasons are about HTTP
-semantics and about where binary belongs, and they hold whatever your storage
-costs:
+envelope with a text `body`, and base64 could carry arbitrary bytes through it.
+So no claim below rests on the format being unable to hold the bytes. The
+reasons are about HTTP semantics and about where binary belongs, and they hold
+whatever your storage costs:
 
 - **A CDN serves those bytes closer to the user, and serves them correctly.**
   It answers from a node near the caller and implements `Range` and
@@ -451,11 +450,19 @@ header, a fresh signature.
 !!! note "Extension responses are not marked"
 
     A response the middleware cannot buffer — `http.response.pathsend`,
-    `zerocopysend`, `trailers`, `debug` — is forwarded whole and never stored,
-    but it carries **no** `X-Redis-Cache` header at all rather than `BYPASS`,
-    since nothing about it was cached and it must not claim a `MISS`. It is
-    the one served-but-not-stored case you cannot spot from the response
-    alone.
+    `zerocopysend`, `trailers` — is forwarded whole and never stored, but it
+    carries **no** `X-Redis-Cache` header at all rather than `BYPASS`, since
+    nothing about it was cached and it must not claim a `MISS`. It is the one
+    served-but-not-stored case you cannot spot from the response alone.
+
+    Two kinds of message are forwarded as they arrive and do not stop a
+    response being cached:
+
+    - `http.response.debug`, which carries test metadata, not content.
+      Starlette's `TemplateResponse` sends it before the start whenever the
+      server supports it, as `TestClient` does.
+    - Any message sent before `http.response.start`, since there is no start
+      yet to flush.
 
 !!! warning "A per-caller header leaks like a per-caller body"
 
@@ -587,8 +594,8 @@ sequenceDiagram
     participant R as Redis
 
     C->>M: request with session cookie
-    M->>R: load record, restart idle clock
-    R-->>M: payload
+    M->>R: load session hash, restart idle clock
+    R-->>M: fields
     M->>M: take principal snapshot
     M->>E: call endpoint
 
@@ -604,9 +611,9 @@ sequenceDiagram
     else Principal changed, status 400 or more
         Note over M,R: nothing is saved
     else Data changed only
-        M->>R: save record
+        M->>R: save changed fields
     else Session emptied
-        M->>R: delete key and index entry
+        M->>R: delete key
     end
     M-->>C: headers with Set-Cookie, then body
     Note over C,E: Background tasks run here, after the save
