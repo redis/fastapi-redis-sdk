@@ -1362,6 +1362,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="SessionStore">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#search" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Search
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1372,6 +1400,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Session data types">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#sessionset-sessionpersist" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Session.set() / Session.persist()
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2070,6 +2115,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="SessionStore">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#search" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Search
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2080,6 +2153,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Session data types">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#sessionset-sessionpersist" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Session.set() / Session.persist()
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2772,7 +2862,7 @@ model instances.</p>
 <a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">login</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">SessionDep</span><span class="p">):</span>
 <a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a>    <span class="n">session</span><span class="p">[</span><span class="s2">&quot;user_id&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="mi">42</span>          <span class="c1"># writing the identity rotates the ID</span>
 </code></pre></div>
-<p><code>Annotated[Session, Depends(get_session)]</code> - the session payload as a <code>dict</code>
+<p><code>Annotated[Session, Depends(get_session)]</code> - the session data as a <code>dict</code>
 subclass. Loaded before the application runs, so this performs no I/O.
 <code>request.session</code> returns the same object.</p>
 <h3 id="sessionstatedep"><code>SessionStateDep</code><a class="headerlink" href="#sessionstatedep" title="Permanent link">&para;</a></h3>
@@ -2784,8 +2874,9 @@ subclass. Loaded before the application runs, so this performs no I/O.
 </code></pre></div>
 <p><code>Annotated[SessionState, Depends(get_session_state)]</code> - everything about the
 session that is not its data: <code>session_id</code>, <code>subject</code>, <code>created</code>,
-<code>absolute_remaining</code>, and the <code>revoked</code> / <code>rotated</code> flags. Operations that act
-on the session rather than its contents take this rather than the payload.</p>
+<code>absolute_remaining</code>, <code>fields</code>, and the <code>revoked</code> / <code>rotated</code> flags. Operations
+that act on the session rather than its contents take this rather than the
+data.</p>
 <h3 id="sessionstoredep-syncsessionstoredep"><code>SessionStoreDep</code> / <code>SyncSessionStoreDep</code><a class="headerlink" href="#sessionstoredep-syncsessionstoredep" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">handler</span><span class="p">(</span><span class="n">store</span><span class="p">:</span> <span class="n">SessionStoreDep</span><span class="p">):</span> <span class="o">...</span>   <span class="c1"># async endpoints</span>
 <a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a><span class="k">def</span><span class="w"> </span><span class="nf">handler</span><span class="p">(</span><span class="n">store</span><span class="p">:</span> <span class="n">SyncSessionStoreDep</span><span class="p">):</span> <span class="o">...</span>     <span class="c1"># def endpoints</span>
@@ -2920,9 +3011,10 @@ raises that error on a route excluded by <code>skip</code>, and raises <code>Typ
 <a id="__codelineno-25-6" name="__codelineno-25-6" href="#__codelineno-25-6"></a>    <span class="n">skip</span><span class="o">=</span><span class="k">lambda</span> <span class="n">req</span><span class="p">:</span> <span class="n">req</span><span class="o">.</span><span class="n">url</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;/health&quot;</span><span class="p">),</span>
 <a id="__codelineno-25-7" name="__codelineno-25-7" href="#__codelineno-25-7"></a>    <span class="n">challenge</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 <a id="__codelineno-25-8" name="__codelineno-25-8" href="#__codelineno-25-8"></a>    <span class="n">store</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">store_factory</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-25-9" name="__codelineno-25-9" href="#__codelineno-25-9"></a>    <span class="n">coder</span><span class="o">=</span><span class="n">JsonCoder</span><span class="p">,</span> <span class="n">encryptor</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">id_factory</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">key_prefix</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-25-9" name="__codelineno-25-9" href="#__codelineno-25-9"></a>    <span class="n">encryptor</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">id_factory</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">key_prefix</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 <a id="__codelineno-25-10" name="__codelineno-25-10" href="#__codelineno-25-10"></a>    <span class="n">idle_ttl</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">absolute_ttl</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">gc_ttl</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-<a id="__codelineno-25-11" name="__codelineno-25-11" href="#__codelineno-25-11"></a><span class="p">)</span>
+<a id="__codelineno-25-11" name="__codelineno-25-11" href="#__codelineno-25-11"></a>    <span class="n">searchable</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;device_id&quot;</span><span class="p">:</span> <span class="s2">&quot;tag&quot;</span><span class="p">,</span> <span class="s2">&quot;cart.total&quot;</span><span class="p">:</span> <span class="s2">&quot;numeric&quot;</span><span class="p">},</span>
+<a id="__codelineno-25-12" name="__codelineno-25-12" href="#__codelineno-25-12"></a><span class="p">)</span>
 </code></pre></div>
 <table>
 <thead>
@@ -2938,11 +3030,11 @@ raises that error on a route excluded by <code>skip</code>, and raises <code>Typ
 </tr>
 <tr>
 <td><code>subject_of</code></td>
-<td>What the reverse index is keyed on. <code>None</code> leaves the session out of it.</td>
+<td>The subject of a session, stored in the field <code>s:sub</code>. The searches by subject use it. <code>None</code> makes the session anonymous: no search by subject finds it.</td>
 </tr>
 <tr>
 <td><code>descriptor_of</code></td>
-<td>What a device listing shows. Stored beside the session, never inside it.</td>
+<td>What a device listing shows. Stored in the session hash as the field <code>s:desc</code>, in plaintext, and never part of <code>request.session</code>. The list methods return it.</td>
 </tr>
 <tr>
 <td><code>cookie_builder</code></td>
@@ -2961,8 +3053,16 @@ raises that error on a route excluded by <code>skip</code>, and raises <code>Typ
 <td>Supply a whole store. Mutually exclusive.</td>
 </tr>
 <tr>
-<td><code>coder</code>, <code>encryptor</code>, <code>id_factory</code>, <code>key_prefix</code>, <code>idle_ttl</code>, <code>absolute_ttl</code>, <code>gc_ttl</code></td>
+<td><code>encryptor</code>, <code>id_factory</code>, <code>key_prefix</code>, <code>idle_ttl</code>, <code>absolute_ttl</code>, <code>gc_ttl</code></td>
 <td>Passed to the store constructor. TTLs accept <code>int</code> seconds or <code>timedelta</code>.</td>
+</tr>
+<tr>
+<td><code>searchable</code></td>
+<td>The attributes <code>find()</code> and <code>count()</code> can search: <code>{path: type}</code>, with the type one of <code>"tag"</code>, <code>"numeric"</code>, <code>"text"</code> or <code>"geo"</code>. A path names a leaf, such as <code>"cart.total"</code>. Needs the Query Engine. Cannot be combined with <code>encryptor</code>: setup raises <code>SessionConfigurationError</code>.</td>
+</tr>
+<tr>
+<td><code>coder</code></td>
+<td>Accepted, and not used for sessions. Each value is stored as JSON text.</td>
 </tr>
 </tbody>
 </table>
@@ -2971,6 +3071,10 @@ raises that error on a route excluded by <code>skip</code>, and raises <code>Typ
 <p>Abstract base owning the lifecycle. <code>RedisSessionStore</code> is the shipped
 implementation; <code>SessionStoreProtocol</code> is the structural type for substituting
 one without inheritance.</p>
+<p>A session is one Redis hash: system fields <code>s:created</code>, <code>s:seen</code>, <code>s:sub</code> and
+<code>s:desc</code>, and one <code>a:&lt;path&gt;</code> field for each leaf of the session. See
+<a href="../../guide/sessions/#fields-in-the-hash">Fields in the hash</a>.</p>
+<h3 id="lifecycle">Lifecycle<a class="headerlink" href="#lifecycle" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
 <tr>
@@ -2981,7 +3085,7 @@ one without inheritance.</p>
 <tbody>
 <tr>
 <td><code>load(session_id, *, refresh=True)</code></td>
-<td>Read a session and restart its idle clock. <code>None</code> for every way it can be absent.</td>
+<td>Read a session and restart its idle clock. <code>None</code> for every way it can be absent. A hash without <code>s:created</code> is not a session.</td>
 </tr>
 <tr>
 <td><code>load_with_status(session_id, *, refresh=True)</code></td>
@@ -2989,15 +3093,15 @@ one without inheritance.</p>
 </tr>
 <tr>
 <td><code>session_age(state)</code></td>
-<td>Seconds since the session ID was issued, from the key's TTL. <code>None</code> without a stored session, or for one created under a longer <code>session_absolute_ttl</code>.</td>
+<td>Seconds since the session ID was issued, from the time left on the absolute clock. <code>None</code> without a stored session, or for one created under a longer <code>session_absolute_ttl</code>.</td>
 </tr>
 <tr>
-<td><code>create(session_id, record)</code></td>
-<td>Write a session that does not exist yet. The only method that writes the absolute deadline.</td>
+<td><code>create(session_id, record, *, subject=None, descriptor=None, ttls=None)</code></td>
+<td>Write a session that does not exist yet. The only method that writes <code>s:created</code>, and so the absolute deadline. Returns the stored fields.</td>
 </tr>
 <tr>
-<td><code>save(session_id, record)</code></td>
-<td>Update the payload, and only the payload.</td>
+<td><code>save(session_id, record, *, baseline=None, subject=None, descriptor=None, ttls=None)</code></td>
+<td>Write the fields that differ from <code>baseline</code>, the fields the last load or write returned. Never writes <code>s:created</code>. Returns the stored fields.</td>
 </tr>
 <tr>
 <td><code>touch(session_id)</code></td>
@@ -3008,8 +3112,8 @@ one without inheritance.</p>
 <td>Remove the session.</td>
 </tr>
 <tr>
-<td><code>rotate(state, *, subject=None, descriptor=None)</code></td>
-<td>New identifier, old key deleted first. Returns the new ID.</td>
+<td><code>rotate(state, *, subject=..., descriptor=None, ttls=None)</code></td>
+<td>New identifier, old key deleted first. Starts a new absolute clock and keeps the time left on each attribute TTL. Omit <code>subject</code> to keep the current one. Returns the new ID.</td>
 </tr>
 <tr>
 <td><code>reauthenticate(state)</code></td>
@@ -3017,27 +3121,11 @@ one without inheritance.</p>
 </tr>
 <tr>
 <td><code>revoke(state, *, subject=None)</code></td>
-<td>End this session and drop its index entry.</td>
+<td>End this session. <code>subject</code> is accepted and not used.</td>
 </tr>
 <tr>
 <td><code>revoke_id(session_id, *, subject)</code></td>
-<td>End one session, refusing an ID not indexed under that subject.</td>
-</tr>
-<tr>
-<td><code>revoke_all(subject)</code></td>
-<td>End every session of a subject. Returns keys removed.</td>
-</tr>
-<tr>
-<td><code>list_for_subject(subject)</code></td>
-<td>Live sessions, verified before being reported.</td>
-</tr>
-<tr>
-<td><code>count_for_subject(subject, *, limit=None)</code></td>
-<td>Upper-bound count; exact only at or above <code>limit</code>. Raises rather than failing open.</td>
-</tr>
-<tr>
-<td><code>index(subject, session_id, record, *, absolute_remaining, extra=None)</code></td>
-<td>Record a session under its subject.</td>
+<td>End one session, refusing an ID whose session has another subject. Runs no search.</td>
 </tr>
 <tr>
 <td><code>new_id()</code> / <code>is_valid_id(value)</code></td>
@@ -3045,7 +3133,7 @@ one without inheritance.</p>
 </tr>
 <tr>
 <td><code>new_record(data, *, created=None)</code></td>
-<td>Build an envelope, carrying <code>created</code> forward.</td>
+<td>Build a <code>SessionRecord</code>, carrying <code>created</code> forward.</td>
 </tr>
 <tr>
 <td><code>session_id(state)</code></td>
@@ -3053,6 +3141,92 @@ one without inheritance.</p>
 </tr>
 </tbody>
 </table>
+<p><code>ttls</code> maps the name of a top-level attribute to a TTL in seconds, or to
+<code>None</code> to remove the TTL. The middleware fills it from <code>Session.set(...,
+ttl=)</code> and <code>Session.persist()</code>.</p>
+<h3 id="search">Search<a class="headerlink" href="#search" title="Permanent link">&para;</a></h3>
+<p>Each method in this table needs the Redis Query Engine and raises
+<code>SessionSearchUnavailableError</code> without it. Each raises
+<code>SessionSearchTimeoutError</code> when the server reports a timeout. None fails
+open.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>list_for_subject(subject)</code></td>
+<td>The sessions of a subject, newest access first. At most 1,000.</td>
+</tr>
+<tr>
+<td><code>count_for_subject(subject, *, limit=None)</code></td>
+<td>How many sessions a subject has. The count is exact; <code>limit</code> is accepted and not used.</td>
+</tr>
+<tr>
+<td><code>revoke_all(subject)</code></td>
+<td>End every session of a subject. Returns keys removed.</td>
+</tr>
+<tr>
+<td><code>list_active(within, *, limit=100, offset=0)</code></td>
+<td>One page of the sessions used in the last <code>within</code> seconds, newest access first.</td>
+</tr>
+<tr>
+<td><code>revoke_idle(older_than)</code></td>
+<td>End every session not used for <code>older_than</code> seconds. Returns keys removed.</td>
+</tr>
+<tr>
+<td><code>find(name, *, &lt;filter&gt;, limit=100, offset=0)</code></td>
+<td>One page of the sessions whose searchable attribute <code>name</code> matches the filter, newest access first.</td>
+</tr>
+<tr>
+<td><code>count(name, *, &lt;filter&gt;)</code></td>
+<td>How many sessions <code>find()</code> would match.</td>
+</tr>
+</tbody>
+</table>
+<p><code>&lt;filter&gt;</code> is exactly one of the four keyword arguments below, and it must fit
+the declared type of <code>name</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Declared type</th>
+<th>Filter</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tag</code></td>
+<td><code>equals=</code></td>
+<td><code>str</code> or <code>bool</code></td>
+</tr>
+<tr>
+<td><code>numeric</code></td>
+<td><code>between=(low, high)</code></td>
+<td>Finite numbers; either may be <code>None</code></td>
+</tr>
+<tr>
+<td><code>text</code></td>
+<td><code>text=</code></td>
+<td><code>str</code>, Redis query syntax, sent unchanged</td>
+</tr>
+<tr>
+<td><code>geo</code></td>
+<td><code>near=(lon, lat, meters)</code></td>
+<td>Finite numbers</td>
+</tr>
+</tbody>
+</table>
+<p><code>limit</code> must be at least 1, <code>offset</code> at least 0, and <code>offset + limit</code> at most
+10,000. A call that breaks one of these rules raises <code>ValueError</code>, and so does
+a name that is not in <code>searchable</code> and text that Redis rejects for its syntax.</p>
+<p><code>RedisSessionStore.ensure_indexes()</code> creates the indexes: the built-in one,
+<code>&lt;prefix&gt;:si</code>, and, with <code>searchable</code>, the custom one, <code>&lt;prefix&gt;:sa:&lt;hash&gt;</code>.
+The lifespan calls it at startup, and a search calls it when an index is
+missing.</p>
 <hr />
 <h2 id="session-data-types">Session data types<a class="headerlink" href="#session-data-types" title="Permanent link">&para;</a></h2>
 <table>
@@ -3065,11 +3239,11 @@ one without inheritance.</p>
 <tbody>
 <tr>
 <td><code>Session</code></td>
-<td><code>dict</code> subclass with <code>accessed</code> / <code>modified</code> flags and <code>raw()</code>. Nothing else.</td>
+<td><code>dict</code> subclass with <code>accessed</code> / <code>modified</code> flags, <code>raw()</code>, <code>set(name, value, *, ttl=None)</code> and <code>persist(name)</code>.</td>
 </tr>
 <tr>
 <td><code>SessionState</code></td>
-<td><code>data</code>, <code>session_id</code>, <code>subject</code>, <code>created</code>, <code>absolute_remaining</code>, <code>revoked</code>, <code>rotated</code>.</td>
+<td><code>data</code>, <code>session_id</code>, <code>subject</code>, <code>created</code>, <code>absolute_remaining</code>, <code>fields</code>, <code>revoked</code>, <code>rotated</code>.</td>
 </tr>
 <tr>
 <td><code>SessionRecord</code></td>
@@ -3081,11 +3255,11 @@ one without inheritance.</p>
 </tr>
 <tr>
 <td><code>SessionInfo</code></td>
-<td>One listing row: <code>session_id</code>, <code>created</code>, <code>last_access</code>, <code>descriptor</code>.</td>
+<td>One row of a list or a search: <code>session_id</code>, <code>created</code>, <code>last_access</code>, <code>descriptor</code>.</td>
 </tr>
 <tr>
 <td><code>LoadedSession</code></td>
-<td><code>record</code> plus <code>absolute_remaining</code>, returned by <code>load()</code>.</td>
+<td><code>record</code>, <code>absolute_remaining</code> and <code>fields</code>, returned by <code>load()</code>.</td>
 </tr>
 <tr>
 <td><code>CookieSpec</code></td>
@@ -3101,26 +3275,62 @@ one without inheritance.</p>
 </tr>
 </tbody>
 </table>
+<h3 id="sessionset-sessionpersist"><code>Session.set()</code> / <code>Session.persist()</code><a class="headerlink" href="#sessionset-sessionpersist" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a><span class="n">session</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="s2">&quot;flash&quot;</span><span class="p">,</span> <span class="s2">&quot;Settings saved.&quot;</span><span class="p">,</span> <span class="n">ttl</span><span class="o">=</span><span class="mi">60</span><span class="p">)</span>   <span class="c1"># expires 60 seconds after the save</span>
+<a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a><span class="n">session</span><span class="o">.</span><span class="n">persist</span><span class="p">(</span><span class="s2">&quot;flash&quot;</span><span class="p">)</span>                          <span class="c1"># remove the TTL, keep the value</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>set(name, value, *, ttl=None)</code></td>
+<td>Write a top-level attribute. <code>ttl</code> is a positive <code>int</code> of seconds; any other value raises <code>ValueError</code>. Without <code>ttl</code> it is <code>session[name] = value</code>.</td>
+</tr>
+<tr>
+<td><code>persist(name)</code></td>
+<td>Remove the TTL of a top-level attribute and keep its value. Does nothing for an attribute that is absent or has no TTL.</td>
+</tr>
+</tbody>
+</table>
+<p>The TTL starts at the save and does not slide. A write of a different value
+without <code>ttl</code> removes it; a write of an equal value keeps it. A TTL on a
+searchable attribute raises <code>SessionConfigurationError</code> at the save. See
+<a href="../../guide/sessions/#attribute-ttl">Attribute TTL</a>.</p>
 <hr />
 <h2 id="session-errors">Session errors<a class="headerlink" href="#session-errors" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a>SessionError
-<a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a>├── SessionConfigurationError    a missing or invalid setting
-<a id="__codelineno-26-3" name="__codelineno-26-3" href="#__codelineno-26-3"></a>└── SessionStoreError            the store failed; wraps the driver error
+<div class="highlight"><pre><span></span><code><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a>SessionError
+<a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a>├── SessionConfigurationError            a missing or invalid setting
+<a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a>├── SessionAttributeTypeError            a searchable attribute holds a value of another type; also a TypeError
+<a id="__codelineno-27-4" name="__codelineno-27-4" href="#__codelineno-27-4"></a>└── SessionStoreError                    the store failed; wraps the driver error
+<a id="__codelineno-27-5" name="__codelineno-27-5" href="#__codelineno-27-5"></a>    └── SessionSearchError               a search could not give a complete answer
+<a id="__codelineno-27-6" name="__codelineno-27-6" href="#__codelineno-27-6"></a>        ├── SessionSearchUnavailableError    the server has no Query Engine
+<a id="__codelineno-27-7" name="__codelineno-27-7" href="#__codelineno-27-7"></a>        └── SessionSearchTimeoutError        the server reported a timeout
 </code></pre></div>
+<p><code>SessionAttributeTypeError</code> is raised at the save, before anything is
+written. <code>SessionConfigurationError</code> is also raised at the save when a
+searchable attribute was given a TTL. A wrong call - an invalid <code>ttl</code>, a name
+that is not searchable, a filter of the wrong type, a page out of range -
+raises <code>ValueError</code>, which is not a <code>SessionError</code>.</p>
 <p><code>SessionRejected</code> is not a <code>SessionError</code>: it carries a <code>valid_session()</code>
 rejection out of the dependency, and the handler that <code>.sessions()</code> registers
 returns its response.</p>
 <p>A failed <strong>read</strong> yields an empty session unless <code>session_fail_closed</code> is set.
-A failed <strong>write</strong> always raises. <code>count_for_subject</code> always raises, because
-there the store is the authorization answer.</p>
+A failed <strong>write</strong> always raises. A failed search always raises, because
+there the store is the answer: a <code>count_for_subject</code> that returned <code>0</code> would
+let every sign-in past a cap on concurrent sessions.</p>
 <hr />
 <h2 id="stream-dependencies">Stream dependencies<a class="headerlink" href="#stream-dependencies" title="Permanent link">&para;</a></h2>
 <h3 id="streamsdep"><code>StreamsDep</code><a class="headerlink" href="#streamsdep" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">StreamsDep</span>
-<a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a>
-<a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;/jobs/</span><span class="si">{job_id}</span><span class="s2">/progress&quot;</span><span class="p">)</span>
-<a id="__codelineno-27-4" name="__codelineno-27-4" href="#__codelineno-27-4"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">progress</span><span class="p">(</span><span class="n">job_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">streams</span><span class="p">:</span> <span class="n">StreamsDep</span><span class="p">):</span>
-<a id="__codelineno-27-5" name="__codelineno-27-5" href="#__codelineno-27-5"></a>    <span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">streams</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="s2">&quot;job&quot;</span><span class="p">,</span> <span class="n">job_id</span><span class="p">),</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">StreamsDep</span>
+<a id="__codelineno-28-2" name="__codelineno-28-2" href="#__codelineno-28-2"></a>
+<a id="__codelineno-28-3" name="__codelineno-28-3" href="#__codelineno-28-3"></a><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;/jobs/</span><span class="si">{job_id}</span><span class="s2">/progress&quot;</span><span class="p">)</span>
+<a id="__codelineno-28-4" name="__codelineno-28-4" href="#__codelineno-28-4"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">progress</span><span class="p">(</span><span class="n">job_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">streams</span><span class="p">:</span> <span class="n">StreamsDep</span><span class="p">):</span>
+<a id="__codelineno-28-5" name="__codelineno-28-5" href="#__codelineno-28-5"></a>    <span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">streams</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="s2">&quot;job&quot;</span><span class="p">,</span> <span class="n">job_id</span><span class="p">),</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">)</span>
 </code></pre></div>
 <p><code>Annotated[RedisStreams, Depends(get_streams)]</code>. Requires <code>.streams()</code>.</p>
 <h3 id="get_streams"><code>get_streams()</code><a class="headerlink" href="#get_streams" title="Permanent link">&para;</a></h3>
@@ -3136,9 +3346,9 @@ which holds the producers this process runs. Requires <code>.tasks()</code>; rai
 <hr />
 <h2 id="stream-setup">Stream setup<a class="headerlink" href="#stream-setup" title="Permanent link">&para;</a></h2>
 <h3 id="add_redis_streams-fastapiredisstreams"><code>add_redis_streams()</code> / <code>FastAPIRedis.streams()</code><a class="headerlink" href="#add_redis_streams-fastapiredisstreams" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span>
-<a id="__codelineno-28-2" name="__codelineno-28-2" href="#__codelineno-28-2"></a><span class="c1"># or, without the builder:</span>
-<a id="__codelineno-28-3" name="__codelineno-28-3" href="#__codelineno-28-3"></a><span class="n">streams</span> <span class="o">=</span> <span class="n">add_redis_streams</span><span class="p">(</span><span class="n">app</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span>
+<a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a><span class="c1"># or, without the builder:</span>
+<a id="__codelineno-29-3" name="__codelineno-29-3" href="#__codelineno-29-3"></a><span class="n">streams</span> <span class="o">=</span> <span class="n">add_redis_streams</span><span class="p">(</span><span class="n">app</span><span class="p">)</span>
 </code></pre></div>
 <p>Creates the application's <code>RedisStreams</code> and registers one handler for
 <code>StreamError</code> that turns stream and task errors into status codes. A
@@ -3148,9 +3358,9 @@ calling it twice returns the same one. Raises <code>StreamConfigurationError</co
 the prefix contains braces, or <code>socket_timeout</code> is not longer than
 <code>stream_heartbeat_interval</code>.</p>
 <h3 id="add_redis_tasks-fastapiredistasks"><code>add_redis_tasks()</code> / <code>FastAPIRedis.tasks()</code><a class="headerlink" href="#add_redis_tasks-fastapiredistasks" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span><span class="o">.</span><span class="n">tasks</span><span class="p">()</span>
-<a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a><span class="c1"># or, without the builder:</span>
-<a id="__codelineno-29-3" name="__codelineno-29-3" href="#__codelineno-29-3"></a><span class="n">tasks</span> <span class="o">=</span> <span class="n">add_redis_tasks</span><span class="p">(</span><span class="n">app</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span><span class="o">.</span><span class="n">tasks</span><span class="p">()</span>
+<a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a><span class="c1"># or, without the builder:</span>
+<a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a><span class="n">tasks</span> <span class="o">=</span> <span class="n">add_redis_tasks</span><span class="p">(</span><span class="n">app</span><span class="p">)</span>
 </code></pre></div>
 <p>Creates the application's <code>Tasks</code>, and enables streams as above. The lifespan
 stops its producers at shutdown. Raises <code>StreamConfigurationError</code> when
@@ -3172,7 +3382,7 @@ and <code>respond()</code>. An application uses <code>RedisStreams</code>.</p>
 <tbody>
 <tr>
 <td><code>key(*parts) -&gt; str</code></td>
-<td>Build <code>&lt;prefix&gt;:&lt;part&gt;:...</code>. Each part is 1-200 of <code>A-Z a-z 0-9 _ . -</code>; otherwise <code>StreamInvalidName</code>. Optional: every other method takes any key.</td>
+<td>Build <code>&lt;prefix&gt;:x:&lt;part&gt;:...</code>. Each part is 1-200 of <code>A-Z a-z 0-9 _ . -</code>; otherwise <code>StreamInvalidName</code>. Optional: every other method takes any key.</td>
 </tr>
 <tr>
 <td><code>cursor(request) -&gt; str \| None</code></td>
@@ -3237,14 +3447,14 @@ read as UTC.</p>
 </tbody>
 </table>
 <h3 id="session_expiry"><code>session_expiry()</code><a class="headerlink" href="#session_expiry" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">session_expiry</span>
-<a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a>
-<a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a><span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span> <span class="n">deadline</span><span class="o">=</span><span class="n">session_expiry</span><span class="p">(</span><span class="n">request</span><span class="p">))</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">session_expiry</span>
+<a id="__codelineno-31-2" name="__codelineno-31-2" href="#__codelineno-31-2"></a>
+<a id="__codelineno-31-3" name="__codelineno-31-3" href="#__codelineno-31-3"></a><span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span> <span class="n">deadline</span><span class="o">=</span><span class="n">session_expiry</span><span class="p">(</span><span class="n">request</span><span class="p">))</span>
 </code></pre></div>
 <p>The absolute deadline of the request's SDK session as an aware <code>datetime</code>, or
 <code>None</code> without session middleware or without a deadline.</p>
 <h3 id="default_format"><code>default_format()</code><a class="headerlink" href="#default_format" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi.streams</span><span class="w"> </span><span class="kn">import</span> <span class="n">default_format</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-32-1" name="__codelineno-32-1" href="#__codelineno-32-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi.streams</span><span class="w"> </span><span class="kn">import</span> <span class="n">default_format</span>
 </code></pre></div>
 <p>The <code>format</code> that <code>sse()</code> uses when none is passed. An entry with a <code>data</code>
 field sends that field, under the name in its <code>event</code> field if it has one. Any
@@ -3356,7 +3566,7 @@ over <code>task_max_event_bytes</code>, or more than <code>task_max_events</code
 <p>The A2A models are Pydantic models with snake_case fields and A2A's camelCase
 JSON; <code>to_json()</code> returns that JSON with unset fields left out. Import them
 from <code>redis_fastapi.a2a</code>, not from the package root:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-32-1" name="__codelineno-32-1" href="#__codelineno-32-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi.a2a</span><span class="w"> </span><span class="kn">import</span> <span class="n">Message</span><span class="p">,</span> <span class="n">Part</span><span class="p">,</span> <span class="n">TaskState</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi.a2a</span><span class="w"> </span><span class="kn">import</span> <span class="n">Message</span><span class="p">,</span> <span class="n">Part</span><span class="p">,</span> <span class="n">TaskState</span>
 </code></pre></div>
 <table>
 <thead>
@@ -3410,24 +3620,24 @@ from <code>redis_fastapi.a2a</code>, not from the package root:</p>
 </table>
 <hr />
 <h2 id="stream-errors">Stream errors<a class="headerlink" href="#stream-errors" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a>StreamError
-<a id="__codelineno-33-2" name="__codelineno-33-2" href="#__codelineno-33-2"></a>├── StreamNotFound             404  the key does not exist
-<a id="__codelineno-33-3" name="__codelineno-33-3" href="#__codelineno-33-3"></a>├── StreamWrongType            500  the key holds something other than a stream
-<a id="__codelineno-33-4" name="__codelineno-33-4" href="#__codelineno-33-4"></a>├── StreamCursorAhead          409  the cursor is past the stream&#39;s last entry
-<a id="__codelineno-33-5" name="__codelineno-33-5" href="#__codelineno-33-5"></a>├── StreamInvalidCursor        422  malformed or repeated cursor (also a ValueError)
-<a id="__codelineno-33-6" name="__codelineno-33-6" href="#__codelineno-33-6"></a>├── StreamInvalidName          422  a key part outside the allowed set (also a ValueError)
-<a id="__codelineno-33-7" name="__codelineno-33-7" href="#__codelineno-33-7"></a>├── StreamCredentialExpired    401  deadline had already passed
-<a id="__codelineno-33-8" name="__codelineno-33-8" href="#__codelineno-33-8"></a>├── StreamCapacityExceeded     503  the process is at stream_max_readers
-<a id="__codelineno-33-9" name="__codelineno-33-9" href="#__codelineno-33-9"></a>├── StreamStoreError           503  Redis failed
-<a id="__codelineno-33-10" name="__codelineno-33-10" href="#__codelineno-33-10"></a>├── StreamConfigurationError   500  a setting cannot work, or the feature is not set up
-<a id="__codelineno-33-11" name="__codelineno-33-11" href="#__codelineno-33-11"></a>└── TaskError
-<a id="__codelineno-33-12" name="__codelineno-33-12" href="#__codelineno-33-12"></a>    ├── TaskNotFound           404  no such task: unknown, expired, or another context&#39;s
-<a id="__codelineno-33-13" name="__codelineno-33-13" href="#__codelineno-33-13"></a>    ├── TaskNotCancelable      409  the task already reached a terminal state
-<a id="__codelineno-33-14" name="__codelineno-33-14" href="#__codelineno-33-14"></a>    ├── TaskNotInterrupted     409  a message for a task that is not waiting for input
-<a id="__codelineno-33-15" name="__codelineno-33-15" href="#__codelineno-33-15"></a>    ├── TaskMessageConflict    409  the messageId belongs to another task in the context
-<a id="__codelineno-33-16" name="__codelineno-33-16" href="#__codelineno-33-16"></a>    ├── TaskMessageTooLarge    413  the message does not fit in one task event (also a ValueError)
-<a id="__codelineno-33-17" name="__codelineno-33-17" href="#__codelineno-33-17"></a>    ├── TaskInvalidId          422  a malformed ID, or IDs that disagree (also a ValueError)
-<a id="__codelineno-33-18" name="__codelineno-33-18" href="#__codelineno-33-18"></a>    └── TaskExpired            404  inside a producer: the task outlived task_max_lifetime
+<div class="highlight"><pre><span></span><code><a id="__codelineno-34-1" name="__codelineno-34-1" href="#__codelineno-34-1"></a>StreamError
+<a id="__codelineno-34-2" name="__codelineno-34-2" href="#__codelineno-34-2"></a>├── StreamNotFound             404  the key does not exist
+<a id="__codelineno-34-3" name="__codelineno-34-3" href="#__codelineno-34-3"></a>├── StreamWrongType            500  the key holds something other than a stream
+<a id="__codelineno-34-4" name="__codelineno-34-4" href="#__codelineno-34-4"></a>├── StreamCursorAhead          409  the cursor is past the stream&#39;s last entry
+<a id="__codelineno-34-5" name="__codelineno-34-5" href="#__codelineno-34-5"></a>├── StreamInvalidCursor        422  malformed or repeated cursor (also a ValueError)
+<a id="__codelineno-34-6" name="__codelineno-34-6" href="#__codelineno-34-6"></a>├── StreamInvalidName          422  a key part outside the allowed set (also a ValueError)
+<a id="__codelineno-34-7" name="__codelineno-34-7" href="#__codelineno-34-7"></a>├── StreamCredentialExpired    401  deadline had already passed
+<a id="__codelineno-34-8" name="__codelineno-34-8" href="#__codelineno-34-8"></a>├── StreamCapacityExceeded     503  the process is at stream_max_readers
+<a id="__codelineno-34-9" name="__codelineno-34-9" href="#__codelineno-34-9"></a>├── StreamStoreError           503  Redis failed
+<a id="__codelineno-34-10" name="__codelineno-34-10" href="#__codelineno-34-10"></a>├── StreamConfigurationError   500  a setting cannot work, or the feature is not set up
+<a id="__codelineno-34-11" name="__codelineno-34-11" href="#__codelineno-34-11"></a>└── TaskError
+<a id="__codelineno-34-12" name="__codelineno-34-12" href="#__codelineno-34-12"></a>    ├── TaskNotFound           404  no such task: unknown, expired, or another context&#39;s
+<a id="__codelineno-34-13" name="__codelineno-34-13" href="#__codelineno-34-13"></a>    ├── TaskNotCancelable      409  the task already reached a terminal state
+<a id="__codelineno-34-14" name="__codelineno-34-14" href="#__codelineno-34-14"></a>    ├── TaskNotInterrupted     409  a message for a task that is not waiting for input
+<a id="__codelineno-34-15" name="__codelineno-34-15" href="#__codelineno-34-15"></a>    ├── TaskMessageConflict    409  the messageId belongs to another task in the context
+<a id="__codelineno-34-16" name="__codelineno-34-16" href="#__codelineno-34-16"></a>    ├── TaskMessageTooLarge    413  the message does not fit in one task event (also a ValueError)
+<a id="__codelineno-34-17" name="__codelineno-34-17" href="#__codelineno-34-17"></a>    ├── TaskInvalidId          422  a malformed ID, or IDs that disagree (also a ValueError)
+<a id="__codelineno-34-18" name="__codelineno-34-18" href="#__codelineno-34-18"></a>    └── TaskExpired            404  inside a producer: the task outlived task_max_lifetime
 </code></pre></div>
 <p>Each class carries its <code>status_code</code> and a stable <code>code</code>. The handler
 <code>.streams()</code> registers answers before the first byte with
@@ -3537,7 +3747,7 @@ from <code>redis_fastapi.a2a</code>, not from the package root:</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 30, 2026 19:21:55 UTC">November 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 1, 2026 15:49:05 UTC">December 1, 2026</span>
   </span>
 
     
