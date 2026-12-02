@@ -17,14 +17,13 @@ from examples.incident_triage_app import config
 from examples.incident_triage_app.health import features
 from examples.incident_triage_app.runs import text
 from examples.incident_triage_app.session import subject_of
-from examples.incident_triage_app.tools import SERVICES
+from examples.incident_triage_app.tools import SERVICES, TOOL_TTL, cache_keys
 from redis_fastapi import (
     AsyncRedisDep,
     RateLimitBackendDep,
     SessionStoreDep,
     TasksDep,
     get_settings,
-    parse_rate,
 )
 from redis_fastapi.session_layout import FIELD_CREATED
 from redis_fastapi.sessions import session_state_of
@@ -88,7 +87,9 @@ async def lens(
     subject: str = Depends(subject_of),
     task_id: str | None = None,
 ) -> dict[str, Any]:
-    keys: list[dict[str, Any]] = []
+    # One list per group of the page's Telemetry pane.
+    run: list[dict[str, Any]] = []
+    session: list[dict[str, Any]] = []
 
     # The run: the task the page follows, or the engineer's current one,
     # which this app keeps itself (runs.py).
@@ -97,7 +98,7 @@ async def lens(
     current = _current(subject)
     current_id = text(await redis.get(current))
     if current_id is not None:
-        keys.append(
+        run.append(
             _key(
                 current,
                 "String",
@@ -109,7 +110,7 @@ async def lens(
     # get_task() is the access check: another engineer's task ID finds nothing.
     context = _context(subject)
     if task_id and await tasks.get_task(task_id, context_id=context):
-        keys.extend(await _task_keys(redis, context, task_id))
+        run.extend(await _task_keys(redis, context, task_id))
 
     # The session: the key's TTL is the idle clock, and the TTL of the field
     # s:created is the absolute one.
@@ -120,7 +121,7 @@ async def lens(
         idle = await redis.ttl(name)
         created = await redis.execute_command("HTTL", name, "FIELDS", 1, FIELD_CREATED)
         absolute = int(created[0])
-        keys.append(
+        session.append(
             _key(
                 name,
                 "Hash",
@@ -131,7 +132,16 @@ async def lens(
             )
         )
 
-    # The three counters this engineer can see.
+    # The cache: the tools' answers, one entry per tool and service.  No
+    # entry holds the engineer's name, so every engineer reads the same ones.
+    cached = []
+    for name in cache_keys():
+        ttl = await redis.ttl(name)
+        if ttl > 0:
+            cached.append({"key": name, "ttl": ttl})
+
+    # The two counters this engineer can see.  The global limit (main.py) has
+    # a counter too, which the lens leaves out.
     quota = await limits.peek(
         subject,
         limit=config.RUN_LIMIT,
@@ -144,35 +154,30 @@ async def lens(
         window=config.MODEL_WINDOW,
         scope=config.MODEL_SCOPE,
     )
-    # The global limiter: one counter for everyone, with no scope (main.py).
-    rate = parse_rate(config.GLOBAL_RATE)
-    everyone = await limits.peek("all", limit=rate.limit, window=rate.window, scope="")
     # The counters' keys, under the SDK's documented layout:
-    # <prefix>:r:<scope>:<identifier>, or <prefix>:r:<identifier> with no scope.
+    # <prefix>:r:<scope>:<identifier>.
     counters = get_settings().pattern_prefix("ratelimit")
     meters = [
         {
             "key": f"{counters}:{config.RUN_SCOPE}:{subject}",
-            "label": f"Runs · {subject}",
+            "label": "Runs this minute",
             "used": quota.limit - quota.remaining,
             "limit": quota.limit,
             "ttl": quota.reset_after if quota.remaining < quota.limit else None,
         },
         {
             "key": f"{counters}:{config.MODEL_SCOPE}:all",
-            "label": "Model runs today · everyone",
+            "label": "Model runs today",
             "used": budget.limit - budget.remaining,
             "limit": budget.limit,
             "ttl": budget.reset_after if budget.remaining < budget.limit else None,
         },
-        {
-            "key": f"{counters}:all",
-            "label": "Requests this minute · everyone",
-            "used": everyone.limit - everyone.remaining,
-            "limit": everyone.limit,
-            "ttl": (
-                everyone.reset_after if everyone.remaining < everyone.limit else None
-            ),
-        },
     ]
-    return {"subject": subject, "task_id": task_id, "keys": keys, "meters": meters}
+    return {
+        "subject": subject,
+        "task_id": task_id,
+        "run": run,
+        "session": session,
+        "cache": {"ttl": TOOL_TTL, "entries": cached},
+        "meters": meters,
+    }

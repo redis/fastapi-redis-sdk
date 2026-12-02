@@ -6,8 +6,9 @@ difference between them.  ``run_planner`` holds the rules for falling back
 from one to the other.
 
 Both write the same events.  A line of progress is a status update with a
-text part.  A finished tool call is a status update with a data part,
-``{"type": "tool_result", ...}``.  The report is one artifact, ``answer``,
+text part.  A tool call is two status updates with a data part each:
+``{"type": "tool_call", ...}`` before the call and
+``{"type": "tool_result", ...}`` after it.  The report is one artifact, ``answer``,
 written chunk by chunk.  Before either runs, the producer in ``runs.py``
 names the planner it chose in a status update with a data part,
 ``{"type": "planner", "name": ...}``.
@@ -18,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -100,7 +102,14 @@ async def disconnect() -> None:
 
 
 async def call_tool(task: TaskWriter, name: str, **params: Any) -> dict[str, Any]:
+    """Call a tool endpoint, and tell the task before the call and after it.
+
+    The two events share an ``id``, so a reader can pair a result with its
+    call when the model runs calls side by side.
+    """
     assert _tools is not None, "planner.connect(app) runs in the lifespan"
+    call = {"id": uuid.uuid4().hex[:8], "name": name, "args": params}
+    await task.status([Part(data={"type": "tool_call", **call})])
     while True:
         started = time.perf_counter()
         r = await _tools.get(f"/api/tools/{name}", params=params)
@@ -111,8 +120,7 @@ async def call_tool(task: TaskWriter, name: str, **params: Any) -> dict[str, Any
                     Part(
                         data={
                             "type": "tool_result",
-                            "name": name,
-                            "args": params,
+                            **call,
                             "cache": r.headers.get("X-Redis-Cache", "MISS"),
                             "ms": round((time.perf_counter() - started) * 1000),
                         }

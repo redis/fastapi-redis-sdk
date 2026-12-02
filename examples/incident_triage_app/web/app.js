@@ -8,6 +8,10 @@
 // Each SSE frame is an A2A StreamResponse with no "event:" line. The page
 // looks at which key the JSON has: artifactUpdate carries the report, and
 // statusUpdate carries progress, tool calls and the task's end.
+//
+// The chat shows the run's steps in the order the task holds them: each line
+// of progress, and each tool call with what the cache did.  The planner's
+// name is in the header chip, so the chat leaves that event out.
 "use strict";
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -48,6 +52,7 @@ async function api(pane, method, path, body, { log = true } = {}) {
 
 const wire = {
   items: [],
+  tools: new Set(), // tool calls already shown; each device reads the same task
   add(item) {
     item.at = new Date().toTimeString().slice(0, 8);
     this.items.unshift(item);
@@ -111,6 +116,12 @@ const newMessageId = () =>
 
 const ICONS = { good: "✓", warning: "▲", serious: "◆", critical: "✕" };
 
+// -- Tool calls --------------------------------------------------------------
+
+const toolPath = (t) => `/api/tools/${t.name}?${new URLSearchParams(t.args)}`;
+
+const question = (service) => `What is wrong with ${service}?`;
+
 // -- A device ---------------------------------------------------------------
 
 class Pane {
@@ -127,7 +138,7 @@ class Pane {
   resetDevice() {
     this.closeStream();
     clearInterval(this.countdown);
-    Object.assign(this, { signedIn: false, taskId: null, conn: "idle", planner: null, quota: null,
+    Object.assign(this, { signedIn: false, taskId: null, conn: "idle",
       countdown: null, mode: null, spamCodes: null,
       ended: null }); // ended: { code, title, text } after a 401 or a sign-out
     this.resetRun();
@@ -159,7 +170,7 @@ class Pane {
   }
 
   resetRun(question = null) {
-    Object.assign(this, { question, statuses: [], tools: [], text: "", terminal: null,
+    Object.assign(this, { question, steps: [], text: "", terminal: null,
       lastId: null, resumeAt: null, banner: null, running: false, received: 0, repeats: 0 });
   }
 
@@ -211,18 +222,32 @@ class Pane {
     }
   }
 
+  // With no run in progress, a device shows the engineer's last run, which
+  // Redis keeps for 2 minutes after it ends.  With none, it says what to do.
+  async showLast() {
+    const r = await api(this, "GET", "/api/triage/runs/active", null, { log: false });
+    const last = r.status === 200 && !r.data.task_id ? r.data.last_task_id : null;
+    if (this.taskId || this.closed) return; // a run started meanwhile
+    if (!last) {
+      return this.say("warning", "No run to show",
+        "Press 1 Send on the laptop. This device then picks up the run within 4 seconds.");
+    }
+    this.resetRun("(your last run)");
+    Object.assign(this, { taskId: last, running: true });
+    this.banner = { kind: "good", title: "No run in progress",
+      text: "This is your last answer, read again from Redis, where it stays for 2 minutes. Press 1 Send on the laptop, and this device follows the new run." };
+    this.follow(null);
+  }
+
   // -- runs --
 
   async send(service = this.service(), prompt = this.prompt()) {
     this.spamCodes = null;
     const r = await api(this, "POST", "/api/triage/runs", { message_id: newMessageId(), service, prompt });
-    this.quota = ["x-ratelimit-remaining", "ratelimit"]
-      .filter((h) => r.headers.has(h)).map((h) => `${h}: ${r.headers.get(h)}`);
     if (r.status === 202) {
       this.closeStream();
       this.resetRun(prompt);
-      // The producer names its planner in a status update: see onEvent().
-      Object.assign(this, { taskId: r.data.task_id, planner: null, running: true });
+      Object.assign(this, { taskId: r.data.task_id, running: true });
       this.follow(null);
     } else if (r.status === 429) {
       this.startCountdown(Number(r.headers.get("retry-after") || 60));
@@ -287,13 +312,27 @@ class Pane {
         const said = parts.map((p) => p.text ?? "").join(" ").trim();
         this.finish(state, update.metadata?.redisFastapi ?? {}, said);
       } else for (const part of parts) {
-        if (part.data?.type === "tool_result") this.tools.push(part.data);
-        else if (part.data?.type === "planner") this.planner = part.data.name;
-        else if (part.text) this.statuses.push(part.text);
+        const data = part.data;
+        if (data?.type === "tool_call") this.steps.push({ tool: { ...data } });
+        else if (data?.type === "tool_result") this.toolResult(data);
+        else if (part.text) this.steps.push({ status: part.text });
       }
     }
     if (this.banner?.resume) this.banner.text = `${this.received} entries since then, ${this.repeats} repeated.`;
     this.render();
+  }
+
+  // A result completes the step its call opened; the two share an ID.  The
+  // agent makes the call inside the server, so the browser never sees the
+  // request: the wire log shows it once, from the task's events.
+  toolResult(result) {
+    const step = this.steps.find((s) => s.tool && s.tool.id === result.id);
+    if (step) Object.assign(step.tool, result);
+    else this.steps.push({ tool: { ...result } });
+    if (wire.tools.has(result.id)) return;
+    wire.tools.add(result.id);
+    wire.add({ who: "agent", method: "GET", path: toolPath(result), status: "200 OK", code: 200,
+      blocks: [`x-redis-cache: ${result.cache}\n\n${result.ms.toLocaleString("en-US")} ms`] });
   }
 
   // A terminal state ends the task; why it failed is in the SDK's metadata.
@@ -339,7 +378,7 @@ class Pane {
     this.closeStream();
     this.conn = "down";
     this.say("serious", "Connection lost",
-      `The run goes on in Redis. The last entry read was ${this.lastId ?? "none"}. Watch XLEN grow in the lens.`);
+      `The run goes on in Redis. The last entry read was ${this.lastId ?? "none"}. Watch XLEN grow in the Telemetry pane.`);
   }
 
   reconnect() {
@@ -385,7 +424,14 @@ class Pane {
   }
 
   service() { return $("select", this.el)?.value ?? "checkout"; }
-  prompt() { return $("input.prompt", this.el)?.value || "Why is checkout slow?"; }
+  prompt() { return $("input.prompt", this.el)?.value || question(this.service()); }
+
+  // The question follows the service until the engineer writes their own.
+  // The scripted planner does not read it, so there it always follows.
+  serviceChanged() {
+    const input = $("input.prompt", this.el);
+    if (input.readOnly || !this.ownQuestion) input.value = question(this.service());
+  }
 
   // The sign-in form and the composer are built once per mode and then only
   // updated, so a re-render on every delta never resets what the user types.
@@ -400,7 +446,13 @@ class Pane {
       const form = $("form.signin", this.el);
       if (form) form.onsubmit = (ev) => { ev.preventDefault(); this.signIn($("input.handle", this.el).value); };
       const send = $("button.send", this.el);
-      if (send) send.onclick = () => this.send();
+      if (send) {
+        send.onclick = () => this.send();
+        $("select", this.el).onchange = () => this.serviceChanged();
+        $("input.prompt", this.el).oninput = () => { this.ownQuestion = true; };
+        this.ownQuestion = false;
+        this.serviceChanged();
+      }
     }
     const conn = {
       live: '<span class="conn live">● live</span>',
@@ -426,9 +478,6 @@ class Pane {
     if (!this.composer) return;
     const off = health && !health.features.streams.available;
     $("button.send", this.el).disabled = Boolean(this.running || this.countdown || off);
-    $(".quota-chips", this.el).innerHTML = (this.quota ?? [])
-      .map((q) => `<span class="${/remaining: 0|r=0/.test(q) ? "zero" : ""}">${esc(q)}</span>`).join("")
-      + (this.planner ? `<span>planner: ${esc(this.planner)}</span>` : "");
   }
 
   signinHtml() {
@@ -442,24 +491,36 @@ class Pane {
 
   composerHtml() {
     const services = Object.keys(health?.services ?? { checkout: {} });
+    const scripted = health?.planner === "scripted";
     return `<div class="composer">
       <div class="composer-row">
-        <select class="field">${services.map((s) => `<option>${esc(s)}</option>`).join("")}</select>
-        <input class="field grow prompt" value="Why is checkout slow?" maxlength="500">
+        <label class="labelled"><span>Service to investigate</span>
+          <select class="field">${services.map((name) =>
+            `<option value="${esc(name)}">${esc(name)} service</option>`).join("")}</select></label>
+        <label class="labelled grow"><span>${scripted ? "Question (set by the service)" : "Question"}</span>
+          <input class="field prompt" maxlength="500"${scripted ? " readonly" : ""}></label>
         <button class="btn primary send">Send</button>
       </div>
-      <div class="quota-chips"></div></div>`;
+      <p class="composer-note"><span class="notice-icon" aria-hidden="true">i</span><span>Pick a service and press Send. The agent calls two tools, <b>metrics</b> and <b>deploys</b>, then streams a report. Each tool call appears in the chat with what the cache did.</span></p></div>`;
+  }
+
+  toolHtml(t) {
+    const done = t.cache !== undefined;
+    const hit = t.cache === "HIT";
+    return `<div class="tool-line${done ? (hit ? " hit" : " miss") : ""}">
+      <div class="tool-head"><span class="tool-kicker">Tool call</span><span class="name">${esc(t.name)}</span>
+        <code>GET ${esc(toolPath(t))}</code></div>
+      <div class="tool-result">${done
+        ? `<span class="badge ${hit ? "hit" : "miss"}">cache ${hit ? "✓ " : ""}${esc(t.cache)}</span><span class="ms">${t.ms.toLocaleString("en-US")} ms</span>`
+        : `<span class="spinner"></span><span>Waiting for the answer…</span>`}</div></div>`;
   }
 
   chatHtml() {
-    if (!this.question) return `<p class="hint">Ask about a service. The agent checks its metrics and deploys, then streams a report.</p>`;
+    if (!this.question) return "";
     const parts = [`<div class="bubble-user">${esc(this.question)}</div>`];
-    for (const s of this.statuses) parts.push(`<div class="status-line">· ${esc(s)}</div>`);
-    if (this.tools.length) {
-      parts.push(`<div class="tools">${this.tools.map((t) => `
-        <div class="tool"><span class="name">${esc(t.name)}</span><span class="ms">${t.ms.toLocaleString("en-US")} ms</span>
-        <span class="badge ${t.cache === "HIT" ? "hit" : "miss"}">${t.cache === "HIT" ? "✓ " : ""}${esc(t.cache)}</span><span></span>
-        <span class="params">${esc(new URLSearchParams(t.args).toString())}</span></div>`).join("")}</div>`);
+    for (const s of this.steps) {
+      if (s.tool) parts.push(this.toolHtml(s.tool));
+      else parts.push(`<div class="status-line">· ${esc(s.status)}</div>`);
     }
     let text = this.text;
     if (this.resumeAt !== null && this.resumeAt < text.length) text = text.slice(0, this.resumeAt) + MARK + text.slice(this.resumeAt);
@@ -542,6 +603,11 @@ function gauge(m) {
     <div class="gauge-track"><div class="gauge-fill" style="width:${100 * Math.min(share, 1)}%"></div></div></div>`;
 }
 
+// One group of the Telemetry pane: a heading, then its panels, or a line
+// that says why there are none.
+const group = (name, panels, empty) =>
+  `<div class="lens-group">${esc(name)}</div>${panels.join("") || `<p class="obs-empty">${esc(empty)}</p>`}`;
+
 async function refreshLens() {
   const pane = panes[focus];
   if (!pane || pane.closed) return;
@@ -552,24 +618,30 @@ async function refreshLens() {
   dot.classList.add("tick");
   setTimeout(() => dot.classList.remove("tick"), 300);
   if (r.status !== 200) {
-    return showLens(`No data. ${r.status === 401 ? "Not signed in on this device." : `Lens unavailable (${r.status}).`}`);
+    return showLens(`No data. ${r.status === 401 ? "Not signed in on this device." : `Telemetry unavailable (${r.status}).`}`);
   }
   $("#lens-subject").textContent = r.data.subject;
   let history = null;
   const id = r.data.task_id;
-  const xlen = r.data.keys.find((k) => k.type === "Stream")?.fields?.XLEN;
+  const xlen = r.data.run.find((k) => k.type === "Stream")?.fields?.XLEN;
   if (id && xlen != null) {
     history = xlenHistory[id] ??= [];
     history.push(xlen);
     if (history.length > 60) history.shift();
   }
-  const keys = r.data.keys.map((k) => panel(k, history));
-  if (!id) keys.unshift(`<p class="obs-empty">No run yet. An empty database is a valid start.</p>`);
-  // One panel for each counter, under the full name of its key.
-  const counters = r.data.meters.map((m) => `<section class="panel">
-    <div class="panel-head"><span class="panel-title">${title(m.key)}</span><span class="panel-type">counter</span></div>
-    <div class="gauges">${gauge(m)}</div></section>`);
-  $("#lens").innerHTML = keys.join("") + counters.join("");
+  const cache = r.data.cache;
+  // One panel for each key, under its full name.
+  $("#lens").innerHTML = [
+    group("SSE & A2A", r.data.run.map((k) => panel(k, history)), "No run yet. Press 1 Send to start one."),
+    group("Cache", cache.entries.map((e) => `<section class="panel">
+      <div class="panel-head"><span class="panel-title">${title(e.key)}</span><span class="panel-type">String</span></div>
+      <div class="stats">${stat("expires in", `${e.ttl} s of ${cache.ttl}`)}${stat("next call", "HIT")}</div></section>`),
+      `No entries. The next tool call is a MISS, and stores its answer for ${cache.ttl} s.`),
+    group("Session", r.data.session.map((k) => panel(k)), "No session."),
+    group("Rate limiting", r.data.meters.map((m) => `<section class="panel">
+      <div class="panel-head"><span class="panel-title">${title(m.key)}</span><span class="panel-type">counter</span></div>
+      <div class="gauges">${gauge(m)}</div></section>`), "No counters."),
+  ].join("");
 }
 
 // -- Controls ---------------------------------------------------------------
@@ -586,26 +658,57 @@ async function show(device) {
   return pane;
 }
 
+// Each control says what it does, what that shows, and what to press next.
+// The page shows the three in a tooltip.
 const CONTROLS = [
-  { step: "1·2", label: "Send", run: onLaptop((p) => p.send()) },
-  { step: "3", label: "Drop VPN", run: onLaptop((p) => p.drop()) },
-  { step: "3", label: "Reconnect", run: onLaptop((p) => p.reconnect()) },
-  { step: "4", label: "Open on phone", run: async () => {
+  { step: "1", label: "Send", run: onLaptop((p) => p.send()),
+    does: "Sends the question on Alex's laptop. The agent calls its two tools, then streams a report for about 20 seconds.",
+    shows: "An agent task. The agent writes the answer to a Redis Stream, and the laptop reads it over SSE. On a first run, both tool calls are a cache MISS.",
+    next: "While the report streams, press 2 Drop VPN." },
+  { step: "2", label: "Drop VPN", run: onLaptop((p) => p.drop()),
+    does: "Cuts the laptop's connection to the run, as a lost network does. The agent goes on working.",
+    shows: "The run lives in Redis, not in the connection. XLEN keeps growing in the Telemetry pane while the laptop is offline.",
+    next: "Wait a few seconds, then press 2 Reconnect." },
+  { step: "2", label: "Reconnect", run: onLaptop((p) => p.reconnect()),
+    does: "Connects the laptop again, and asks for every entry after the last one it read.",
+    shows: "A resumable stream. The answer goes on with no text lost and none repeated; a \"resumed\" mark shows where.",
+    next: "Press 1 Send to start a new run. While it streams, press 3 Open on phone." },
+  { step: "3", label: "Open on phone", run: async () => {
     panes.phone.handle = laptop().handle;
     const phone = await show("phone");
-    if (!phone.taskId) phone.say("warning", "No active run", "Start one on the laptop; the phone finds it within a few seconds.");
-  } },
-  { step: "5", label: "Be Sam", run: async () => (await show("sam")).send(laptop().service(), laptop().prompt()) },
-  { step: "6", label: "Ask again ×6", run: onLaptop((p) => p.spam()) },
-  { step: "7", label: "Sign out everywhere", run: onLaptop((p) => p.signOutEverywhere()) },
+    if (!phone.taskId) await phone.showLast();
+  },
+    does: "Opens Alex's phone and signs it in as the same engineer. The phone finds the run in progress and reads it from the start.",
+    shows: "Sessions and tasks live in Redis, so a second device gets the whole answer, not only the part written after it joined.",
+    next: "Press 4 Be Sam." },
+  { step: "4", label: "Be Sam", run: async () => (await show("sam")).send(laptop().service(), laptop().prompt()),
+    does: "Opens a window for a second engineer, Sam, who asks the laptop's question about the same service.",
+    shows: "A shared cache. Sam's tool calls are a HIT, because Alex's run stored the answers less than 5 minutes ago. Sam's session, quota and run are Sam's own.",
+    next: "Press 5 Ask again ×6." },
+  { step: "5", label: "Ask again ×6", run: onLaptop((p) => p.spam()),
+    does: "Sends six starts in a row from Alex's laptop.",
+    shows: "Rate limiting: five starts a minute for each engineer. A start during an active run gets 409 and still counts. A start over the limit gets 429 and a countdown.",
+    next: "Press 6 Sign out everywhere." },
+  { step: "6", label: "Sign out everywhere", run: onLaptop((p) => p.signOutEverywhere()),
+    does: "Revokes every session of the laptop's engineer, on all devices.",
+    shows: "Sessions in Redis. One request signs out the laptop and the phone; the phone gets a 401 within 4 seconds. Sam stays signed in.",
+    next: "Sign in again to replay the story. A window's red button resets that window." },
 ];
 
 function renderControls() {
   $("#controls").innerHTML = CONTROLS.map((c, i) => `
-    <button class="control" data-i="${i}">
-      ${c.step ? `<span class="step">${c.step}</span>` : ""}${esc(c.label)}</button>`).join("");
+    <button class="control" data-i="${i}" aria-describedby="tip-${i}">
+      <span class="step">${c.step}</span>${esc(c.label)}
+      <span class="tip" role="tooltip" id="tip-${i}">
+        <span class="tip-row"><b>Does</b><span>${esc(c.does)}</span></span>
+        <span class="tip-row"><b>Shows</b><span>${esc(c.shows)}</span></span>
+        <span class="tip-row next"><b>Next</b><span>${esc(c.next)}</span></span>
+      </span></button>`).join("");
   document.querySelectorAll(".control").forEach((b) => {
-    b.onclick = () => CONTROLS[Number(b.dataset.i)].run();
+    // A pressed control hides its tooltip until the pointer leaves, so the
+    // tooltip does not cover the chat the press has just changed.
+    b.onclick = () => { b.classList.add("pressed"); CONTROLS[Number(b.dataset.i)].run(); };
+    b.onmouseleave = () => b.classList.remove("pressed");
   });
 }
 
@@ -619,14 +722,24 @@ async function boot() {
   panes.sam.el.classList.add("hidden");
 
   health = await (await fetch("/api/health")).json();
-  $("#planner-chip").textContent = `planner: ${health.planner}`;
-  const firing = Object.entries(health.services).find(([, s]) => s.severity === "critical");
-  if (firing) {
-    const [name, s] = firing;
-    const chip = $("#alert-chip");
-    chip.innerHTML = `<span class="status-icon" aria-hidden="true">▲</span><span><b>Critical</b> · ${esc(name)} ${esc(s.alert)} · firing since ${esc(s.since)}</span>`;
-    chip.classList.remove("hidden");
-  }
+  // The chip's tooltip says what to expect of this planner.
+  const expect = health.planner === "scripted"
+    ? ["This app is running in scripted mode: its answers are written in advance.",
+       "The mode shows how the app works without a connection to a real LLM.",
+       "The cost is that each service always gets the same report, whatever you ask."]
+    : ["A model reads your question, calls the tools, and writes the report.",
+       "The same question can get a differently worded report on each run."];
+  $("#planner-chip").innerHTML = `planner: ${esc(health.planner)}
+    <span class="tip" role="tooltip" id="planner-tip">${expect.map((line) => `<span>${esc(line)}</span>`).join("")}</span>`;
+  // One chip for each service; its tooltip gives the service's state.
+  $("#service-chips").innerHTML = Object.entries(health.services).map(([name, s], i) => {
+    const state = s.alert
+      ? [`${s.severity === "critical" ? "Critical alert" : "Warning"}: ${s.alert}.`, `Firing since ${s.since}.`]
+      : ["No alert. The service is healthy."];
+    return `<span class="chip service-chip ${esc(s.severity)}" tabindex="0" aria-describedby="service-tip-${i}">
+      <span class="status-icon" aria-hidden="true">${s.alert ? "▲" : ICONS.good}</span>${esc(name)}
+      <span class="tip" role="tooltip" id="service-tip-${i}">${state.map((line) => `<span>${esc(line)}</span>`).join("")}</span></span>`;
+  }).join("");
   renderControls();
   Object.values(panes).forEach((p) => p.render());
   if (!health.features.streams.available) {

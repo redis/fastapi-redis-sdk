@@ -27,13 +27,14 @@ run took it in the same instant. Then it asks for the model budget and
 chooses the planner. A retried start finds the same task and starts no second
 producer, so these checks run once per run.
 
-The producer and its planner write four kinds of events:
+The producer and its planner write five kinds of events:
 
 | What happens | The task's event |
 |---|---|
 | The planner is chosen | `statusUpdate`, working, with a data part: `{"type": "planner", "name"}` |
 | A line of progress | `statusUpdate`, working, with a text part |
-| A tool call that finished | `statusUpdate`, working, with a data part: `{"type": "tool_result", "name", "args", "cache", "ms"}` |
+| A tool call starts | `statusUpdate`, working, with a data part: `{"type": "tool_call", "id", "name", "args"}` |
+| A tool call finishes | `statusUpdate`, working, with a data part: `{"type": "tool_result", "id", "name", "args", "cache", "ms"}`. The `id` is the one of its `tool_call`. |
 | A chunk of the report | `artifactUpdate`: a chunk of the `answer` artifact, added with `append` |
 
 The task ends with a `statusUpdate` whose state is `TASK_STATE_COMPLETED`,
@@ -60,8 +61,10 @@ uv run --with "fastapi[standard]" --with anthropic \
 ```
 
 Open <http://localhost:8000>. Set `ANTHROPIC_API_KEY` to use the model planner
-on Claude Haiku 5.5. Without it, the scripted planner gives the same report
-every run.
+on Claude Haiku 5.5. Without it, the scripted planner runs. It does not read
+the question: it builds the report from the tool results for the service, so
+each service gives one report. The page then fixes the question to the
+service.
 
 ## Deploy it
 
@@ -72,23 +75,38 @@ the commit you have checked out. It reads the deploy token from
 
 ## Play the story
 
-The controls under the chat act on Alex's laptop:
+Each device has a composer. **Service to investigate** names the service the
+agent's tools query; the alert on that service shows under it. **Question**
+is what the model planner answers.
+
+The chat shows a run step by step, with each tool call. A tool
+call is one line, with the request the agent made and what the cache did.
+`MISS` means the slow API answered and Redis stored the answer. `HIT` means
+Redis had the answer and the API was not called.
+
+The controls under the chat act on Alex's laptop. Point at a control to read
+what it does, what that shows, and what to press next:
 
 1. **Send.** The agent calls `metrics` and `deploys` (both `MISS`, 0.8 to
-   1.5 s each), then streams a report.
+   1.5 s each), then streams a report. The Telemetry pane shows the two cache entries
+   and their TTL.
 2. **Drop VPN**, then **Reconnect.** The run goes on while the page is
-   offline; the lens shows `XLEN` growing. Reconnect resumes after the last
+   offline; the Telemetry pane shows `XLEN` growing. Reconnect resumes after the last
    entry ID.
 3. **Open on phone.** A second device signs in as `alex`, finds the active
-   run and follows its task from the start.
+   run and follows its task from the start. With no run in progress, it
+   shows the last answer, which Redis keeps for 2 minutes.
 4. **Be Sam.** Another engineer asks the same question. Both tools are `HIT`.
 5. **Ask again ×6.** Busy starts get `409` and still count. The sixth start
    gets `429` with a countdown.
 6. **Sign out everywhere.** Every session for `alex` is revoked. The phone
    gets a `401` within 4 seconds.
 
-Click a device to point the Redis lens at it. "On the wire" shows each request,
-its rate-limit and cache headers, and the SSE frames.
+Click a device to point the Telemetry pane at it. The pane shows that device's
+Redis keys in four groups: SSE & A2A (the run's task), Cache, Session and
+Rate limiting. "On the wire" shows each request, its rate-limit and cache headers,
+and the SSE frames. The agent calls its tools inside the server, so the page
+builds those lines, marked `agent`, from the task's events.
 
 Close a window with its red button to play its step again. The device signs
 out, and a run it started is cancelled. A closed laptop opens again at the
@@ -102,12 +120,12 @@ sign-in form when you press any of its controls.
 | `DELETE /api/session` | Sign this device out. |
 | `DELETE /api/sessions` | Sign out everywhere. |
 | `POST /api/triage/runs` | Start a run: `{"message_id", "service", "prompt"}`. `202` with the run's `task_id`, or `409` if one is active, or `429`. A retried start with the same `message_id` finds the same task. Of two starts at the same instant, both get `202`, and one task ends as rejected. |
-| `GET /api/triage/runs/active` | The active run's task ID, or `null`. |
+| `GET /api/triage/runs/active` | `task_id`: the active run's task ID, or `null`. `last_task_id`: the most recent run's, while Redis holds it. |
 | `GET /api/tasks/{id}/events` | The task as SSE: each frame is an A2A `StreamResponse`. Resume with `Last-Event-ID` or `?after=<entry ID>`. |
 | `POST /api/tasks/{id}/cancel` | Stop the run. |
 | `GET /api/tools/metrics?service=` | Seeded metrics, cached for 5 minutes. |
 | `GET /api/tools/deploys?service=` | Seeded deploys, cached for 5 minutes. |
-| `GET /api/lens` | The caller's Redis keys and counters. |
+| `GET /api/lens` | The caller's Redis keys and counters, and the tools' cache entries. |
 | `GET /api/health` | Each feature, available or not, and why. |
 
 Every endpoint except the tools and the health check accepts `?device=laptop`,
