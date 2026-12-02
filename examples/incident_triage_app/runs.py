@@ -102,6 +102,15 @@ def _current(subject: str) -> str:
     return f"{get_settings().prefix}:triage-current:{subject}"
 
 
+def _last(subject: str) -> str:
+    """The key naming the engineer's most recent task, running or ended.
+
+    The slot's key goes when a run ends.  This one stays as long as a task
+    can, so a device that signs in after the run still finds the answer.
+    """
+    return f"{get_settings().prefix}:triage-last:{subject}"
+
+
 async def _holder(redis: Any, subject: str) -> tuple[str, str] | None:
     """The task that holds the engineer's slot, and the message that started it."""
     held = text(await redis.get(_current(subject)))
@@ -211,6 +220,7 @@ async def _triage(
     if not await _claim(redis, tasks, subject, task.task_id, message_id):
         task.reject([Part(text="A triage run is already active")])
         return
+    await redis.set(_last(subject), task.task_id, ex=get_settings().task_max_lifetime)
     try:
         planner, note = await _choose_planner(limits)
         await task.status([Part(data={"type": "planner", "name": planner.name})])
@@ -250,10 +260,17 @@ async def start(
 async def active(
     redis: AsyncRedisDep, tasks: TasksDep, subject: str = Depends(subject_of)
 ) -> dict[str, str | None]:
+    """The engineer's run in progress, and their most recent run.
+
+    ``last_task_id`` names a task that Redis still holds: the active one, or
+    one that ended less than ``REDIS_TASK_DONE_TTL`` seconds ago.
+    """
     holder = await _holder(redis, subject)
-    if holder is None or await _run_over(tasks, subject, holder[0]):
-        return {"task_id": None}
-    return {"task_id": holder[0]}
+    running = holder is not None and not await _run_over(tasks, subject, holder[0])
+    last = text(await redis.get(_last(subject)))
+    if last and await tasks.get_task(last, context_id=_context(subject)) is None:
+        last = None  # it has expired
+    return {"task_id": holder[0] if holder and running else None, "last_task_id": last}
 
 
 def text(value: Any) -> str | None:

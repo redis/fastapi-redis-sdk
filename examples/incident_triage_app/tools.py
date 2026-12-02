@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
 
-from redis_fastapi import cache
+from redis_fastapi import cache, get_settings
 
 # The one list of services.  The tool ``enum``, the request model and the page
 # all read it, so a model cannot ask about a service the tools do not know.
@@ -74,7 +74,23 @@ _DEPLOYS: dict[str, list[dict[str, Any]]] = {
     "accounts": [],
 }
 
+TOOLS = ("metrics", "deploys")
+
 router = APIRouter(prefix="/api/tools", tags=["tools"])
+
+
+def cache_keys() -> list[str]:
+    """Every cache key the tools can write, for the lens.
+
+    The names follow the SDK's default key builder: the prefix, the path's
+    segments, and the query string.
+    """
+    prefix = get_settings().pattern_prefix("cache")
+    return [
+        f"{prefix}:api:tools:{tool}:service={service}"
+        for service in SERVICES
+        for tool in TOOLS
+    ]
 
 
 @router.get("/metrics", dependencies=[Depends(cache(ttl=TOOL_TTL))])
