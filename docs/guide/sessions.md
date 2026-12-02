@@ -1071,6 +1071,41 @@ kept in Redis, and every miss and hit says `no-store`.
 
 ---
 
+## Ending a stream with the session
+
+An [SSE response over a Redis Stream](streams.md) is a long response, and the
+session is checked once, when it opens. Guard the stream routes with the same
+dependency as any other route, and pass the session's absolute deadline to
+`sse()`, so an open response ends when the session does:
+
+```python
+from redis_fastapi import SessionDep, StreamsDep, session_expiry
+
+
+async def require_chat_access(chat_id: str, session: SessionDep) -> None:
+    if not session.get("user_id"):
+        raise HTTPException(status_code=401)
+    if not await chats.is_member(chat_id, session["user_id"]):
+        raise HTTPException(status_code=404)
+
+
+@app.get("/chats/{chat_id}/events", dependencies=[Depends(require_chat_access)])
+async def events(chat_id: str, request: Request, streams: StreamsDep):
+    return await streams.sse(streams.key("chat", chat_id), request=request,
+                             deadline=session_expiry(request))
+```
+
+`session_expiry()` returns the absolute deadline, or `None` when the session
+has none. At the deadline the response closes with no event, and the client's
+reconnect meets the dependency. A session that ends earlier, by sign-out or
+revocation, is caught when the client reconnects, which happens at least
+every `stream_max_connection_duration`: the dependency then answers `401`.
+See [Ending a connection with the credential](streams.md#ending-a-connection-with-the-credential)
+in the streams guide. [Agent tasks](tasks.md) take the same `deadline` on
+`tasks.sse()`.
+
+---
+
 ## Limitation: WebSockets have no session in this release
 
 The middleware handles `http` scopes only. In a WebSocket handler,

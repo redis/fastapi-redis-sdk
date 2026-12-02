@@ -202,6 +202,35 @@ class FastAPIRedis:
         )
         return self
 
+    def streams(self) -> FastAPIRedis:
+        """Enable Redis Streams over SSE.
+
+        Creates the application's one :class:`~redis_fastapi.RedisStreams`,
+        reachable through ``StreamsDep``, and registers the handler that
+        turns stream errors into status codes.  It serves any Redis Stream
+        the application names, with ``Last-Event-ID`` resume.
+
+        Calling this method more than once on the same app is a no-op.
+        """
+        from redis_fastapi.streams import add_redis_streams
+
+        add_redis_streams(self._app)
+        return self
+
+    def tasks(self) -> FastAPIRedis:
+        """Enable agent tasks, on the A2A data model.
+
+        Creates the application's one :class:`~redis_fastapi.Tasks`,
+        reachable through ``TasksDep``.  Agent tasks read through
+        :meth:`streams`, which this enables too.
+
+        Calling this method more than once on the same app is a no-op.
+        """
+        from redis_fastapi.tasks import add_redis_tasks
+
+        add_redis_tasks(self._app)
+        return self
+
     def otel(self) -> FastAPIRedis:
         """Enable OpenTelemetry instrumentation for cache operations.
 

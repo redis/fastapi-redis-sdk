@@ -22,6 +22,7 @@ from redis.asyncio import Redis as AsyncRedis
 from redis.asyncio.cluster import RedisCluster as AsyncRedisCluster
 from redis.asyncio.sentinel import Sentinel as AsyncSentinel
 from redis.asyncio.sentinel import SentinelConnectionPool as AsyncSentinelPool
+from starlette.requests import HTTPConnection
 
 from redis_fastapi.config import get_settings
 
@@ -42,6 +43,12 @@ from redis_fastapi.session_backend import (
     _StoreCapabilities,
 )
 from redis_fastapi.sessions import Session, session_of, session_state_of
+
+# Imported at runtime for the same reason as the session names above: FastAPI
+# resolves ``StreamsDep`` and ``TasksDep`` against this module.  No cycle:
+# neither module imports deps at import time.
+from redis_fastapi.streams import RedisStreams
+from redis_fastapi.tasks import Tasks
 
 logger = logging.getLogger(__name__)
 
@@ -74,37 +81,58 @@ class _PoolState:
     # The same idea for the session store: HSETEX support is a property of the
     # server, so it is discovered once per pool rather than on every request.
     session_capabilities: _StoreCapabilities | None = None
+    # Streams and tasks keep their state on the one RedisStreams and the one
+    # Tasks the app holds: unlike these two backends, they are not built per
+    # request.
 
     # -- pool / cluster builders (static) -----------------------------------
 
     @staticmethod
-    def build_async_pool() -> AsyncConnectionPool:
-        """Create an async ``ConnectionPool`` from settings (URL or KV)."""
+    def build_async_pool(max_connections: int | None = None) -> AsyncConnectionPool:
+        """Create an async ``ConnectionPool`` from settings (URL or KV).
+
+        *max_connections*, when given, replaces the setting of that name.
+        """
         settings = get_settings()
         kw = settings.connection_kwargs()
+        if max_connections is not None:
+            kw["max_connections"] = max_connections
         url = kw.pop("url", None)
         if url is not None:
             return AsyncConnectionPool.from_url(url, **kw)
         return AsyncConnectionPool(**kw)
 
     @staticmethod
-    def build_async_cluster() -> AsyncRedisCluster:
-        """Create an async ``RedisCluster`` from settings."""
+    def build_async_cluster(max_connections: int | None = None) -> AsyncRedisCluster:
+        """Create an async ``RedisCluster`` from settings.
+
+        *max_connections*, when given, replaces the setting of that name.
+        """
         settings = get_settings()
         kw = settings.connection_kwargs()
+        if max_connections is not None:
+            kw["max_connections"] = max_connections
+        if settings.cluster_error_retry_attempts is not None:
+            kw["cluster_error_retry_attempts"] = settings.cluster_error_retry_attempts
         url = kw.pop("url", None)
         if url is not None:
             return AsyncRedisCluster.from_url(url, **kw)
         return AsyncRedisCluster(**kw)
 
     @staticmethod
-    def build_async_sentinel() -> tuple[AsyncSentinel, AsyncSentinelPool]:
+    def build_async_sentinel(
+        max_connections: int | None = None,
+    ) -> tuple[AsyncSentinel, AsyncSentinelPool]:
         """Create a ``Sentinel`` and a pool of connections to its primary.
 
         The pool asks the Sentinels for the primary's address on every new
         connection, so clients follow a failover without a restart.
+        *max_connections*, when given, replaces the setting of that name.
         """
         settings = get_settings()
+        pool_kwargs = settings.sentinel_connection_kwargs()
+        if max_connections is not None:
+            pool_kwargs["max_connections"] = max_connections
         sentinel = AsyncSentinel(  # type: ignore[no-untyped-call]
             settings.sentinel_addresses(),
             sentinel_kwargs=settings.sentinel_kwargs(),
@@ -112,7 +140,7 @@ class _PoolState:
         pool = AsyncSentinelPool(  # type: ignore[no-untyped-call]
             settings.sentinel_master_name,
             sentinel,
-            **settings.sentinel_connection_kwargs(),
+            **pool_kwargs,
         )
         return sentinel, pool
 
@@ -314,6 +342,46 @@ async def get_session_state(request: Request) -> SessionState:
     return session_state_of(request)
 
 
+async def get_streams(request: HTTPConnection) -> RedisStreams:
+    """Return the application's one :class:`RedisStreams`.
+
+    Unlike :func:`get_cache_backend`, which builds a backend per request, this
+    returns the instance ``FastAPIRedis(app).streams()`` created: it holds the
+    live reader count for the whole process.
+
+    Raises:
+        StreamConfigurationError: If streams were not set up on the app.
+    """
+    streams: RedisStreams | None = getattr(request.app.state, "_redis_streams", None)
+    if streams is None:
+        from redis_fastapi.exceptions import StreamConfigurationError
+
+        raise StreamConfigurationError(
+            "Redis Streams over SSE are not set up.  Call "
+            "FastAPIRedis(app).lifespan().streams(), or add_redis_streams(app)."
+        )
+    return streams
+
+
+async def get_tasks(request: HTTPConnection) -> Tasks:
+    """Return the application's one :class:`Tasks`.
+
+    It holds the producers this process runs.
+
+    Raises:
+        StreamConfigurationError: If agent tasks were not set up on the app.
+    """
+    tasks: Tasks | None = getattr(request.app.state, "_redis_tasks", None)
+    if tasks is None:
+        from redis_fastapi.exceptions import StreamConfigurationError
+
+        raise StreamConfigurationError(
+            "Agent tasks are not set up.  Call "
+            "FastAPIRedis(app).lifespan().streams().tasks(), or add_redis_tasks(app)."
+        )
+    return tasks
+
+
 async def get_session(request: Request) -> Session:
     """Return the session the middleware already loaded for this request.
 
@@ -334,3 +402,5 @@ SessionStoreDep = Annotated[SessionStore, Depends(get_session_store)]
 SyncSessionStoreDep = Annotated[SyncSessionStore, Depends(get_sync_session_store)]
 SessionDep = Annotated[Session, Depends(get_session)]
 SessionStateDep = Annotated[SessionState, Depends(get_session_state)]
+StreamsDep = Annotated[RedisStreams, Depends(get_streams)]
+TasksDep = Annotated[Tasks, Depends(get_tasks)]

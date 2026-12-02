@@ -1,7 +1,9 @@
 """Shared test fixtures for fastapi-redis-sdk."""
 
+import asyncio
 import os
 import sys
+import time
 import uuid
 from collections.abc import AsyncIterator, Generator
 
@@ -9,8 +11,6 @@ from collections.abc import AsyncIterator, Generator
 # Force SelectorEventLoop.  3.12+ works fine with Proactor, and 3.14 deprecates
 # the policy API entirely.
 if sys.platform == "win32" and sys.version_info < (3, 12):
-    import asyncio
-
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 import fakeredis
@@ -26,6 +26,8 @@ from redis_fastapi.deps import get_async_redis
 from redis_fastapi.setup import FastAPIRedis
 
 REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+
+pytest_plugins = ("tests.stream_support",)
 
 # Env-var keys that pydantic-settings would read via ``env_prefix="REDIS_"``.
 # CI runners often export REDIS_HOST, REDIS_PORT, etc. for the service
@@ -98,16 +100,12 @@ def expire_now(client: object, key: str, *fields: str) -> None:
     A test that needs to see what happens after an expiry asserts the TTL the
     SDK set, then calls this.  It never sleeps for the TTL itself.
     """
-    import time
-
     client.execute_command(*_expiry_command(key, fields))  # type: ignore[attr-defined]
     time.sleep(_EXPIRY_WAIT)
 
 
 async def aexpire_now(client: object, key: str, *fields: str) -> None:
     """:func:`expire_now` for an async client."""
-    import asyncio
-
     await client.execute_command(*_expiry_command(key, fields))  # type: ignore[attr-defined]
     await asyncio.sleep(_EXPIRY_WAIT)
 

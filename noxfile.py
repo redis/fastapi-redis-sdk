@@ -70,8 +70,13 @@ def security(session: nox.Session) -> None:
     uv_sync(session, "--only-group", "security")
     # JSON report for CI artifact upload (non-fatal); text report (fatal).
     session.run(
-        "bandit", "-r", "src/",
-        "-f", "json", "-o", "bandit-report.json",
+        "bandit",
+        "-r",
+        "src/",
+        "-f",
+        "json",
+        "-o",
+        "bandit-report.json",
         success_codes=[0, 1],
     )
     session.run("bandit", "-r", "src/")
@@ -149,3 +154,4 @@ def fix(session: nox.Session) -> None:
     uv_sync(session, "--only-group", "lint")
     session.run("ruff", "check", "--fix", *SOURCES)
     session.run("ruff", "format", *SOURCES)
+
