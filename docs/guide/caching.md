@@ -271,7 +271,10 @@ async def my_profile(user: User = Depends(get_current_user)):
 `cache()` stores **text representations** only — JSON, plain text, HTML, CSV,
 XML, JavaScript. It refuses anything else, including all binary, and a refusal
 never changes what the caller receives: the response is served whole and marked
-`X-Redis-Cache: BYPASS`, with the reason logged once per route. An entry also
+`X-Redis-Cache: BYPASS`, with the reason logged once per route. Server-sent
+events (`text/event-stream`) and responses with trailers are never stored: a
+stream has no final form to replay, and an entry has no place for trailers.
+An entry also
 replays the header fields your endpoint set, apart from the ones this library
 owns and the ones it withholds by policy — `Date` and `Set-Cookie` among them.
 

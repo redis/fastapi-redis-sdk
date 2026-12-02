@@ -304,7 +304,7 @@ class TestRow4UndeclaredIsNotStored:
         apart by whether the endpoint read the session."""
         alice.get("/undeclared")
         second = alice.get("/undeclared")
-        assert "x-redis-cache" not in second.headers
+        assert second.headers["x-redis-cache"] == "BYPASS"
         assert "etag" not in second.headers
 
     def test_the_entry_never_reaches_redis(

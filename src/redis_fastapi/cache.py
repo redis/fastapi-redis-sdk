@@ -19,10 +19,11 @@ Usage::
 
 from __future__ import annotations
 
+import enum
 import hashlib
 import json
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from inspect import isawaitable
@@ -257,6 +258,13 @@ HEADER_ENCODING: str = "latin-1"
 OWNED_HEADERS: frozenset[bytes] = frozenset(
     {b"cache-control", b"etag", CACHE_STATUS_HEADER.lower().encode()}
 )
+
+# Headers added to the start of a response that is not stored.
+_BYPASS_HEADER: tuple[bytes, bytes] = (CACHE_STATUS_HEADER.lower().encode(), b"BYPASS")
+_SESSION_LEAK_HEADERS: list[tuple[bytes, bytes]] = [
+    (b"cache-control", b"private, no-store"),
+    _BYPASS_HEADER,
+]
 
 # RFC 9110 section 7.6.1: connection-specific fields, which a recipient must
 # remove before forwarding.  ``Connection`` also names further fields, read
@@ -562,6 +570,8 @@ def _storage_refusal(
     pending: CachePending,
     response_status: int,
     response_headers: list[tuple[bytes, bytes]],
+    *,
+    trailers: bool = False,
 ) -> str | None:
     """Return why this response must not be stored, or ``None`` to store it.
 
@@ -575,6 +585,7 @@ def _storage_refusal(
             read-path fill or a write-through.
         response_status: Status code from ``http.response.start``.
         response_headers: Raw ASGI response headers.
+        trailers: Whether the start announced trailers.
 
     Returns:
         A short reason string, or ``None`` when the response may be stored.
@@ -625,6 +636,9 @@ def _storage_refusal(
         return f"content type '{media_type or 'none'}' is not a text representation"
     if charset is not None and charset not in CACHEABLE_CHARSETS:
         return f"charset '{charset}' is not UTF-8"
+    # An event stream is text, but it has no final form a hit could replay.
+    if media_type == "text/event-stream":
+        return "content type 'text/event-stream' is a stream"
 
     # RFC 9111 section 4.1: a stored response whose Vary is "*" may never be
     # reused for a later request, so storing one only builds entries that must
@@ -656,6 +670,10 @@ def _storage_refusal(
             f"header block is {block_size} bytes, over the "
             f"{MAX_CACHEABLE_HEADER_SIZE}-byte limit"
         )
+    # The entry has no place for trailers, so a hit would replay the response
+    # without them.
+    if trailers:
+        return "response announces trailers"
     return None
 
 
@@ -1220,48 +1238,6 @@ def cache_put(
 MAX_CACHEABLE_BODY_SIZE: int = 10 * 1024 * 1024  # 10 MiB
 
 
-async def _flush_oversized_response(
-    send: Send,
-    message: Message,
-    response_status: int,
-    response_headers: list[tuple[bytes, bytes]],
-    response_body: bytearray,
-    pending: CachePending | None,
-) -> None:
-    """Flush already-buffered data and forward *message* on oversized responses.
-
-    Called when the accumulated body exceeds ``MAX_CACHEABLE_BODY_SIZE``.
-    Sends the buffered ``http.response.start``, any previously buffered
-    body as a partial chunk, and then the current *message*.
-    """
-    logger.warning(
-        "Response exceeds MAX_CACHEABLE_BODY_SIZE (%d bytes), "
-        "skipping cache for key '%s'",
-        MAX_CACHEABLE_BODY_SIZE,
-        getattr(pending, "key", "?"),
-    )
-    await send(
-        {
-            "type": "http.response.start",
-            "status": response_status,
-            "headers": _merge_headers(
-                response_headers,
-                [(CACHE_STATUS_HEADER.lower().encode(), b"BYPASS")],
-            ),
-        }
-    )
-    if response_body:
-        await send(
-            {
-                "type": "http.response.body",
-                "body": bytes(response_body),
-                "more_body": True,
-            }
-        )
-        response_body.clear()
-    await send(message)
-
-
 async def _store_cache_entry(
     pending: CachePending,
     body_bytes: bytes,
@@ -1365,15 +1341,151 @@ def _leaks_across_users(pending: CachePending, request: Request) -> bool:
     return True
 
 
+class _State(enum.Enum):
+    """Where the capture middleware is in one response."""
+
+    WAITING_FOR_RESPONSE_START = enum.auto()
+    BUFFERING = enum.auto()
+    FORWARDING = enum.auto()
+    FINISHED = enum.auto()
+
+
+class _ResponseCapture:
+    """The capture middleware's state for one response.
+
+    Messages are handled by state first, then by type.  Every handler returns
+    the next state, and :meth:`send` is the only place the state changes.  See
+    "Response states" in the architecture guide.
+    """
+
+    def __init__(self, request: Request, send: Send) -> None:
+        self._request = request
+        self._send = send
+        self._pending: CachePending | None = None
+        self._start: Message = {}
+        self._buffer = bytearray()
+        self.state = _State.WAITING_FOR_RESPONSE_START
+
+    async def send(self, message: Message) -> None:
+        handler: Callable[[Message], Awaitable[_State]]
+        match self.state, message["type"]:
+            case _State.WAITING_FOR_RESPONSE_START, "http.response.start":
+                handler = self._on_start
+            case _State.BUFFERING, "http.response.body":
+                handler = self._on_body
+            case _State.BUFFERING, "http.response.debug" | "http.response.push":
+                handler = self._forward
+            case _State.BUFFERING, _:
+                handler = self._flush
+            case _:
+                handler = self._forward
+        self.state = await handler(message)
+
+    async def _forward(self, message: Message) -> _State:
+        await self._send(message)
+        return self.state
+
+    async def _on_start(self, message: Message) -> _State:
+        self._pending = getattr(self._request.state, "redis_cache_pending", None)
+        if self._pending is None:
+            await self._send(message)
+            return _State.FORWARDING
+        refusal = self._refusal_at_start(self._pending, message)
+        if refusal is not None:
+            await self._send_start(message, refusal)
+            return _State.FORWARDING
+        self._start = message
+        return _State.BUFFERING
+
+    def _refusal_at_start(
+        self, pending: CachePending, start: Message
+    ) -> list[tuple[bytes, bytes]] | None:
+        """The headers for a response refused at the start, or ``None``."""
+        if _leaks_across_users(pending, self._request):
+            return _SESSION_LEAK_HEADERS
+        reason = _storage_refusal(
+            self._request,
+            pending,
+            start["status"],
+            list(start.get("headers", [])),
+            trailers=start.get("trailers", False),
+        )
+        if reason is None:
+            return None
+        _warn_refusal_once(self._request, reason)
+        return [_BYPASS_HEADER]
+
+    async def _on_body(self, message: Message) -> _State:
+        chunk = message.get("body", b"")
+        if len(self._buffer) + len(chunk) > MAX_CACHEABLE_BODY_SIZE:
+            _warn_refusal_once(
+                self._request,
+                f"body is over the {MAX_CACHEABLE_BODY_SIZE}-byte limit",
+            )
+            return await self._flush(message)
+        self._buffer.extend(chunk)
+        if message.get("more_body", False):
+            return _State.BUFFERING
+        await self._finish(message)
+        return _State.FINISHED
+
+    async def _flush(self, message: Message) -> _State:
+        """Send the buffered start and body, then *message*, and stop buffering."""
+        await self._send_start(self._start, [_BYPASS_HEADER])
+        if self._buffer:
+            await self._send(
+                {
+                    "type": "http.response.body",
+                    "body": bytes(self._buffer),
+                    "more_body": True,
+                }
+            )
+            self._buffer.clear()
+        await self._send(message)
+        return _State.FORWARDING
+
+    async def _finish(self, final: Message) -> None:
+        """Store the whole response if nothing refuses it, then send it."""
+        body = bytes(self._buffer)
+        extra = await self._store_or_refuse(body)
+        await self._send_start(self._start, extra)
+        await self._send({**final, "body": body})
+
+    async def _store_or_refuse(self, body: bytes) -> list[tuple[bytes, bytes]]:
+        """Store the entry and return the headers to add to the start."""
+        pending = cast(CachePending, self._pending)
+        # A body generated after the start can read the session late.
+        if _leaks_across_users(pending, self._request):
+            return _SESSION_LEAK_HEADERS
+        try:
+            text = body.decode()
+        except UnicodeDecodeError:
+            # The media type promised text, but these bytes are not UTF-8.
+            _warn_refusal_once(self._request, "body is not valid UTF-8")
+            return [_BYPASS_HEADER]
+        return await _store_cache_entry(
+            pending,
+            body,
+            text,
+            list(self._start.get("headers", [])),
+            self._request.app,
+        )
+
+    async def _send_start(
+        self, start: Message, extra: list[tuple[bytes, bytes]]
+    ) -> None:
+        """Send a copy of *start* with *extra* headers; never change *start*."""
+        headers = _merge_headers(list(start.get("headers", [])), extra)
+        await self._send({**start, "headers": headers})
+
+
 class CacheResponseCaptureMiddleware:
-    """ASGI middleware that intercepts responses and stores them in Redis.
+    """ASGI middleware that stores responses in Redis.
 
-    Transparent: only buffers when ``request.state.redis_cache_pending``
-    has been set by a ``cache()`` or ``cache_put()`` dependency.
-    Otherwise, messages pass through with zero overhead.
-
-    Responses exceeding ``MAX_CACHEABLE_BODY_SIZE`` are passed through
-    without caching to prevent unbounded memory usage.
+    Transparent unless ``request.state.redis_cache_pending`` was set by a
+    ``cache()`` or ``cache_put()`` dependency.  Then it buffers the response,
+    stores it if no storage refusal applies, and marks it ``MISS`` or
+    ``BYPASS``.  Each response is handled by a :class:`_ResponseCapture`.
 
     Registered automatically by :func:`add_redis_caching`.
     """
@@ -1385,136 +1497,8 @@ class CacheResponseCaptureMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-
-        request = Request(scope)
-        response_body = bytearray()
-        response_status = 200
-        response_headers: list[tuple[bytes, bytes]] = []
-        passthrough = False
-        started = False
-        pending: CachePending | None = None
-
-        # Flow: start → buffer body chunks → on final chunk: cache + send
-        async def capture_send(message: Message) -> None:
-            nonlocal response_body, response_status, response_headers
-            nonlocal passthrough, started, pending
-
-            # 1. Response start: decide whether to buffer or passthrough
-            if message["type"] == "http.response.start":
-                started = True
-                pending = getattr(request.state, "redis_cache_pending", None)
-                if pending is None:
-                    passthrough = True
-                    await send(message)
-                    return
-                response_status = message["status"]
-                response_headers = list(message.get("headers", []))
-                return
-
-            # http.response.debug carries test metadata (the template and its
-            # context), not response content.  Forward it whenever it arrives
-            # and leave buffering alone.  Starlette's TemplateResponse sends it
-            # before the start, which is the order a buffered start produces
-            # anyway, and TestClient accepts it at any point.
-            if message["type"] == "http.response.debug":
-                await send(message)
-                return
-
-            # Any other message before the start has no start to flush, so
-            # forward it as-is and leave the response to be handled as usual.
-            if not started:
-                await send(message)
-                return
-
-            # Any other message type (pathsend, zerocopysend, trailers, …):
-            # we can't buffer/cache it, so flush the buffered start and pass it
-            # through unmarked: nothing was stored, so it must not claim a MISS,
-            # and tests/integration/test_cache_extension_messages.py pins the
-            # absence of a cache status header here.  This is the one refusal
-            # with no BYPASS marker - see "Extension responses" in the guide.
-            # Trailer fields reach the client but never the entry, which is what
-            # RFC 9111 section 3.1 permits a cache to do with them.
-            if message["type"] != "http.response.body":
-                if not passthrough:
-                    await send(
-                        {
-                            "type": "http.response.start",
-                            "status": response_status,
-                            "headers": response_headers,
-                        }
-                    )
-                    passthrough = True
-                await send(message)
-                return
-
-            # 2. No pending cache op — forward body as-is
-            if passthrough:
-                await send(message)
-                return
-
-            # 3. Guard against oversized responses
-            chunk = message.get("body", b"")
-            if len(response_body) + len(chunk) > MAX_CACHEABLE_BODY_SIZE:
-                passthrough = True
-                await _flush_oversized_response(
-                    send,
-                    message,
-                    response_status,
-                    response_headers,
-                    response_body,
-                    pending,
-                )
-                return
-
-            # 4. Accumulate chunks until the final one
-            response_body.extend(chunk)
-            if message.get("more_body", False):
-                return
-
-            # 5. Final chunk: store the response when the rules allow, then
-            #    send it either way.  A refused response is served normally and
-            #    marked BYPASS, so nothing is ever withheld over a refusal.
-            body_bytes = bytes(response_body)
-            extra_headers: list[tuple[bytes, bytes]] = []
-            if pending is not None and _leaks_across_users(pending, request):
-                # The endpoint read the session and nobody said whether the
-                # response depends on it. Storing a shared entry here is a
-                # cross-user data leak, so serve it and store nothing.
-                extra_headers = [(b"cache-control", b"private, no-store")]
-            elif pending is not None:
-                reason = _storage_refusal(
-                    request, pending, response_status, response_headers
-                )
-                if reason is None:
-                    try:
-                        body_text = body_bytes.decode()
-                    except UnicodeDecodeError:
-                        # The allowlist admitted the media type, but these
-                        # bytes are not the UTF-8 it promised.  Refuse rather
-                        # than store a body that cannot survive the round trip.
-                        reason = "body is not valid UTF-8"
-                    else:
-                        extra_headers = await _store_cache_entry(
-                            pending,
-                            body_bytes,
-                            body_text,
-                            response_headers,
-                            request.app,
-                        )
-                if reason is not None:
-                    _warn_refusal_once(request, reason)
-                    extra_headers = [(CACHE_STATUS_HEADER.lower().encode(), b"BYPASS")]
-
-            await send(
-                {
-                    "type": "http.response.start",
-                    "status": response_status,
-                    "headers": _merge_headers(response_headers, extra_headers),
-                }
-            )
-            await send({"type": "http.response.body", "body": body_bytes})
-
-        await self.app(scope, receive, capture_send)
+        capture = _ResponseCapture(Request(scope), send)
+        await self.app(scope, receive, capture.send)
 
 
 # ---------------------------------------------------------------------------
