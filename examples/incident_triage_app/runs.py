@@ -22,6 +22,9 @@ from functools import partial
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import RedisError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from examples.incident_triage_app.config import (
     MODEL_LIMIT,
@@ -66,9 +69,11 @@ run_quota = rate_limit(
     ietf_headers=True,
 )
 
-# Compare-and-set and compare-and-delete on the pointer.  Scripts, so they
-# run on every Redis the SDK supports.  The pointer holds "<taskId>
-# <messageId>"; _FREE compares the task ID alone.
+# Compare-and-set and compare-and-delete on the pointer.  From Redis 8.4 one
+# command does each: SET ... IFEQ and DELEX ... IFEQ.  These scripts are for
+# a server that refuses those, where nothing else compares and writes at
+# once.  The pointer holds "<taskId> <messageId>"; _FREE compares the task ID
+# alone.
 _SWAP = """
 if redis.call('GET', KEYS[1]) == ARGV[1] then
   return redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
@@ -166,13 +171,40 @@ async def _claim(
         return True
     if held is not None and await _run_over(tasks, subject, held.partition(" ")[0]):
         # Only while the stale claim still holds: a concurrent start wins once.
-        if await redis.eval(_SWAP, 1, key, held, claim, lifetime):
+        if await _compare(redis, "SET", key, claim, "IFEQ", held, "EX", lifetime):
+            return True
+        if not _compares and await redis.eval(_SWAP, 1, key, held, claim, lifetime):
             return True
     return False
 
 
 async def _release(redis: Any, subject: str, task_id: str) -> None:
-    await redis.eval(_FREE, 1, _current(subject), task_id)
+    key = _current(subject)
+    if _compares:
+        held = text(await redis.get(key))
+        if held is None or not held.startswith(f"{task_id} "):
+            return
+        await _compare(redis, "DELEX", key, "IFEQ", held)
+    if not _compares:
+        await redis.eval(_FREE, 1, key, task_id)
+
+
+# Whether Redis compares and writes in one command.  On until it refuses one.
+_compares = True
+
+
+async def _compare(redis: Any, *command: Any) -> Any:
+    """Run a compare-and-write command.  A refusal turns the scripts on."""
+    global _compares
+    if not _compares:
+        return None
+    try:
+        return await redis.execute_command(*command)
+    except (RedisConnectionError, RedisTimeoutError):
+        raise
+    except RedisError:
+        _compares = False  # Redis before 8.4, or an ACL without the command
+        return None
 
 
 async def _choose_planner(limits: RateLimitBackend) -> tuple[Planner, str | None]:

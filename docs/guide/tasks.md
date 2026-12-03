@@ -132,7 +132,8 @@ FastAPIRedis(app).lifespan().streams().tasks()
 
 `.tasks()` creates the application's one `Tasks`, which `TasksDep` returns. It
 enables `.streams()` too, and every stream setting and limit applies. The
-feature needs Redis 7.4 or later.
+feature needs Redis 7.4 or later, and
+[a newer Redis adds to it](streams.md#newer-redis-versions).
 
 ---
 
@@ -506,7 +507,9 @@ grows:
 - **Duplicated events, on Redis Cluster.** redis-py's Cluster client sends a
   command again after a timeout or a dropped connection. For `artifact()`,
   `message()`, `status()` and your own `XADD` that can store one event twice,
-  when Redis ran the first write and only its reply was lost.
+  when Redis ran the first write and only its reply was lost. From Redis 8.6
+  the SDK's writes are stored once; your own `XADD` is not, unless it uses
+  `IDMP`.
 - **No retries for the other features, on Redis Cluster.** You can turn that
   retry off with `REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS=0`, but the setting
   covers the whole process: the cache, the sessions and the rate limiter then
@@ -616,7 +619,8 @@ for `sse()` and `events()`, and one more for `get_task()`:
 ```
 
 A process that calls `send()` or `cancel()`, or runs producers, writes: give
-it full command rights on the SDK's keys. It runs no Lua script: its state
+it full command rights on the SDK's keys. An ACL without `+hgetex` costs
+nothing but the [newer command](streams.md#newer-redis-versions). It runs no Lua script: its state
 changes are `WATCH`, `MULTI` and `EXEC` transactions.
 
 ---
@@ -678,17 +682,19 @@ the task exceptions, and itself a `StreamError`.
 
 ## Limits and limitations
 
-- **No write retry.** The SDK does not repeat a failed `artifact()`,
-  `message()` or `status()`, because a second write could store the event
-  twice. Unless the producer catches the error, the task fails. Sends,
-  interrupts, ends and cancels are retried: each applies once.
+- **No write retry before Redis 8.6.** The SDK does not repeat a failed
+  `artifact()`, `message()` or `status()`, because a second write could store
+  the event twice. Unless the producer catches the error, the task fails.
+  From Redis 8.6 the SDK sends the write again, and Redis stores it once.
+  Sends, interrupts, ends and cancels are retried on every version: each
+  applies once.
 - **A write is not checked against the task's state.** It lands after a
   cancel from another process, for up to one heartbeat, and no reader sees
   it. A producer whose last status change lost its reply, and which a
   continuation then replaced, could also write once more into the continued
   task before its keepalive stops it; readers would see that event.
-- **Redis Cluster can store an event twice.** redis-py's Cluster client sends
-  a command again by itself, below the SDK. Set
+- **Redis Cluster can store an event twice, before Redis 8.6.** redis-py's
+  Cluster client sends a command again by itself, below the SDK. Set
   `REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS=0` in the process that writes; see
   [Deploying as separate services](#deploying-as-separate-services).
 - **Producers run in the FastAPI application.** A producer dies with its

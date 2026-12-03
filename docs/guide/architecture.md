@@ -704,6 +704,12 @@ cache backend, which the dependency builds per request, it holds state for the
 whole process: the live reader count. At shutdown it refuses new readers
 before the lifespan closes the pool.
 
+Streams and tasks send four commands that a newer Redis has, without asking
+first: see [Newer Redis versions](streams.md#newer-redis-versions). A
+server that refuses one gets the path that runs on Redis 7.4 from then on,
+so no setting and no probe chooses one. A probe can itself be refused by an
+ACL, and a fork can report a version it does not match.
+
 See [Redis Streams over SSE](streams.md) for the API and the client side.
 
 ### Agent tasks
@@ -741,10 +747,14 @@ sequenceDiagram
    so a producer from an earlier attempt cannot change the state of the one
    that continued it. An event is one plain `XADD`, with no check: the
    producer's writes are the hot path, and the next point covers what a
-   check would.
+   check would. From Redis 8.6 an `XADD` carries `IDMP`, so one that is
+   sent twice is stored once. A transaction uses `IDMP` only after a
+   producer's plain write has: Redis runs the rest of a transaction when it
+   refuses one command in it.
 2. **Cancel reaches any process.** Each producer checks the status hash once
    per `stream_heartbeat_interval`, and stops when the task ended or changed
-   owner.
+   owner. From Redis 8.0 the check is one `HGETEX`, which reads the lease
+   and renews it; before that it is a watched transaction.
 3. **Readers decide for themselves that a producer is gone.** A reader that
    sees a working task add no entry for `task_silence_timeout` reports it
    lost, and stores nothing. A quiet producer writes hidden pings, so that

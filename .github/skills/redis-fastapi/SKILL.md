@@ -148,7 +148,15 @@ Redis ≥ 8.0. See `docs/guide/architecture.md` § Storage model.
 process (`StreamsDep`). It serves any Redis Stream the application names as
 an SSE response. The entry ID is the SSE `id:`, and a client that reconnects
 with `Last-Event-ID` resumes after it. Readers only read; anything that runs
-`XADD` is a producer. Works on Redis 7.4+, with no capability probe.
+`XADD` is a producer. Works on Redis 7.4+.
+
+Streams and tasks use `HGETEX` (Redis 8.0), `XADD ... IDMP` (8.6) and
+`XREAD ... MAXSIZE` (8.10) with no probe: send the command, and when
+`refused(exc)` in `_errors.py` is true, set the flag and take the path for
+Redis 7.4 from then on. Keep both paths, and test both. Never try a newer
+command inside `MULTI`: Redis runs the rest of the transaction when it
+refuses one command. So a transaction uses `IDMP` only once a producer's
+plain write has (`TaskBackend._idmp is True`).
 
 ```python
 from redis_fastapi import FastAPIRedis, StreamsDep
@@ -216,8 +224,9 @@ async def events(context_id: str, task_id: str, request: Request, tasks: TasksDe
 - Watched transactions in `task_backend.py` make every status change. Do not
   write a task's state any other way. An event is a plain `XADD`; the
   keepalive stops a producer whose task ended and renews its lease.
-- `artifact()`, `message()` and `status()` are not retried: a second `XADD`
-  could store the event twice.
+- Before Redis 8.6, `artifact()`, `message()` and `status()` are not
+  retried: a second `XADD` could store the event twice. From 8.6 every task
+  `XADD` carries `IDMP`, and a failed write is sent again.
 - Readers never write. A lost producer is reported by each reader and stored
   nowhere.
 - The task ID is `<contextId>-<32 hex>`. Every call but a new `send()` finds
@@ -306,8 +315,9 @@ See `docs/guide/architecture.md` § Telemetry for span names and metrics.
   83 integration tests alone cover ~78% of `src/`.
 - CI runs the two suites in **separate jobs**: `unit-tests` runs
   `tests_unit` across 3 OSes x 5 Pythons, `integration-tests` runs
-  `tests_integration` against Redis 8.8 and 7.4. The stream and task tests
-  run on both. See
+  `tests_integration` against Redis 8.10 and 7.4. The stream and task tests
+  run on both: 8.10 takes the newer commands, and 7.4 refuses them and
+  takes the paths without. See
   `docs/guide/compatibility.md` § 4.
 - CI installs one redis-py version: the one pinned in `uv.lock`. When you
   change the stream or task code (`src/redis_fastapi/stream_backend.py`,

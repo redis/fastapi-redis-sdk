@@ -53,8 +53,8 @@ root still deploys `examples.main:app`.
 
    Note the app's UUID, for `FASTAPI_CLOUD_APP_ID`.
 
-2. **Link a Redis Cloud database** (Redis 8.0 or later; the sessions need
-   it). In the app, open
+2. **Link a Redis Cloud database** (Redis 8.0 or later; sign out
+   everywhere needs its Query Engine). In the app, open
    **Integrations**, click **Connect Integration**, select **Redis Cloud** and
    choose or create a database. FastAPI Cloud sets `REDIS_URL`. Until then the
    page loads and `GET /api/health` reports Redis as unreachable.

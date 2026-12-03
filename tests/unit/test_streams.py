@@ -28,6 +28,7 @@ from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import NoPermissionError, RedisError, ResponseError
 from starlette.requests import ClientDisconnect, Request
 
 import redis_fastapi.exceptions as exceptions
@@ -59,6 +60,7 @@ from redis_fastapi.exceptions import TaskError
 from redis_fastapi.lifespan import _start_streams
 from redis_fastapi.session_backend import SessionState
 from redis_fastapi.stream_backend import (
+    READ_MAX_BYTES,
     READER_SHARE,
     _xread_entries,
     driver_pool_limit,
@@ -1498,6 +1500,10 @@ class _Client:
         self.then = then
         self.calls: list[dict[str, Any]] = []
 
+    async def execute_command(self, *args: Any, **options: Any) -> Any:
+        # The live read with MAXSIZE: the same read, sent as a raw command.
+        return await self.xread({args[-2]: args[-1]}, count=args[2], block=args[6])
+
     async def xread(self, streams: dict[str, str], *, count: int, block: int) -> Any:
         self.calls.append({"streams": dict(streams), "count": count, "block": block})
         if self.delay:
@@ -2111,3 +2117,108 @@ class TestLifespan:
         assert streams._reserve_reader()
         streams._release_reader()
         assert streams._readers == 0
+
+
+# ---------------------------------------------------------------------------
+# What a newer Redis adds
+# ---------------------------------------------------------------------------
+#
+# The SDK asks nothing: it sends the newer command, and a server that refuses
+# it gets the older way from then on.
+
+
+class _Raw:
+    """A stub client: records each live read, and can refuse the size cap.
+
+    Attributes:
+        capped: The raw ``XREAD ... MAXSIZE`` commands, with their options.
+        plain: The ``xread()`` calls.
+    """
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.capped: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+        self.plain: list[dict[str, str]] = []
+
+    async def execute_command(self, *args: Any, **options: Any) -> Any:
+        self.capped.append((args, options))
+        if self.error is not None:
+            raise self.error
+        return [["k", _entries("1-0")]]
+
+    async def xread(self, streams: dict[str, str], *, count: int, block: int) -> Any:
+        self.plain.append(dict(streams))
+        return [["k", _entries(f"{len(self.plain)}-0")]]
+
+
+class TestReadSize:
+    async def test_a_live_read_asks_for_a_size_cap(self, settings_env: Any) -> None:
+        settings_env()
+        client = _Raw()
+        streams = RedisStreams(lambda: client)  # type: ignore[arg-type, return-value]
+        settings = get_settings()
+
+        async with _subscription(streams) as subscription:
+            entry = await anext(subscription)
+
+        assert isinstance(entry, StreamEntry) and entry.id == "1-0"
+        assert client.plain == []
+        assert client.capped == [
+            (
+                (
+                    "XREAD",
+                    "COUNT",
+                    settings.stream_replay_page,
+                    "MAXSIZE",
+                    READ_MAX_BYTES,
+                    "BLOCK",
+                    settings.stream_heartbeat_interval * 1000,
+                    "STREAMS",
+                    "k",
+                    "0-0",
+                ),
+                {"keys": ["k"]},
+            )
+        ]
+
+    @pytest.mark.parametrize(
+        "refusal",
+        [
+            ResponseError("syntax error"),  # Redis before 8.10
+            NoPermissionError("no permission"),  # an ACL
+            RedisError("XREAD command doesn't exist"),  # a Cluster client's own
+        ],
+    )
+    async def test_a_server_that_refuses_the_cap_gets_plain_reads_from_then_on(
+        self, settings_env: Any, refusal: Exception
+    ) -> None:
+        settings_env()
+        client = _Raw(refusal)
+        streams = RedisStreams(lambda: client)  # type: ignore[arg-type, return-value]
+
+        async with _subscription(streams) as subscription:
+            first, second = await anext(subscription), await anext(subscription)
+
+        # The refused read is read again at once, and no entry is lost.
+        assert [e.id for e in (first, second)] == ["1-0", "2-0"]  # type: ignore[union-attr]
+        assert len(client.capped) == 1  # asked once, not before every read
+        assert client.plain == [{"k": "0-0"}, {"k": "1-0"}]
+
+    async def test_a_read_that_gets_no_answer_keeps_the_cap(
+        self, settings_env: Any
+    ) -> None:
+        # A dropped connection says nothing about the server.
+        settings_env()
+        client = _Raw(RedisConnectionError("down"))
+        streams = RedisStreams(lambda: client)  # type: ignore[arg-type, return-value]
+
+        with pytest.raises(RedisConnectionError):
+            await streams._live_read("k", "0-0", count=1, block=1)
+
+        assert streams._size_cap and client.plain == []
+
+    def test_a_new_startup_asks_again(self) -> None:
+        streams = RedisStreams(_no_redis)
+        streams._size_cap = False
+        streams._start()
+        assert streams._size_cap

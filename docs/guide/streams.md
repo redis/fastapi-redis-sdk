@@ -59,6 +59,23 @@ The feature works on every server the SDK supports: Redis 7.4 or later,
 standalone, Cluster or Sentinel. The reader accepts RESP2 and RESP3 replies,
 decoded or binary.
 
+### Newer Redis versions
+
+A newer Redis adds to streams and [agent tasks](tasks.md):
+
+| Redis | What you gain                                                                                                |
+|-------|--------------------------------------------------------------------------------------------------------------|
+| 8.0   | A task's producer renews its lease with one command, not a transaction.                                      |
+| 8.4   | The incident triage example claims a run with `SET ... IFEQ` and `DELEX ... IFEQ`, with no Lua script.       |
+| 8.6   | Redis stores a task event once, however often it is sent. The SDK sends a failed write again.                |
+| 8.10  | A live read stops at about 1 MiB, so a page of large entries does not fill a reader's memory.                |
+
+You set nothing, and the SDK asks the server nothing. It sends the newer
+command. A server that refuses it gets the older way from then on, until the
+process restarts: an older Redis, an ACL that does not allow the command, or
+a fork that lacks it. That costs an older server one refused command per
+process for each row. A timeout or a dropped connection changes nothing.
+
 ---
 
 ## Reading
@@ -530,6 +547,9 @@ events.onmessage = (e) => show(JSON.parse(e.data));   // entries with no event n
   entries the old primary had acknowledged. A reader whose cursor is past the
   loss gets `409` until the stream grows past it. On a `409`, drop the cursor
   and load the state again.
+- **Large entries.** A replay page holds up to `stream_replay_page` entries
+  of any size. From Redis 8.10 a live read also stops at about 1 MiB, plus
+  the entry that crosses it; the first page of a connection does not.
 - **Memory.** The SDK sets no length and no expiry on your streams. Bound them
   with `maxlen` and `ttl`, or in your own producer.
 - **One stream per reader.** A reader follows one key. There are no consumer

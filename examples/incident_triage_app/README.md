@@ -43,8 +43,11 @@ refused, `TASK_STATE_REJECTED`.
 
 ## Run it
 
-You need Redis 8.0 or later: the sessions need it. Agent tasks alone run on
-Redis 7.4.
+You need Redis 8.0 or later. Sign out everywhere finds a user's sessions by
+search, which needs the Redis Query Engine, and that is part of Redis from
+8.0. The SDK's sessions without search, and agent tasks, run on Redis 7.4.
+From Redis 8.4 the claim on an engineer's run uses `SET ... IFEQ`
+and `DELEX ... IFEQ`; before that it uses two Lua scripts.
 
 With Docker Compose, Redis and the app together:
 

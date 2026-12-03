@@ -18,7 +18,9 @@ from typing import Any
 
 import pytest
 from redis.asyncio import Redis, RedisCluster
+from redis.asyncio.connection import AbstractConnection
 from redis.crc import key_slot
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from redis_fastapi import (
     RedisStreams,
@@ -37,6 +39,7 @@ from redis_fastapi import (
 )
 from redis_fastapi.a2a import Part, TaskState
 from redis_fastapi.deps import _PoolState
+from redis_fastapi.stream_backend import READ_MAX_BYTES
 from redis_fastapi.task_backend import _task_keys, context_of
 from tests.conftest import REDIS_URL, requires_redis
 from tests.stream_support import (
@@ -44,6 +47,7 @@ from tests.stream_support import (
     collect,
     configure,
     redis_streams,
+    redis_version,
     stream_client,
 )
 from tests.task_support import user_message
@@ -99,6 +103,9 @@ async def test_a_read_is_one_transaction_then_xread_only(
     streams, client, _ = stream_case
     key = streams.key("feed", "a")
     ids = [await add(client, key, {"n": str(n)}) for n in range(3)]
+    # Before Redis 8.10 the first live read of a process is sent twice: with
+    # MAXSIZE, which Redis refuses, then without.
+    reads = 1 if await redis_version(client) >= (8, 10) else 2
     sent.clear()
     async with await streams.read(key, after=ids[0]) as entries:
         assert sent == {
@@ -116,7 +123,7 @@ async def test_a_read_is_one_transaction_then_xread_only(
         # The Cluster client asks the server where XREAD's keys are, which
         # is why a Cluster reader's ACL needs +command.  It still never writes.
         sent.pop("command|getkeys", None)
-        assert sent == {"xread": 1, "xadd": 1}
+        assert sent == {"xread": reads, "xadd": 1}
 
 
 async def test_start_last_reads_no_range(
@@ -348,6 +355,10 @@ async def test_a_stream_through_either_protocol(
 # Standalone and Sentinel clients never send a command again.  The Cluster
 # client does, unless the process sets ``cluster_error_retry_attempts`` to 0,
 # as the guide's deployment recipe does for the process that writes.
+#
+# From Redis 8.6 the write carries ``IDMP``: Redis stores it once however
+# often it arrives, so the SDK sends it again and the producer gets no error.
+# The SDK finds out by sending it: an older server refuses the first one.
 
 
 @pytest.fixture()
@@ -374,12 +385,22 @@ async def writing(
 LoseReply = Callable[[bytes], dict[str, int]]
 
 
+@pytest.mark.parametrize("idmp", [False, True], ids=["redis 7.4", "redis 8.6"])
 @pytest.mark.parametrize("write", ["artifact", "message", "status"])
 async def test_a_task_write_whose_reply_is_lost_stores_one_entry(
-    writing: tuple[Any, Any], lose_reply: LoseReply, write: str
+    stream_case: Case,
+    writing: tuple[Any, Any],
+    lose_reply: LoseReply,
+    write: str,
+    idmp: bool,
 ) -> None:
     writer, client = writing
     tasks = Tasks(RedisStreams(lambda: writer), lambda: writer)
+    if idmp and await redis_version(client) < (8, 6):
+        pytest.skip("the server has no XADD IDMP: Redis before 8.6")
+    if not idmp:
+        # Reaches into the SDK: as after a server refused IDMP.
+        tasks._idmp = False
     outcome: list[str] = []
     sends: list[int] = []
     done = asyncio.Event()
@@ -413,9 +434,14 @@ async def test_a_task_write_whose_reply_is_lost_stores_one_entry(
         for _, fields in await client.xrange(stream)
         if "written-once" in fields.get("data", "")
     ]
-    # The write is not retried, so its error reaches the producer.
-    assert (len(written), sends) == (1, [1])
-    assert outcome == ["error"]
+    if idmp:
+        # Sent again, stored once, and the producer sees no error.
+        assert (len(written), sends) == (1, [2])
+        assert outcome == ["confirmed"]
+    else:
+        # The write is not retried, so its error reaches the producer.
+        assert (len(written), sends) == (1, [1])
+        assert outcome == ["error"]
 
 
 async def test_the_default_cluster_client_sends_a_lost_write_again(
@@ -434,6 +460,82 @@ async def test_the_default_cluster_client_sends_a_lost_write_again(
     await client.xadd(key, {"data": "once"})
 
     assert (await client.xlen(key), sends["count"]) == (2, 2)
+
+
+async def test_from_redis_8_6_a_cluster_transaction_sent_twice_stores_one_event(
+    stream_case: Case, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # redis-py's Cluster client sends a transaction again by itself when its
+    # connection drops before the reply.  The queued XADD carries IDMP, so
+    # the second EXEC adds no second event.
+    streams, client, _ = stream_case
+    if not isinstance(client, RedisCluster):
+        pytest.skip("only the Cluster client sends a transaction again")
+    if await redis_version(client) < (8, 6):
+        pytest.skip("the server has no XADD IDMP: Redis before 8.6")
+    tasks = Tasks(streams, lambda: client)
+    started = asyncio.Event()
+    execs = 0
+    send = AbstractConnection.send_packed_command
+
+    async def drop_after_exec(
+        self: Any, command: Any, check_health: bool = True
+    ) -> None:
+        nonlocal execs
+        await send(self, command, check_health)
+        packed = command if isinstance(command, bytes) else b"".join(command)
+        if armed and b"\r\nEXEC\r\n" in packed:
+            execs += 1
+            if execs == 1:
+                await asyncio.sleep(0.05)  # Redis runs the transaction
+                await self.disconnect()
+                raise RedisConnectionError("the connection dropped")
+
+    async def produce(task: TaskWriter, _: TaskRequest) -> None:
+        # A transaction uses IDMP only after a plain write has.
+        await task.status()
+        started.set()
+        await asyncio.Event().wait()
+
+    armed = False
+    monkeypatch.setattr(AbstractConnection, "send_packed_command", drop_after_exec)
+    try:
+        sent = await tasks.send(produce, user_message(), context_id="chat-1")
+        await asyncio.wait_for(started.wait(), 5)
+        armed = True
+        await tasks.cancel(sent.task_id)
+        armed = False
+    finally:
+        await tasks.aclose()
+
+    stream, _ = _task_keys(context_of(sent.task_id), sent.task_id)
+    canceled = [
+        fields
+        for _, fields in await client.xrange(stream)
+        if fields.get("state") == TaskState.CANCELED.value
+    ]
+    assert (len(canceled), execs) == (1, 2)
+
+
+async def test_a_live_read_stops_at_the_size_cap_from_redis_8_10(
+    stream_case: Case,
+) -> None:
+    # Three entries wait for one live read.  A server with XREAD MAXSIZE
+    # stops at the entry that crosses the cap; an older one returns all.
+    streams, client, _ = stream_case
+    key = streams.key("feed", "large")
+    await client.xadd(key, {"data": "first"})
+    large = "x" * (READ_MAX_BYTES * 6 // 10)
+
+    async with await streams.read(key, start="last") as subscription:
+        for _ in range(3):
+            await client.xadd(key, {"data": large})
+        pages = subscription.pages()
+        page = await asyncio.wait_for(anext(pages), 5)
+        rest = [] if len(page) == 3 else await asyncio.wait_for(anext(pages), 5)
+
+    capped = await redis_version(client) >= (8, 10)
+    assert (len(page), len(rest)) == ((2, 1) if capped else (3, 0))
 
 
 # ---------------------------------------------------------------------------

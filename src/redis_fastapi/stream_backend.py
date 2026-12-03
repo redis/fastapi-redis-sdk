@@ -35,7 +35,7 @@ from redis.asyncio import ConnectionPool as AsyncConnectionPool
 from redis.asyncio import Redis as AsyncRedis
 from redis.asyncio.cluster import RedisCluster as AsyncRedisCluster
 
-from redis_fastapi._errors import STORE_ERRORS
+from redis_fastapi._errors import STORE_ERRORS, refused
 from redis_fastapi._replies import as_text
 from redis_fastapi.config import get_settings
 from redis_fastapi.exceptions import (
@@ -71,6 +71,11 @@ _START: Cursor = (0, 0)
 Start: TypeAlias = Literal["first", "last"]
 IfMissing: TypeAlias = Literal["404", "wait"]
 EndedBy: TypeAlias = Literal["until", "deadline", "closed"]
+
+# The size one live read asks Redis to stop at, where the server can
+# (``XREAD MAXSIZE``, from Redis 8.10).  Redis includes the entry that
+# crosses it.
+READ_MAX_BYTES = 1_048_576
 
 
 # ---------------------------------------------------------------------------
@@ -288,8 +293,9 @@ class StreamSubscription:
                 return None
             block_ms = min(block_ms, left_ms)
         try:
-            reply = await self._streams._client().xread(
-                {self._key: _format(self._cursor)},
+            reply = await self._streams._live_read(
+                self._key,
+                _format(self._cursor),
                 count=settings.stream_replay_page,
                 block=max(1, block_ms),  # BLOCK 0 would wait forever
             )
@@ -362,6 +368,8 @@ class StreamBackend:
 
     def __init__(self, client: Callable[[], AsyncClient]) -> None:
         self._client = client
+        # Whether a live read asks for a size cap.  On until Redis refuses it.
+        self._size_cap = True
         self._readers = 0
         self._closing = False
 
@@ -558,6 +566,37 @@ class StreamBackend:
     def _start(self) -> None:
         """Bind to a freshly built pool.  Called by the lifespan at startup."""
         self._closing = False
+        self._size_cap = True
+
+    async def _live_read(self, key: str, cursor: str, *, count: int, block: int) -> Any:
+        """One blocking ``XREAD``, with a size cap where the server has one.
+
+        ``MAXSIZE`` came with Redis 8.10.  The read is sent with it, and a
+        server that refuses it gets the plain read, now and from then on.
+        """
+        client = self._client()
+        if self._size_cap:
+            try:
+                # redis-py's xread() has no MAXSIZE, so this is its command.
+                return await client.execute_command(
+                    "XREAD",
+                    "COUNT",
+                    count,
+                    "MAXSIZE",
+                    READ_MAX_BYTES,
+                    "BLOCK",
+                    block,
+                    "STREAMS",
+                    key,
+                    cursor,
+                    keys=[key],
+                )
+            except STORE_ERRORS as exc:
+                if not refused(exc):
+                    raise
+                self._size_cap = False
+                logger.info("Redis refused XREAD MAXSIZE; reading without it")
+        return await client.xread({key: cursor}, count=count, block=block)
 
     def _reserve_reader(self) -> bool:
         if self._closing or self._readers >= get_settings().stream_max_readers:

@@ -19,6 +19,7 @@ import pytest
 from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
 from redis.crc import key_slot
+from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import ResponseError, WatchError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
@@ -91,6 +92,8 @@ class Spy:
     ) -> None:
         self.redis = fakeredis.aioredis.FakeRedis(decode_responses=decode)
         self.error = error
+        self.lose_reply = False  # run the next plain command, then fail it
+        self.refuse: str | None = None  # "idmp" or "hgetex": as an older Redis
         self.calls: list[tuple[Any, ...]] = []
 
     def pipeline(self, **options: Any) -> Any:
@@ -103,7 +106,18 @@ class Spy:
         self.calls.append((command, *args))
         if self.error is not None:
             raise self.error
-        return await getattr(self.redis, command)(*args, **options)
+        if (self.refuse == "idmp" and "idmp" in options) or (
+            self.refuse == "hgetex" and args[:1] == ("HGETEX",)
+        ):
+            raise ResponseError("the server does not know this")
+        reply = await getattr(self.redis, command)(*args, **options)
+        if self.lose_reply:
+            self.lose_reply = False
+            raise RedisConnectionError("the reply was lost")
+        return reply
+
+    async def execute_command(self, *args: Any) -> Any:
+        return await self._plain("execute_command", *args)
 
     async def xadd(self, name: str, fields: Any, **options: Any) -> Any:
         return await self._plain("xadd", name, fields, **options)
@@ -720,8 +734,10 @@ class TestWrites:
 
     @pytest.mark.parametrize("write", ["artifact", "message", "status"])
     async def test_a_write_is_not_retried_after_a_timeout(self, write: str) -> None:
-        # A second XADD could store the event twice.
+        # A second XADD could store the event twice, on a server that
+        # refused IDMP: Redis before 8.6.
         tasks = _fake_tasks(error=RedisTimeoutError("slow"))
+        tasks._idmp = False
         writer = _writer(tasks)
 
         with pytest.raises(StreamStoreError):
@@ -956,7 +972,7 @@ async def _stored_task(tasks: Tasks, state: TaskState, *, alive: bool) -> None:
     """Put a status hash for ``_TASK_ID`` into the store."""
     fields = {"state": state.value, "status": _status_json(state), "owner": "token"}
     if alive:
-        fields["alive"] = "1"
+        fields["alive"] = "token"
     await _store(tasks).hset(
         task_backend._task_keys("chat-1", _TASK_ID)[1], mapping=fields
     )
@@ -1421,3 +1437,165 @@ class TestShutdownWithoutRedis:
         await asyncio.wait_for(tasks.aclose(), 1)  # twice is safe
 
         assert tasks._closing
+
+
+# ---------------------------------------------------------------------------
+# What a newer Redis adds
+# ---------------------------------------------------------------------------
+#
+# The SDK asks nothing: it sends the newer command, and a server that refuses
+# it gets the older way from then on.  fakeredis has both commands.
+
+
+class TestIdempotentWrites:
+    async def test_a_lost_write_is_sent_again_and_stored_once(self) -> None:
+        tasks = _fake_tasks()
+        writer = await _live_writer(tasks)
+        tasks.fake.lose_reply = True  # type: ignore[attr-defined]
+
+        entry = await writer.artifact("a", [Part(text="1")])
+        after = await writer.artifact("a", [Part(text="2")])
+
+        assert tasks._idmp is True
+        assert len(tasks.fake.writes()) == 3  # type: ignore[attr-defined]
+        stored = await _store(tasks).xrange(writer._keys[0])
+        assert [entry_id for entry_id, _ in stored[1:]] == [entry, after]
+
+    async def test_a_server_that_refuses_idmp_gets_plain_writes_from_then_on(
+        self,
+    ) -> None:
+        tasks = _fake_tasks()
+        tasks.fake.refuse = "idmp"  # type: ignore[attr-defined]
+        writer = await _live_writer(tasks)
+
+        first = await writer.artifact("a", [Part(text="1")])
+        second = await writer.artifact("a", [Part(text="2")])
+
+        assert tasks._idmp is False
+        # The refused write, the same write without IDMP, then one write.
+        assert len(tasks.fake.writes()) == 3  # type: ignore[attr-defined]
+        stored = await _store(tasks).xrange(writer._keys[0])
+        assert [entry_id for entry_id, _ in stored[1:]] == [first, second]
+
+    async def test_without_idmp_a_lost_write_is_not_sent_again(self) -> None:
+        tasks = _fake_tasks()
+        tasks._idmp = False
+        writer = await _live_writer(tasks)
+        tasks.fake.lose_reply = True  # type: ignore[attr-defined]
+
+        with pytest.raises(StreamStoreError):
+            await writer.artifact("a", [Part(text="1")])
+
+        assert len(tasks.fake.writes()) == 1  # type: ignore[attr-defined]
+
+    async def test_a_write_that_gets_no_answer_decides_nothing(self) -> None:
+        # A dropped connection says nothing about the server.
+        tasks = _fake_tasks(RedisConnectionError("down"))
+        writer = _writer(tasks)
+
+        with pytest.raises(StreamStoreError):
+            await writer.artifact("a", [Part(text="1")])
+
+        assert tasks._idmp is None
+
+    async def test_a_transaction_uses_idmp_only_after_a_write_has(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Redis runs the rest of a transaction when it refuses one command,
+        # so a transaction never tries IDMP first.
+        asked: list[bool] = []
+        transition = task_backend._transition
+
+        async def seen(pipe: Any, keys: list[str], **kwargs: Any) -> Any:
+            asked.append(kwargs["idmp"])
+            return await transition(pipe, keys, **kwargs)
+
+        monkeypatch.setattr(task_backend, "_transition", seen)
+        tasks = _fake_tasks()
+
+        async def silent(task: TaskWriter, request: TaskRequest) -> None:
+            return
+
+        async def writes(task: TaskWriter, request: TaskRequest) -> None:
+            await task.status()
+
+        await tasks.send(silent, user_message(), context_id="chat-1")
+        await _settled(tasks)
+        await tasks.send(writes, user_message(), context_id="chat-2")
+        await _settled(tasks)
+
+        assert asked == [False, True]
+
+    def test_a_new_startup_asks_again(self) -> None:
+        tasks = _offline_tasks()
+        tasks._idmp, tasks._hgetex = False, False
+        tasks._start()
+        assert (tasks._idmp, tasks._hgetex) == (None, True)
+
+
+class TestLeaseInOneCommand:
+    async def test_the_lease_is_renewed_in_one_command(self) -> None:
+        tasks = _fake_tasks()
+        result = await _working(tasks)
+        _, status = _task_keys("chat-1", result.task_id)
+        owner = (await _fields(tasks, result.task_id))["owner"]
+        await _store(tasks).hpexpire(status, 500, "alive")
+        tasks.fake.calls.clear()  # type: ignore[attr-defined]
+
+        assert await tasks._renewed(status, owner)
+
+        lease = task_backend._lease_ms()
+        assert tasks.fake.calls == [  # type: ignore[attr-defined]
+            ("execute_command", "HGETEX", status, "PX", lease, "FIELDS", 1, "alive")
+        ]
+        assert (await _store(tasks).hpttl(status, "alive"))[0] > 500
+
+    @pytest.mark.parametrize("left", ["ended", "taken over"])
+    async def test_a_task_that_left_its_producer_stops_it(self, left: str) -> None:
+        tasks = _fake_tasks()
+        result = await _working(tasks)
+        _, status = _task_keys("chat-1", result.task_id)
+        owner = (await _fields(tasks, result.task_id))["owner"]
+        if left == "ended":
+            await tasks.cancel(result.task_id)
+            await _settled(tasks)  # its producer has written nothing more
+        else:
+            await _store(tasks).hset(status, mapping={"owner": "new", "alive": "new"})
+        tasks.fake.calls.clear()  # type: ignore[attr-defined]
+
+        assert not await tasks._renewed(status, owner)
+
+        # The lease did not answer for this producer, so the transaction decided.
+        assert [call[0] for call in tasks.fake.calls] == [  # type: ignore[attr-defined]
+            "execute_command",
+            "pipeline",
+        ]
+
+    async def test_a_server_that_refuses_hgetex_gets_the_transaction_from_then_on(
+        self,
+    ) -> None:
+        tasks = _fake_tasks()
+        result = await _working(tasks)
+        _, status = _task_keys("chat-1", result.task_id)
+        owner = (await _fields(tasks, result.task_id))["owner"]
+        tasks.fake.refuse = "hgetex"  # type: ignore[attr-defined]
+        tasks.fake.calls.clear()  # type: ignore[attr-defined]
+
+        assert await tasks._renewed(status, owner)
+        assert await tasks._renewed(status, owner)
+
+        assert tasks._hgetex is False
+        # Asked once; both renewals are the transaction.
+        assert [call[0] for call in tasks.fake.calls] == [  # type: ignore[attr-defined]
+            "execute_command",
+            "pipeline",
+            "pipeline",
+        ]
+
+    async def test_a_renewal_that_gets_no_answer_decides_nothing(self) -> None:
+        tasks = _fake_tasks(RedisConnectionError("down"))
+
+        with pytest.raises(RedisConnectionError):
+            await tasks._renewed("status", "token")
+
+        assert tasks._hgetex

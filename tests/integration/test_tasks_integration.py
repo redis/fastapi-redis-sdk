@@ -60,7 +60,12 @@ from redis_fastapi.a2a import (
 )
 from redis_fastapi.task_backend import EVENT_PING, context_of
 from tests.conftest import REDIS_URL, about, aexpire_now, requires_redis
-from tests.stream_support import parse_sse, stream_client
+from tests.stream_support import (
+    command_calls,
+    parse_sse,
+    redis_version,
+    stream_client,
+)
 from tests.task_support import (
     SSEReader,
     change_state,
@@ -833,7 +838,11 @@ class TestOwnership:
         result = await tasks.send(held, user_message(), context_id="chat-1")
         await held.started.wait()
 
-        await client.hset(keys_of(result.task_id)[1], "owner", "another-attempt")
+        # What a continuation stores: the new owner, and the lease in its name.
+        await client.hset(
+            keys_of(result.task_id)[1],
+            mapping={"owner": "another-attempt", "alive": "another-attempt"},
+        )
         await asyncio.wait_for(held.cancelled.wait(), 2.5)
         await settled(tasks)
 
@@ -1212,9 +1221,12 @@ class TestRetriedWrites:
         assert raw[-1] == state
         assert await stored_state(client, result.task_id) == state
 
-    async def test_a_status_whose_reply_is_lost_is_not_retried(
+    async def test_a_status_whose_reply_is_lost_is_stored_once(
         self, tasks: Tasks, client: Any
     ) -> None:
+        # Before Redis 8.6 the write is not sent again, and the task fails.
+        # From 8.6 it is, with IDMP, and the producer never sees the loss.
+        again = await redis_version(client) >= (8, 6)
         caught: list[BaseException] = []
 
         async def producer(task: TaskWriter, request: TaskRequest) -> None:
@@ -1229,29 +1241,30 @@ class TestRetriedWrites:
             await settled(tasks)
             writes = len(tap.calls)
 
-        assert len(caught) == 1
-        assert writes == 1
+        # Before 8.6 the first is the write with IDMP, which Redis refused.
+        assert (len(caught), writes) == ((0, 2) if again else (1, 2))
         assert kinds(await entries(client, result.task_id)) == [
             "task",
             "WORKING",
             "WORKING",
-            "FAILED",
+            "COMPLETED" if again else "FAILED",
         ]
 
-    async def test_an_artifact_whose_reply_is_lost_is_not_retried(
+    async def test_an_artifact_whose_reply_is_lost_is_stored_once(
         self, tasks: Tasks, client: Any
     ) -> None:
+        again = await redis_version(client) >= (8, 6)
         with tap_change(client, "write", lose=1) as tap:
             result = await tasks.send(hello, user_message(), context_id="chat-1")
             await settled(tasks)
             writes = len(tap.calls)
 
-        assert writes == 1
+        assert writes == 2  # sent again, or refused with IDMP and sent without
         assert kinds(await entries(client, result.task_id)) == [
             "task",
             "WORKING",
             "artifact-update",
-            "FAILED",
+            "COMPLETED" if again else "FAILED",
         ]
 
     async def test_progress_statuses_each_add_an_entry(
@@ -1771,7 +1784,9 @@ class TestLease:
         await held.started.wait()
 
         assert 2000 < await _lease(client, result.task_id) <= 3000
-        assert (await stored(client, result.task_id))["alive"] == "1"
+        # The lease holds its owner's token.
+        fields = await stored(client, result.task_id)
+        assert fields["alive"] == fields["owner"]
 
     async def test_the_keepalive_renews_the_lease_each_heartbeat(
         self, tasks: Tasks, client: Any
@@ -1791,6 +1806,30 @@ class TestLease:
         await asyncio.wait_for(renewed(), 1.8)
         assert 2000 < await _lease(client, result.task_id) <= 3000
 
+    async def test_from_redis_8_0_the_keepalive_renews_with_one_command(
+        self, tasks: Tasks, client: Any
+    ) -> None:
+        # Waits one heartbeat, of one second.
+        if await redis_version(client) < (8, 0):
+            pytest.skip("the server has no HGETEX: Redis before 8.0")
+        held = Held()
+        result = await tasks.send(held, user_message(), context_id="chat-1")
+        await held.started.wait()
+        status = keys_of(result.task_id)[1]
+        await client.execute_command("HPEXPIRE", status, 1900, "FIELDS", 1, "alive")
+        before = await command_calls(client)
+
+        async def renewed() -> None:
+            while await _lease(client, result.task_id) <= 2000:
+                await asyncio.sleep(0.05)
+
+        await asyncio.wait_for(renewed(), 1.8)
+
+        after = await command_calls(client)
+        assert after["hgetex"] > before.get("hgetex", 0)
+        # No transaction: the one command read the lease and renewed it.
+        assert after.get("exec", 0) == before.get("exec", 0)
+
     async def test_a_write_does_not_touch_the_status(
         self, tasks: Tasks, client: Any
     ) -> None:
@@ -1805,7 +1844,10 @@ class TestLease:
             await writer.message([Part(text="1")])
             await writer.status([Part(text="1")])
 
-        assert redis["sent"] == ["XADD"] * 3
+        # Before Redis 8.6 the first write of a process is sent twice: with
+        # IDMP, which Redis refuses, then without.
+        refused = 0 if await redis_version(client) >= (8, 6) else 1
+        assert redis["sent"] == ["XADD"] * (3 + refused)
         assert await stored(client, result.task_id) == before
 
     async def test_an_expired_lease_reports_the_task_lost_until_the_next_heartbeat(
@@ -2009,10 +2051,10 @@ class TestLostProducer:
         # No reader wrote: the task is stored as its producer left it, but
         # for the lease, which ran out by itself.
         after = await stored(client, lost.task_id)
-        assert before[1]["alive"] == "1" and "alive" not in after
+        assert before[1]["alive"] == before[1]["owner"] and "alive" not in after
         assert before == (
             await entries(client, lost.task_id, pings=True),
-            {**after, "alive": "1"},
+            {**after, "alive": before[1]["owner"]},
         )
         assert after["state"] == "TASK_STATE_WORKING"
 
