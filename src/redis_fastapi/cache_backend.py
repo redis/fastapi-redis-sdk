@@ -159,23 +159,24 @@ class CacheBackend:
                         "Error reading cache key '%s'", full_key, exc_info=True
                     )
                     return _default
-                if raw is None:
-                    record_cache_request(result="miss", eviction_group=grp)
-                    if span is not None:
-                        span.set_attribute("cache.hit", False)
-                    return _default
-                record_cache_request(result="hit", eviction_group=grp)
+                if raw is not None:
+                    try:
+                        value = self._coder.decode(
+                            raw if isinstance(raw, str) else raw.decode()
+                        )
+                    except (ValueError, UnicodeDecodeError):
+                        logger.warning(
+                            "Error decoding cache key '%s'", full_key, exc_info=True
+                        )
+                    else:
+                        record_cache_request(result="hit", eviction_group=grp)
+                        if span is not None:
+                            span.set_attribute("cache.hit", True)
+                        return value
+                record_cache_request(result="miss", eviction_group=grp)
                 if span is not None:
-                    span.set_attribute("cache.hit", True)
-                try:
-                    return self._coder.decode(
-                        raw if isinstance(raw, str) else raw.decode()
-                    )
-                except (ValueError, UnicodeDecodeError):
-                    logger.warning(
-                        "Error decoding cache key '%s'", full_key, exc_info=True
-                    )
-                    return _default
+                    span.set_attribute("cache.hit", False)
+                return _default
 
     async def set(
         self,
