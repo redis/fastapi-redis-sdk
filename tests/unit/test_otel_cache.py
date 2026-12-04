@@ -18,7 +18,9 @@ from opentelemetry.sdk.trace.export import (
     SpanExporter,
     SpanExportResult,
 )
+from pytest_mock import MockerFixture
 
+import redis_fastapi.cache_backend as cache_backend_module
 import redis_fastapi.telemetry as tel
 from redis_fastapi.cache import cache, cache_evict, cache_put, default_key_builder
 from redis_fastapi.cache_backend import CacheBackend
@@ -329,6 +331,40 @@ class TestOtelCacheBackend:
         get_spans = [s for s in spans if s.name == "cache.backend.get"]
         assert len(get_spans) == 1
         assert get_spans[0].attributes.get("cache.hit") is True
+
+    async def test_backend_get_decode_error_records_miss(
+        self,
+        fake_async_redis: fakeredis.aioredis.FakeRedis,
+        span_exporter: InMemorySpanExporter,
+        mocker: MockerFixture,
+    ) -> None:
+        class PlainTextCoder:
+            @classmethod
+            def encode(cls, value: str) -> str:
+                return value
+
+            @classmethod
+            def decode(cls, value: str) -> str:
+                return value
+
+        tel.enable_telemetry()
+        record_request = mocker.spy(cache_backend_module, "record_cache_request")
+        legacy_backend = CacheBackend(
+            fake_async_redis, eviction_group="test", coder=PlainTextCoder
+        )
+        backend = CacheBackend(fake_async_redis, eviction_group="test")
+        await legacy_backend.set("key1", "legacy plain text", ttl=60)
+
+        assert await backend.get("key1", default="fallback") == "fallback"
+
+        get_spans = [
+            s
+            for s in span_exporter.get_finished_spans()
+            if s.name == "cache.backend.get"
+        ]
+        assert len(get_spans) == 1
+        assert get_spans[0].attributes.get("cache.hit") is False
+        record_request.assert_called_once_with(result="miss", eviction_group="test")
 
     async def test_backend_delete_emits_span(
         self,
