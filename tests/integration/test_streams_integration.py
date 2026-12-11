@@ -1,4 +1,4 @@
-"""Integration tests for Redis Streams over SSE against a real Redis server.
+"""Integration tests for Redis Streams against a real Redis server.
 
 Every test runs on Redis 7.4 and later: the feature has no capability probe.
 
@@ -49,7 +49,13 @@ from redis_fastapi import (
 )
 from redis_fastapi.config import get_settings
 from tests.conftest import REDIS_URL, requires_query_engine, requires_redis
-from tests.stream_support import add, collect, drop_connection, parse_sse
+from tests.stream_support import (
+    add,
+    collect,
+    drop_connection,
+    parse_sse,
+    patch_live_read,
+)
 
 pytestmark = [pytest.mark.integration, requires_redis]
 
@@ -989,7 +995,7 @@ class TestLive:
         async def down(*args: Any, **kwargs: Any) -> Any:
             raise RedisConnectionError("Redis is down")
 
-        monkeypatch.setattr(real_async_redis, "xread", down)
+        patch_live_read(monkeypatch, real_async_redis, down)
         async with _Live(response) as live:
             await live.ended()  # no error reaches the server
             assert live.frames == [{"id": first, "data": "a"}]
@@ -1195,7 +1201,7 @@ class TestTicks:
             reads += 1
             return await original(*args, **kwargs)
 
-        monkeypatch.setattr(real_async_redis, "xread", counted)
+        patch_live_read(monkeypatch, real_async_redis, counted)
         first, second = await _next(quiet), await _next(quiet)
         assert isinstance(first, StreamTick) and isinstance(second, StreamTick)
         assert reads == 2  # one tick per empty read
@@ -1225,7 +1231,7 @@ class TestTicks:
                 raise RedisConnectionError("blip")
             return await original(*args, **kwargs)
 
-        monkeypatch.setattr(real_async_redis, "xread", flaky)
+        patch_live_read(monkeypatch, real_async_redis, flaky)
         started = time.monotonic()
         await asyncio.sleep(0.6)  # quiet time before the read fails
         tick = await _next(quiet)
@@ -1266,7 +1272,7 @@ class TestFailures:
                 raise RedisConnectionError("blip")
             return await original(*args, **kwargs)
 
-        monkeypatch.setattr(real_async_redis, "xread", flaky)
+        patch_live_read(monkeypatch, real_async_redis, flaky)
         second = await add(real_async_redis, key, {"n": "1"})
         async with subscription:
             seen = [(await _next(subscription)).id, (await _next(subscription)).id]
@@ -1291,7 +1297,7 @@ class TestFailures:
             attempts += 1
             raise RedisConnectionError("Redis is down")
 
-        monkeypatch.setattr(real_async_redis, "xread", down)
+        patch_live_read(monkeypatch, real_async_redis, down)
         assert isinstance(await _next(subscription), StreamEntry)
         with pytest.raises(StreamStoreError):
             await _next(subscription)

@@ -24,7 +24,7 @@ Idiomatic Redis integration for FastAPI - connection management and DI-based cac
 - **Dependency injection** — `cache()`, `cache_evict()`, `cache_put()` as `Depends()` factories, plus `CacheBackend` for complex invalidation and conditional logic
 - **HTTP-native caching** — [`ETag`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/ETag), [`304 Not Modified`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/304), [`Cache-Control`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control) directives out of the box
 - **Rate limiting** — `rate_limit()` dependency with a fluent rate language (`"10/second"`), `X-RateLimit-*` / `Retry-After` headers, and distributed per-client counters
-- **Redis Streams over SSE** — serve any Redis Stream as Server-Sent Events: a client that reconnects resumes after the last entry it saw
+- **Redis Streams** — serve any Redis Stream as Server-Sent Events: a client that reconnects resumes after the last entry it saw
 - **Agent tasks** — agent work on the A2A data model, streamed through Redis: a task survives a disconnect, can be cancelled from any process, and can pause for input
 - **Testable** — full `dependency_overrides` support; no need for monkey-patching
 - **Pydantic-validated configuration** — fully configurable via environment variables or via an `.env` file
@@ -121,7 +121,7 @@ Listing, counting and revoking sessions by user, and searching them by an attrib
 
 See the [Sessions Guide](docs/guide/sessions.md) for timeouts, attribute TTL, session search, sign-out everywhere, CSRF, encryption and migration.
 
-## Redis Streams over SSE
+## Redis Streams
 
 Serve any Redis Stream as Server-Sent Events. Anything that runs `XADD` is a producer, and a client that loses its connection resumes after the last entry it saw.
 
@@ -141,7 +141,7 @@ async def notifications(user_id: str, request: Request, streams: StreamsDep):
 
 An `EventSource` on the route reconnects with `Last-Event-ID` and gets exactly the entries after it. Readers only read, so the stream can come from a worker in any language.
 
-See the [Redis Streams over SSE Guide](docs/guide/streams.md) for cursors, custom events, access control, error handling, the client side and the settings.
+See the [Redis Streams Guide](docs/guide/streams.md) for cursors, custom events, access control, error handling, the client side and the settings.
 
 ## Agent tasks
 

@@ -6,6 +6,14 @@ The task never depends on the connection: a disconnect does not stop it. A
 task can be cancelled from any process, and it can pause for the user's input
 and continue.
 
+!!! info "Agent SDK examples"
+
+    The SDK us compatible with - and supports recipies for integrating with - 
+    most of the popular Agent SDKs. 
+
+    To read more on this topic be sure to check out the 
+    [Agent SDK recipes](#agent-sdk-recipes) section.
+
 ```python
 from fastapi import Depends, FastAPI, HTTPException, Request
 from redis_fastapi import (
@@ -15,7 +23,7 @@ from redis_fastapi.a2a import Message, Part
 
 app = FastAPI()
 FastAPIRedis(app).lifespan().streams().tasks()
-access = [Depends(require_context_access)]
+access = [Depends(require_context_access)] # ¹see below
 
 
 async def triage(task: TaskWriter, request: TaskRequest) -> None:
@@ -52,10 +60,10 @@ async def get(context_id: str, task_id: str, tasks: TasksDep):
 async def cancel(context_id: str, task_id: str, tasks: TasksDep):
     return await tasks.cancel(task_id, context_id=context_id)
 ```
-
-`require_context_access` is your own access check; the SDK has none (see
+¹ `require_context_access` is your own access check; the SDK has none (see
 [Access](#access)). The client sends a message, then reads the task:
 
+On the client side:
 ```javascript
 const TERMINAL = new Set(["TASK_STATE_COMPLETED", "TASK_STATE_FAILED",
                           "TASK_STATE_CANCELED", "TASK_STATE_REJECTED"]);
@@ -75,7 +83,7 @@ es.onmessage = (e) => {
 
 ## How it works
 
-Agent tasks build on [Redis Streams over SSE](streams.md). A task is one
+Agent tasks build on [Redis Streams](streams.md). A task is one
 Redis Stream of events plus a small status hash. `send()` creates both and
 runs your producer outside the request, in the FastAPI process. Readers are
 ordinary stream readers: they only read, on any process of the application.
@@ -95,8 +103,11 @@ tasks, contexts, task states, messages, parts, artifacts, and status and
 artifact updates. Every event is an A2A `StreamResponse` in A2A's JSON, so an
 A2A client library can parse it.
 
-It does not implement A2A's endpoints, Agent Card or push notifications. The
-application keeps its own routes and its own access checks.
+!!! warning "Important"
+
+    The SDK does not implement A2A's endpoints, Agent Card or push
+    notifications. The application keeps its own routes and its own access
+    checks.
 
 The Python types are Pydantic models with snake_case fields and A2A's
 camelCase JSON, so `Message` works as a request body and `Task` as a response.
@@ -132,7 +143,23 @@ FastAPIRedis(app).lifespan().streams().tasks()
 
 `.tasks()` creates the application's one `Tasks`, which `TasksDep` returns. It
 enables `.streams()` too, and every stream setting and limit applies. The
-feature needs Redis 7.4 or later.
+feature needs Redis 7.4 or later, and
+[a newer Redis adds to it](#newer-redis-versions).
+
+### Newer Redis versions
+
+| Redis | What you gain                                                                                          |
+|-------|--------------------------------------------------------------------------------------------------------|
+| 8.0   | A task's producer renews its lease with one command, not a transaction.                                |
+| 8.4   | The incident triage example claims a run with `SET ... IFEQ` and `DELEX ... IFEQ`, with no Lua script. |
+| 8.6   | Redis stores a task event once, however often it is sent. The SDK sends a failed write again.          |
+| 8.10  | A reader's live read stops at about 1 MiB (see [streams](streams.md#newer-redis-versions)).            |
+
+You set nothing, and the SDK asks the server nothing. It sends the newer
+command. A server that refuses it gets the older way from then on, until the
+process restarts: an older Redis, an ACL that does not allow the command, or
+a fork that lacks it. That costs an older server one refused command per
+process for each row. A timeout or a dropped connection changes nothing.
 
 ---
 
@@ -309,36 +336,18 @@ A message for a task that is working or has ended raises `TaskNotInterrupted`
 return await tasks.sse(task_id, request=request, deadline=session_expiry(request))
 ```
 
-`tasks.sse()` is a stream reader with the task's own end condition. The
-[cursor rules](streams.md#the-cursor), the
-[checks before the first byte](streams.md#checks-before-the-first-byte) and
-[the ways a response ends](streams.md#how-the-response-ends) are those of
-`streams.sse()`, with `TaskNotFound` (`404`) for a missing task.
+`tasks.sse()` sends the task's events from the first one, and ends when the
+task reaches a terminal state. Each frame's `data:` is one A2A
+`StreamResponse`. The response stays open while the task waits for input, so
+the continuation arrives on the same connection.
 
-- Each frame's `data:` is one A2A `StreamResponse`: an object with exactly one
-  of `task`, `message`, `statusUpdate` or `artifactUpdate`. There is no
-  `event:` line, as in A2A, so every frame is a `message` event and the client
-  looks at which key the JSON has.
-- Each frame has an `id:`, which A2A lacks, so `EventSource` resumes exactly.
-  A2A clients ignore it.
-- With no cursor the response **replays the task from its first event**. A2A
-  starts a subscription with one `Task` snapshot of the current state; here
-  the first frame is the task as it was submitted, and the frames after it
-  bring it up to date.
-- The response **ends at a terminal state**. A reconnect after it gets `204`,
-  which stops `EventSource` for good.
-- The response **stays open at an interrupted state**, so the continuation
-  arrives on the same connection. An A2A client may expect the stream to
-  close there. A client that waits for the close would wait until the
-  connection time limit, so act on the `INPUT_REQUIRED` or `AUTH_REQUIRED`
-  update itself, as the quick start does.
+The cursor, the status codes and the ways a response ends are those of a
+stream reader: see [Reading](streams.md#reading) in the Redis Streams guide.
 
 ### Reading without HTTP
 
-`events()` is the same read for code that is not an SSE response. It runs
-every check when you await it, so a WebSocket handler can refuse a request
-before it accepts the connection. It returns a `TaskEvents`, an async
-iterator of parsed `StreamResponse` objects that ends at a terminal state:
+`events()` is the same read for code that is not an SSE response, such as a
+WebSocket handler:
 
 ```python
 events = await tasks.events(task_id)        # raises TaskNotFound here
@@ -348,20 +357,9 @@ async with events:
         await websocket.send_text(event.to_json())
 ```
 
-`async with` closes the read at once if you leave the loop early, which frees
-its reader slot. To read a task to its end, a plain loop is enough:
-
-```python
-async for event in await tasks.events(result.task_id, stop_at_interrupt=True):
-    if event.artifact_update:
-        ...
-```
-
-It takes `context_id`, `after` (an entry ID to resume from) and `deadline`.
-With `stop_at_interrupt=True` it also ends at the interrupt the task is in:
-the one with no entry after it. A replay passes every earlier interrupt, which
-the task has since left. It holds a reader slot from the `await` until it
-ends or is closed.
+See [Reading without HTTP](streams.md#reading-without-http) in the Redis
+Streams guide, and the [API reference](../api/reference.md#tasks) for the
+parameters of `events()`.
 
 ---
 
@@ -506,7 +504,9 @@ grows:
 - **Duplicated events, on Redis Cluster.** redis-py's Cluster client sends a
   command again after a timeout or a dropped connection. For `artifact()`,
   `message()`, `status()` and your own `XADD` that can store one event twice,
-  when Redis ran the first write and only its reply was lost.
+  when Redis ran the first write and only its reply was lost. From Redis 8.6
+  the SDK's writes are stored once; your own `XADD` is not, unless it uses
+  `IDMP`.
 - **No retries for the other features, on Redis Cluster.** You can turn that
   retry off with `REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS=0`, but the setting
   covers the whole process: the cache, the sessions and the rate limiter then
@@ -616,7 +616,8 @@ for `sse()` and `events()`, and one more for `get_task()`:
 ```
 
 A process that calls `send()` or `cancel()`, or runs producers, writes: give
-it full command rights on the SDK's keys. It runs no Lua script: its state
+it full command rights on the SDK's keys. An ACL without `+hgetex` costs
+nothing but the [newer command](#newer-redis-versions). It runs no Lua script: its state
 changes are `WATCH`, `MULTI` and `EXEC` transactions.
 
 ---
@@ -678,17 +679,19 @@ the task exceptions, and itself a `StreamError`.
 
 ## Limits and limitations
 
-- **No write retry.** The SDK does not repeat a failed `artifact()`,
-  `message()` or `status()`, because a second write could store the event
-  twice. Unless the producer catches the error, the task fails. Sends,
-  interrupts, ends and cancels are retried: each applies once.
+- **No write retry before Redis 8.6.** The SDK does not repeat a failed
+  `artifact()`, `message()` or `status()`, because a second write could store
+  the event twice. Unless the producer catches the error, the task fails.
+  From Redis 8.6 the SDK sends the write again, and Redis stores it once.
+  Sends, interrupts, ends and cancels are retried on every version: each
+  applies once.
 - **A write is not checked against the task's state.** It lands after a
   cancel from another process, for up to one heartbeat, and no reader sees
   it. A producer whose last status change lost its reply, and which a
   continuation then replaced, could also write once more into the continued
   task before its keepalive stops it; readers would see that event.
-- **Redis Cluster can store an event twice.** redis-py's Cluster client sends
-  a command again by itself, below the SDK. Set
+- **Redis Cluster can store an event twice, before Redis 8.6.** redis-py's
+  Cluster client sends a command again by itself, below the SDK. Set
   `REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS=0` in the process that writes; see
   [Deploying as separate services](#deploying-as-separate-services).
 - **Producers run in the FastAPI application.** A producer dies with its
@@ -711,10 +714,13 @@ Every key uses the SDK's `prefix` setting (`REDIS_PREFIX`, default
 `rf`):
 
 ```
-<prefix>:a2a:{<contextId>}:task:<taskId>          Stream   the task's events, and hidden pings
-<prefix>:a2a:{<contextId>}:task:<taskId>:status   Hash     state, status (JSON), owner, alive
-<prefix>:a2a:{<contextId>}:msg:<messageId>        String   the task and send that took this messageId
+<prefix>:t:{<contextId>}:t:<taskId>     Stream   the task's events, and hidden pings
+<prefix>:t:{<contextId>}:t:<taskId>:s   Hash     state, status (JSON), owner, alive
+<prefix>:t:{<contextId>}:m:<messageId>  String   the task and send that took this messageId
 ```
+
+Every key of a context begins with `<prefix>:t:{<contextId>}:`, so the
+pattern `<prefix>:t:{<contextId>}:*` finds them all.
 
 The stream and the status hash expire together. `alive` is the producer's
 lease: a field with a TTL of its own, present only while a producer works

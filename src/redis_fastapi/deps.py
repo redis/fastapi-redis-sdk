@@ -357,7 +357,7 @@ async def get_streams(request: HTTPConnection) -> RedisStreams:
         from redis_fastapi.exceptions import StreamConfigurationError
 
         raise StreamConfigurationError(
-            "Redis Streams over SSE are not set up.  Call "
+            "Redis Streams are not set up.  Call "
             "FastAPIRedis(app).lifespan().streams(), or add_redis_streams(app)."
         )
     return streams

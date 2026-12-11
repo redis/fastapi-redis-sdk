@@ -4,11 +4,12 @@ A helper on top of :mod:`redis_fastapi.stream_backend`, on the data model of
 `A2A v1.0 <https://a2a-protocol.org/latest/specification/>`_.  A task is one
 Redis Stream of A2A events plus a small status hash::
 
-    <prefix>:a2a:{<contextId>}:task:<taskId>          Stream  the task's events
-    <prefix>:a2a:{<contextId>}:task:<taskId>:status   Hash    state, status, owner, alive
-    <prefix>:a2a:{<contextId>}:msg:<messageId>        String  "<taskId> <token>"
+    <prefix>:t:{<contextId>}:t:<taskId>     Stream  the task's events
+    <prefix>:t:{<contextId>}:t:<taskId>:s   Hash    state, status, owner, alive
+    <prefix>:t:{<contextId>}:m:<messageId>  String  "<taskId> <token>"
 
-A context's keys share one Cluster hash tag, so a send creates the task and
+Every key of a context begins with ``<prefix>:t:{<contextId>}:``, so one
+pattern finds them.  A context's keys share one Cluster hash tag, so a send creates the task and
 records its ``messageId`` in one transaction.  The task ID starts with the context
 ID, so every later call finds the keys from the task ID alone.
 
@@ -21,10 +22,18 @@ one plain ``XADD``, with no check: a keepalive beside each producer reads the
 status once per heartbeat and stops a producer whose task was cancelled or
 taken over, in any process.
 
-The ``alive`` field is the producer's lease.  The keepalive renews it each
-heartbeat, and Redis expires it after ``task_silence_timeout``, so a working
-task without it has lost its producer, and :meth:`TaskBackend.get_task`
-needs no clock.  Readers only read: one that sees a working task go silent
+A newer Redis adds two things.  From Redis 8.6 an ``XADD`` carries ``IDMP``,
+so one that is sent twice is stored once, and a producer's failed write is
+sent again.  From Redis 8.0 the keepalive is one ``HGETEX``.  Neither is
+asked for: the command is sent, and a server that refuses it gets the path
+for Redis 7.4 from then on.  A transaction is the exception.  Redis runs
+the rest of a transaction when it refuses one command in it, so a
+transaction uses ``IDMP`` only after a producer's plain write has.
+
+The ``alive`` field is the producer's lease, and holds its token.  The
+keepalive renews it each heartbeat, and Redis expires it after
+``task_silence_timeout``, so a working task without it has lost its
+producer, and :meth:`TaskBackend.get_task` needs no clock.  Readers only read: one that sees a working task go silent
 reports its producer as lost, and stores nothing.
 
 This module talks to Redis only, through the public API of
@@ -50,7 +59,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from redis.exceptions import WatchError
 
-from redis_fastapi._errors import STORE_ERRORS
+from redis_fastapi._errors import STORE_ERRORS, refused
 from redis_fastapi._replies import as_text
 from redis_fastapi.a2a import (
     INTERRUPTED_STATES,
@@ -143,14 +152,37 @@ _T = TypeVar("_T")
 # each is safe to repeat after a lost reply.
 
 
+def _once(idmp: bool, producer: str, event: str) -> dict[str, Any]:
+    """The ``XADD`` argument that makes Redis store an event once.
+
+    With *idmp*, a second ``XADD`` of the same *producer* and *event* adds
+    nothing and returns the first entry's ID, so the write can be sent
+    again.  Without it there is no argument.  A server before Redis 8.6
+    refuses the argument and stores nothing.
+    """
+    return {"idmp": (producer, event)} if idmp else {}
+
+
 def _start_working(
-    pipe: Any, stream: str, status: str, token: str, working: str, event: str
+    pipe: Any,
+    stream: str,
+    status: str,
+    token: str,
+    working: str,
+    event: str,
+    idmp: bool,
 ) -> None:
     """Queue what hands a task to a new producer: the update and the lease."""
-    pipe.xadd(stream, {"event": EVENT_STATUS, "state": _WORKING, "data": event})
+    pipe.xadd(
+        stream,
+        {"event": EVENT_STATUS, "state": _WORKING, "data": event},
+        **_once(idmp, token, "working"),
+    )
+    # The lease holds the owner's token, so one read of it tells a producer
+    # that the task is still its own.
     pipe.hset(
         status,
-        mapping={"state": _WORKING, "status": working, "owner": token, "alive": "1"},
+        mapping={"state": _WORKING, "status": working, "owner": token, "alive": token},
     )
     pipe.hpexpire(status, _lease_ms(), "alive")
 
@@ -165,6 +197,7 @@ async def _send_new(
     working: str,
     working_event: str,
     lifetime_ms: int,
+    idmp: bool = False,
 ) -> list[str | None]:
     """Create a task, unless its ``messageId`` is taken.  Watches the msg key.
 
@@ -177,8 +210,10 @@ async def _send_new(
     if taken is not None:
         return ["taken", taken]
     pipe.multi()
-    pipe.xadd(stream, {"event": EVENT_TASK, "data": task_event})
-    _start_working(pipe, stream, status, token, working, working_event)
+    pipe.xadd(
+        stream, {"event": EVENT_TASK, "data": task_event}, **_once(idmp, token, "task")
+    )
+    _start_working(pipe, stream, status, token, working, working_event, idmp)
     pipe.pexpire(stream, lifetime_ms)
     pipe.pexpire(status, lifetime_ms)
     pipe.set(msg, claim, px=lifetime_ms)
@@ -196,6 +231,7 @@ async def _send_continue(
     working: str,
     working_event: str,
     task_id: str,
+    idmp: bool = False,
 ) -> list[str | None]:
     """Continue a task that waits for input.  Watches the msg key and the status.
 
@@ -216,8 +252,12 @@ async def _send_continue(
     if state not in _INTERRUPTED:
         return ["busy", state]
     pipe.multi()
-    pipe.xadd(stream, {"event": EVENT_MESSAGE, "data": message_event})
-    _start_working(pipe, stream, status, token, working, working_event)
+    pipe.xadd(
+        stream,
+        {"event": EVENT_MESSAGE, "data": message_event},
+        **_once(idmp, token, "message"),
+    )
+    _start_working(pipe, stream, status, token, working, working_event, idmp)
     pipe.set(msg, claim, px=ttl)
     await pipe.execute()
     return ["created", claim]
@@ -232,6 +272,7 @@ async def _transition(
     event: str,
     owner: str,
     done_ms: int,
+    idmp: bool = False,
 ) -> list[str | None]:
     """Leave the working state: an interrupt, an end or a cancel.
 
@@ -261,6 +302,7 @@ async def _transition(
         stream,
         {"event": EVENT_STATUS, "state": state, "data": event},
         nomkstream=True,
+        **_once(idmp, owner or "cancel", state),
     )
     pipe.hset(status, mapping={"state": state, "status": status_json})
     pipe.hdel(status, "alive")
@@ -281,7 +323,7 @@ async def _renew(pipe: Any, status: str, owner: str) -> bool:
     if state is None or state in _TERMINAL or holder != owner:
         return False
     pipe.multi()
-    pipe.hset(status, "alive", "1")
+    pipe.hset(status, "alive", owner)
     pipe.hpexpire(status, _lease_ms(), "alive")
     await pipe.execute()
     return True
@@ -312,12 +354,12 @@ def context_of(task_id: str) -> str:
 
 def _task_keys(context_id: str, task_id: str) -> tuple[str, str]:
     """The task's stream key and status key."""
-    stream = f"{get_settings().pattern_prefix('task')}:{{{context_id}}}:task:{task_id}"
-    return stream, f"{stream}:status"
+    stream = f"{get_settings().pattern_prefix('task')}:{{{context_id}}}:t:{task_id}"
+    return stream, f"{stream}:s"
 
 
 def _message_key(context_id: str, message_id: str) -> str:
-    return f"{get_settings().pattern_prefix('task')}:{{{context_id}}}:msg:{message_id}"
+    return f"{get_settings().pattern_prefix('task')}:{{{context_id}}}:m:{message_id}"
 
 
 def _lease_ms() -> int:
@@ -536,6 +578,7 @@ class TaskWriter:
         self._owner = owner
         self._keys = list(_task_keys(context_id, task_id))
         self._events = 0
+        self._writes = 0  # numbers each write, pings too, for XADD IDMP
         self._last_write = time.monotonic()
         self._outcome: tuple[TaskState, list[Part]] | None = None
         # Set when the producer starts its last status change, so a repeated
@@ -562,8 +605,10 @@ class TaskWriter:
             TaskExpired: The task outlived ``task_max_lifetime``.
             ValueError: The event is larger than ``task_max_event_bytes``,
                 or this producer already wrote ``task_max_events`` events.
-            StreamStoreError: Redis did not confirm the write.  It is not
-                retried: a second write could store the chunk twice.
+            StreamStoreError: Redis did not confirm the write.  From Redis
+                8.6 the write is sent again first, and Redis stores it once.
+                Before that it is not retried: a second write could store
+                the chunk twice.
         """
         update = TaskArtifactUpdateEvent(
             task_id=self.task_id,
@@ -649,13 +694,33 @@ class TaskWriter:
         fields: dict[Any, Any] = {"event": event, "data": data}
         if state is not None:
             fields = {"event": event, "state": state, "data": data}
-        try:
+        self._writes += 1
+        tasks = self._tasks
+
+        async def add(**once: Any) -> Any:
             # NOMKSTREAM: a write must not bring an expired task back.
-            entry = await self._tasks._client().xadd(
-                self._keys[0], fields, nomkstream=True
+            return await tasks._client().xadd(
+                self._keys[0], fields, nomkstream=True, **once
             )
-        except STORE_ERRORS as exc:
-            raise StreamStoreError("Redis did not confirm the write") from exc
+
+        entry, sent = None, False
+        if tasks._idmp is not False:
+            # With IDMP Redis stores the write once, so it is sent again
+            # after a failure.  A server that refuses IDMP stored nothing.
+            once = _once(True, self._owner, str(self._writes))
+            try:
+                entry, _ = await tasks._retry(lambda: add(**once))
+                tasks._idmp = sent = True
+            except StreamStoreError as exc:
+                if exc.__cause__ is None or not refused(exc.__cause__):
+                    raise
+                tasks._idmp = False
+                logger.info("Redis refused XADD IDMP; task writes are not retried")
+        if not sent:
+            try:
+                entry = await add()
+            except STORE_ERRORS as exc:
+                raise StreamStoreError("Redis did not confirm the write") from exc
         if entry is None:
             raise TaskExpired(f"task {self.task_id} has expired")
         self._last_write = time.monotonic()
@@ -692,6 +757,11 @@ class TaskBackend:
         self._producers: set[TaskWriter] = set()
         self._sending = 0
         self._closing = False
+        # Whether an XADD carries IDMP.  Unknown until a producer's first
+        # write: Redis took it, or refused it.
+        self._idmp: bool | None = None
+        # Whether the keepalive is one HGETEX.  On until Redis refuses it.
+        self._hgetex = True
 
     # -- plumbing ------------------------------------------------------------
 
@@ -777,6 +847,7 @@ class TaskBackend:
                     event=event,
                     owner=owner,
                     done_ms=done_ms,
+                    idmp=self._idmp is True,
                 ),
             )
 
@@ -878,6 +949,7 @@ class TaskBackend:
                     working=working.to_json(),
                     working_event=working_event,
                     task_id=task_id,
+                    idmp=self._idmp is True,
                 )
         else:
             submitted = Task(
@@ -899,6 +971,7 @@ class TaskBackend:
                     working=working.to_json(),
                     working_event=working_event,
                     lifetime_ms=get_settings().task_max_lifetime * 1000,
+                    idmp=self._idmp is True,
                 )
 
         async def attempt() -> Any:
@@ -1079,9 +1152,7 @@ class TaskBackend:
             await asyncio.sleep(delay)
             delay = float(interval)
             try:
-                owned = await self._watched(
-                    [status], lambda pipe: _renew(pipe, status, writer._owner)
-                )
+                owned = await self._renewed(status, writer._owner)
             except STORE_ERRORS:
                 logger.debug("Task status check failed; will retry", exc_info=True)
                 continue
@@ -1098,6 +1169,26 @@ class TaskBackend:
             except StreamStoreError:
                 logger.debug("Task ping failed; will retry", exc_info=True)
                 delay = 1.0  # until one lands
+
+    async def _renewed(self, status: str, owner: str) -> bool:
+        """Renew the lease of the producer *owner*, unless the task left it."""
+        if self._hgetex:
+            # One command reads the lease and renews it.  The lease holds
+            # its owner's token, and goes when the task leaves the working
+            # state.  Any other answer is left to the transaction below.
+            try:
+                held = await self._client().execute_command(
+                    "HGETEX", status, "PX", _lease_ms(), "FIELDS", 1, "alive"
+                )
+            except STORE_ERRORS as exc:
+                if not refused(exc):
+                    raise
+                self._hgetex = False
+                logger.info("Redis refused HGETEX; the keepalive is a transaction")
+            else:
+                if held and as_text(held[0]) == owner:
+                    return True
+        return await self._watched([status], lambda pipe: _renew(pipe, status, owner))
 
     def _stop(self, writer: TaskWriter) -> None:
         """Cancel a producer, unless it is already making its last change."""
@@ -1416,6 +1507,7 @@ class TaskBackend:
     def _start(self) -> None:
         """Bind to a freshly built pool.  Called by the lifespan at startup."""
         self._closing = False
+        self._idmp, self._hgetex = None, True
 
     async def aclose(self) -> None:
         """Stop the feature: refuse new sends, and cancel running producers.

@@ -5,7 +5,10 @@ and an OSS Cluster, a Redis Enterprise database or a Sentinel-managed primary
 when ``STREAMS_TEST_CLUSTER_URL``, ``STREAMS_TEST_ENTERPRISE_URL`` or
 ``STREAMS_TEST_SENTINEL_URL`` names one.  A topology with no endpoint is
 skipped, never faked.  Every test gets its own key prefix, removed afterwards.
-The feature needs no capability probe: it runs on every Redis from 7.4.
+The SDK sends each newer Redis command and falls back when the server
+refuses it, so a test runs the path its server allows: the newer commands on
+Redis 8.10, and the paths for Redis 7.4 there.  ``redis_version`` tells a
+test which to expect.
 
 One test reads from a replica of the standalone server, when
 ``STREAMS_TEST_REPLICA_URL`` names one.
@@ -87,6 +90,36 @@ async def command_calls(client: Any) -> dict[str, int]:
             command = name.removeprefix("cmdstat_")
             calls[command] = calls.get(command, 0) + int(stats["calls"])
     return calls
+
+
+async def redis_version(client: Any) -> tuple[int, int]:
+    """The server's ``(major, minor)``, for a test that expects a newer command.
+
+    The SDK itself never asks: it sends the command and falls back.
+    """
+    info = await client.info("server")
+    if "redis_version" not in info:  # a Cluster client answers per node
+        info = next(iter(info.values()))
+    major, minor = str(info["redis_version"]).split(".")[:2]
+    return int(major), int(minor)
+
+
+def patch_live_read(monkeypatch: pytest.MonkeyPatch, client: Any, read: Any) -> None:
+    """Replace the live read of *client* with *read*, called as ``xread()``.
+
+    The SDK reads through its own ``XREAD ... MAXSIZE`` command, or through
+    ``xread()`` once a server has refused that.  A test that fails or counts
+    reads must catch both.
+    """
+    execute = client.execute_command
+
+    async def execute_command(*args: Any, **options: Any) -> Any:
+        if args[0] == "XREAD" and "MAXSIZE" in args:
+            return await read({args[-2]: args[-1]}, count=args[2], block=args[6])
+        return await execute(*args, **options)
+
+    monkeypatch.setattr(client, "xread", read)
+    monkeypatch.setattr(client, "execute_command", execute_command)
 
 
 # What a connection sends for itself: the handshake and health checks.

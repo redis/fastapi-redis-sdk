@@ -3,7 +3,7 @@
 One app shows the SDK's features in one story: sessions, caching, rate
 limiting and agent tasks, which stream over SSE and resume.
 
-Run locally (Redis 8.0 or later; sessions need it)::
+Run locally (Redis 8.0 or later; sign out everywhere needs its Query Engine)::
 
     docker compose -f examples/incident_triage_app/compose.yaml up -d redis
     export REDIS_URL=redis://localhost:6379/0 REDIS_SESSION_COOKIE_HTTPS_ONLY=false

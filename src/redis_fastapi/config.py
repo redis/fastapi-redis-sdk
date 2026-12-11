@@ -60,7 +60,7 @@ KEY_SEGMENTS: dict[str, str] = {
     "session-index": "si",
     "session-attr-index": "sa",
     "stream": "x",
-    "task": "a2a",
+    "task": "t",
 }
 
 
@@ -364,7 +364,7 @@ class RedisSettings(BaseSettings):
         ),
     )
 
-    # -- Redis Streams over SSE ------------------------------------------------
+    # -- Redis Streams ---------------------------------------------------------
     stream_heartbeat_interval: int = Field(
         default=15,
         gt=0,

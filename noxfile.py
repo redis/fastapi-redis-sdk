@@ -4,6 +4,7 @@ Run all checks:         nox
 Run one session:        nox -s lint
 List sessions:          nox -l
 Serve docs locally:     nox -s docs-serve
+Run the examples:       nox -s examples
 
 CI uses these same sessions so there is a single source of truth
 for linting, type-checking, security scanning, and testing.
@@ -129,6 +130,72 @@ def tests_integration(session: nox.Session) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Examples
+# ---------------------------------------------------------------------------
+# What the apps in examples/ need beyond the SDK.  These are the one
+# exception to "versions live in pyproject.toml": locked with the project,
+# the agent SDKs move its own pins (starlette among them).  So the versions
+# live here.  They are the versions the examples are known to run on; raise
+# them together, and run the session, when a package releases.
+EXAMPLE_PACKAGES = [
+    # examples/agent_sdks/
+    "openai-agents==0.26.2",
+    "pydantic-ai-slim[openai]==2.79.0",
+    "google-adk==2.16.0",
+    "langgraph==1.2.25",
+    "langchain-openai==1.8.7",
+    # examples/sessions/
+    "authlib==1.9.11",
+    "python-multipart==0.0.34",
+    "cryptography==51.0.1",
+]
+# The modules those packages provide.  The session imports each one first.
+EXAMPLE_MODULES = [
+    "agents",
+    "pydantic_ai",
+    "google.adk",
+    "langgraph",
+    "langchain_openai",
+    "authlib",
+    "multipart",
+    "cryptography",
+]
+
+
+@nox.session(python=PYTHON_DEFAULT, default=False)
+def examples(session: nox.Session) -> None:
+    """Run the apps in examples/, the agent SDK ones with a scripted model.
+
+    Needs a Redis server on localhost:6379, and no API key.  The incident
+    triage demo is not run.  A test skips when a package or the server is
+    missing, so both are checked first: a green run always ran every test.
+
+    No other session and no other CI job collects tests/examples/: pytest's
+    ``norecursedirs`` in pyproject.toml leaves the directory out unless it is
+    named, as it is here.
+    """
+    # --inexact keeps the packages of an earlier run in a reused venv.
+    uv_sync(
+        session,
+        "--extra",
+        "otel",
+        "--no-default-groups",
+        "--group",
+        "test",
+        "--inexact",
+    )
+    session.install(*EXAMPLE_PACKAGES)
+    session.run("python", "-c", f"import {', '.join(EXAMPLE_MODULES)}")
+    session.run(
+        "python",
+        "-c",
+        "import redis; from tests.conftest import REDIS_URL; "
+        "redis.Redis.from_url(REDIS_URL).ping()",
+    )
+    session.run("pytest", "tests/examples", "--no-cov", *session.posargs)
+
+
+# ---------------------------------------------------------------------------
 # Documentation
 # ---------------------------------------------------------------------------
 @nox.session(python=PYTHON_DEFAULT, default=False)
@@ -154,4 +221,3 @@ def fix(session: nox.Session) -> None:
     uv_sync(session, "--only-group", "lint")
     session.run("ruff", "check", "--fix", *SOURCES)
     session.run("ruff", "format", *SOURCES)
-

@@ -406,7 +406,7 @@ REDIS_SOCKET_TIMEOUT=5.0
 REDIS_SOCKET_CONNECT_TIMEOUT=2.0
 ```
 
-### Production with Redis Streams over SSE
+### Production with Redis Streams
 
 Two of the values above do not suit `.streams()`. Each live reader holds a
 pool connection for a blocking read of up to `REDIS_STREAM_HEARTBEAT_INTERVAL`
