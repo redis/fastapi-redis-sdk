@@ -701,7 +701,7 @@ wheels = [
 
 [[package]]
 name = "fastapi-redis-sdk"
-version = "0.10.0b1"
+version = "0.10.0"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },
