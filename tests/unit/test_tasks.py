@@ -254,10 +254,10 @@ class TestKeys:
         settings_env(prefix="app")
 
         assert _task_keys("chat-1", _TASK_ID) == (
-            f"app:a2a:{{chat-1}}:task:{_TASK_ID}",
-            f"app:a2a:{{chat-1}}:task:{_TASK_ID}:status",
+            f"app:t:{{chat-1}}:t:{_TASK_ID}",
+            f"app:t:{{chat-1}}:t:{_TASK_ID}:s",
         )
-        assert _message_key("chat-1", "m1") == "app:a2a:{chat-1}:msg:m1"
+        assert _message_key("chat-1", "m1") == "app:t:{chat-1}:m:m1"
 
     @pytest.mark.parametrize("context", ["chat-1", "team-a.chat-42", "a.b-c_d", "-"])
     def test_a_contexts_keys_share_one_cluster_slot(
@@ -294,9 +294,9 @@ class TestKeys:
 
         keys = sorted(await _store(tasks).keys("*"))
         assert keys == [
-            "app:a2a:{team-a.chat-42}:msg:m1",
-            f"app:a2a:{{team-a.chat-42}}:task:{result.task_id}",
-            f"app:a2a:{{team-a.chat-42}}:task:{result.task_id}:status",
+            "app:t:{team-a.chat-42}:m:m1",
+            f"app:t:{{team-a.chat-42}}:t:{result.task_id}",
+            f"app:t:{{team-a.chat-42}}:t:{result.task_id}:s",
         ]
         assert len({key_slot(key.encode()) for key in keys}) == 1
 
@@ -1001,7 +1001,7 @@ class TestLease:
         assert task is not None and task.status.state is TaskState.WORKING
         assert task.metadata is None
         assert tasks.fake.calls == [  # type: ignore[attr-defined]
-            ("hmget", f"app:a2a:{{chat-1}}:task:{_TASK_ID}:status", "status", "alive")
+            ("hmget", f"app:t:{{chat-1}}:t:{_TASK_ID}:s", "status", "alive")
         ]
 
     async def test_a_working_task_whose_lease_expired_is_lost(self) -> None:

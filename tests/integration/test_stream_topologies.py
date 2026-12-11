@@ -609,7 +609,7 @@ async def test_a_task_runs_its_whole_life(stream_case: Case) -> None:
             await tasks.cancel(orphan.task_id)
 
         # A context's keys share one slot, so the transactions run on Cluster.
-        keys = [k async for k in client.scan_iter(match="*:a2a:{chat-1}:*")]
+        keys = [k async for k in client.scan_iter(match="*:t:{chat-1}:*")]
         assert len({key_slot(k.encode()) for k in keys}) == 1 and len(keys) >= 6
     finally:
         await tasks.aclose()

@@ -389,9 +389,7 @@ class TestSend:
         assert json.loads(status["status"])["state"] == "TASK_STATE_COMPLETED"
         claim = await client.get(message_key("chat-1", message.message_id))
         assert claim == f"{result.task_id} {status['owner']}"
-        assert keys_of(result.task_id)[0] == (
-            f"{prefix}:a2a:{{chat-1}}:task:{result.task_id}"
-        )
+        assert keys_of(result.task_id)[0] == f"{prefix}:t:{{chat-1}}:t:{result.task_id}"
 
     @pytest.mark.parametrize("when", ["working", "ended"])
     async def test_a_retried_send_finds_the_task_and_starts_nothing(
@@ -2347,7 +2345,7 @@ class TestShutdown:
             assert isinstance(outcome, StreamStoreError)
             streams = [
                 key
-                async for key in client.scan_iter(match=f"{prefix}:*:task:*")
+                async for key in client.scan_iter(match=f"{prefix}:t:*:t:*")
                 if kind == "new"
             ]
             assert streams == []
@@ -2685,7 +2683,7 @@ class TestReviewFindings:
         with TestClient(_app(hello)) as http:
             response = http.post("/chats/chat-1/messages", json={"messageId": "m1"})
         assert response.status_code == 422
-        assert list(sync_client.scan_iter(match=f"{prefix}:a2a:*")) == []
+        assert list(sync_client.scan_iter(match=f"{prefix}:t:*")) == []
 
     def test_a_message_too_large_is_a_client_error(
         self, sync_client: sync_redis.Redis, prefix: str
@@ -2696,7 +2694,7 @@ class TestReviewFindings:
             response = http.post("/chats/chat-1/messages", json=body)
         assert response.status_code == 413
         assert response.json()["code"] == "task_message_too_large"
-        assert list(sync_client.scan_iter(match=f"{prefix}:a2a:*")) == []
+        assert list(sync_client.scan_iter(match=f"{prefix}:t:*")) == []
 
     async def test_a_client_cannot_choose_the_context_of_a_new_task(
         self, tasks: Tasks, client: Any

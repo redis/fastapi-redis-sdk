@@ -4,11 +4,12 @@ A helper on top of :mod:`redis_fastapi.stream_backend`, on the data model of
 `A2A v1.0 <https://a2a-protocol.org/latest/specification/>`_.  A task is one
 Redis Stream of A2A events plus a small status hash::
 
-    <prefix>:a2a:{<contextId>}:task:<taskId>          Stream  the task's events
-    <prefix>:a2a:{<contextId>}:task:<taskId>:status   Hash    state, status, owner, alive
-    <prefix>:a2a:{<contextId>}:msg:<messageId>        String  "<taskId> <token>"
+    <prefix>:t:{<contextId>}:t:<taskId>     Stream  the task's events
+    <prefix>:t:{<contextId>}:t:<taskId>:s   Hash    state, status, owner, alive
+    <prefix>:t:{<contextId>}:m:<messageId>  String  "<taskId> <token>"
 
-A context's keys share one Cluster hash tag, so a send creates the task and
+Every key of a context begins with ``<prefix>:t:{<contextId>}:``, so one
+pattern finds them.  A context's keys share one Cluster hash tag, so a send creates the task and
 records its ``messageId`` in one transaction.  The task ID starts with the context
 ID, so every later call finds the keys from the task ID alone.
 
@@ -353,12 +354,12 @@ def context_of(task_id: str) -> str:
 
 def _task_keys(context_id: str, task_id: str) -> tuple[str, str]:
     """The task's stream key and status key."""
-    stream = f"{get_settings().pattern_prefix('task')}:{{{context_id}}}:task:{task_id}"
-    return stream, f"{stream}:status"
+    stream = f"{get_settings().pattern_prefix('task')}:{{{context_id}}}:t:{task_id}"
+    return stream, f"{stream}:s"
 
 
 def _message_key(context_id: str, message_id: str) -> str:
-    return f"{get_settings().pattern_prefix('task')}:{{{context_id}}}:msg:{message_id}"
+    return f"{get_settings().pattern_prefix('task')}:{{{context_id}}}:m:{message_id}"
 
 
 def _lease_ms() -> int:

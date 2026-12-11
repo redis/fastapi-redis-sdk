@@ -1,4 +1,4 @@
-"""Unit tests for Redis Streams over SSE: the parts that need no Redis server.
+"""Unit tests for Redis Streams: the parts that need no Redis server.
 
 Cursor parsing and selection, key validation, the default format, SSE
 framing, ``frames()``, the send timeout, ``respond()`` over an application's

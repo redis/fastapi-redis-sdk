@@ -35,13 +35,19 @@ Run it (plain HTTP, so the cookie must not be ``Secure``)::
 
 from __future__ import annotations
 
-import httpx
 from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from redis_fastapi import FastAPIRedis, SessionDep, SessionStoreDep, valid_session
 from redis_fastapi.deps import SessionStateDep
+
+# The mock transport must come from the HTTP library Authlib itself uses:
+# httpx2 when it is installed, and httpx when it is not.
+try:
+    import httpx2 as httpx
+except ImportError:
+    import httpx
 
 RECENT = 10  # seconds; short so the step-up is easy to see
 

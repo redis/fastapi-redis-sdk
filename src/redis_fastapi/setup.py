@@ -203,7 +203,7 @@ class FastAPIRedis:
         return self
 
     def streams(self) -> FastAPIRedis:
-        """Enable Redis Streams over SSE.
+        """Enable Redis Streams.
 
         Creates the application's one :class:`~redis_fastapi.RedisStreams`,
         reachable through ``StreamsDep``, and registers the handler that

@@ -642,7 +642,7 @@ or `session.save` comes after them.
 
 ---
 
-## Redis Streams over SSE
+## Redis Streams
 
 The SDK serves a Redis Stream as an SSE response. The application names the
 key, and anything that runs `XADD` is a producer. A reader replays the entries
@@ -705,12 +705,12 @@ whole process: the live reader count. At shutdown it refuses new readers
 before the lifespan closes the pool.
 
 Streams and tasks send four commands that a newer Redis has, without asking
-first: see [Newer Redis versions](streams.md#newer-redis-versions). A
+first: see [Newer Redis versions](tasks.md#newer-redis-versions). A
 server that refuses one gets the path that runs on Redis 7.4 from then on,
 so no setting and no probe chooses one. A probe can itself be refused by an
 ACL, and a fork can report a version it does not match.
 
-See [Redis Streams over SSE](streams.md) for the API and the client side.
+See [Redis Streams](streams.md) for the API and the client side.
 
 ### Agent tasks
 

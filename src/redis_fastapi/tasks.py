@@ -150,7 +150,7 @@ def check_task_settings() -> None:
 
 
 def add_redis_tasks(app: FastAPI) -> Tasks:
-    """Enable agent tasks on *app*, and Redis Streams over SSE with them.
+    """Enable agent tasks on *app*, and Redis Streams with them.
 
     Creates the application's one :class:`Tasks`.  The lifespan stops its
     producers at shutdown.  Calling it twice returns the same instance.

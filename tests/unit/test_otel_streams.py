@@ -1,4 +1,4 @@
-"""OTel coverage of Redis Streams over SSE: the emitted set, not a sample of it.
+"""OTel coverage of Redis Streams: the emitted set, not a sample of it.
 
 The operation and result labels the stream modules send are compared, as
 whole sets, with the lists below, and each must appear in the docstring of

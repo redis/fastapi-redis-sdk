@@ -11,7 +11,7 @@ FastAPIRedis(app).lifespan()                    # connection pools only
 FastAPIRedis(app).lifespan().caching()          # + DI caching support
 FastAPIRedis(app).lifespan().rate_limiting()    # + DI rate limiting support
 FastAPIRedis(app).lifespan().sessions()         # + server-side sessions
-FastAPIRedis(app).lifespan().streams()          # + Redis Streams over SSE
+FastAPIRedis(app).lifespan().streams()          # + Redis Streams
 FastAPIRedis(app).lifespan().streams().tasks()  # + agent tasks
 ```
 
@@ -685,7 +685,7 @@ stops its producers at shutdown. Raises `StreamConfigurationError` when
 
 ## `RedisStreams`
 
-Guide: [Redis Streams over SSE](../guide/streams.md).
+Guide: [Redis Streams](../guide/streams.md).
 
 `RedisStreams` is `StreamBackend` plus the HTTP methods. `StreamBackend`, in
 `redis_fastapi.stream_backend`, has `key()` and `read()` and imports no HTTP

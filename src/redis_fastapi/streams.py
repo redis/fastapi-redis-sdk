@@ -501,7 +501,7 @@ def check_stream_settings() -> None:
 
 
 def add_redis_streams(app: FastAPI) -> RedisStreams:
-    """Enable Redis Streams over SSE on *app*.
+    """Enable Redis Streams on *app*.
 
     Creates the application's one :class:`RedisStreams` and registers the
     handler that turns stream errors into status codes.  Calling it twice

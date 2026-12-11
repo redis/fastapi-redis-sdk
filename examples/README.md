@@ -61,6 +61,22 @@ The session examples run over plain HTTP, so set
 `REDIS_SESSION_COOKIE_HTTPS_ONLY=false` for them; the encryption example also
 needs a `SESSION_KEY`. Their docstrings give the exact commands.
 
+## Checking that the examples run
+
+One nox session runs the apps on this page against Redis, through each app's
+own routes:
+
+```bash
+# Redis on localhost:6379
+uv run nox -s examples
+```
+
+It needs no API key: each agent SDK app gets a scripted model in place of the
+provider's. The session installs the package versions pinned in `noxfile.py`.
+CI runs it every night, and in no other job. It does not run the incident
+triage demo, and for the observability example it runs the app, not the
+Docker Compose stack.
+
 ## The deployable demo
 
 [`main.py`](main.py) combines the catalogue and the public API in one app,

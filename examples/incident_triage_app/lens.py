@@ -58,11 +58,11 @@ async def _task_keys(redis: Any, context_id: str, task_id: str) -> list[dict[str
     status hash per task, named from the SDK's prefix setting, the context ID
     and the task ID.
     """
-    stream = f"{get_settings().pattern_prefix('task')}:{{{context_id}}}:task:{task_id}"
+    stream = f"{get_settings().pattern_prefix('task')}:{{{context_id}}}:t:{task_id}"
     if not await redis.exists(stream):
         return []
     last = await redis.xrevrange(stream, count=1)
-    status = f"{stream}:status"
+    status = f"{stream}:s"
     return [
         _key(
             stream,

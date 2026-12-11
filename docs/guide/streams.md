@@ -1,4 +1,4 @@
-# Redis Streams over SSE
+# Redis Streams
 
 The SDK serves any Redis Stream as a Server-Sent Events (SSE) response. Each
 event carries its entry ID, so a client that loses its connection resumes
@@ -34,14 +34,16 @@ XADD rf:x:notify:42 * event mention data '{"from":"ana"}'
 [Access](#access)). An `EventSource` on the route is all a client needs: it
 reconnects by itself and sends the last entry ID.
 
-To stream an agent's output with states, a cancel and a pause for input, see
-[Agent tasks](tasks.md), which builds on this feature.
-
 The entry ID is the cursor: it goes out as the SSE `id:`, and the client
 sends it back in `Last-Event-ID` when it reconnects. The response sends the
 entries after the cursor and then waits for new ones, in one `XREAD` loop.
 Readers only read. The SDK assumes no field layout, never trims a stream, and
 knows no end of a stream unless you name one.
+
+!!! info "Agent tasks"
+
+    To stream an agent's output with states, a cancel and a pause for input,
+    see [Agent tasks](tasks.md), which builds on this feature.
 
 ---
 
@@ -61,20 +63,14 @@ decoded or binary.
 
 ### Newer Redis versions
 
-A newer Redis adds to streams and [agent tasks](tasks.md):
-
-| Redis | What you gain                                                                                                |
-|-------|--------------------------------------------------------------------------------------------------------------|
-| 8.0   | A task's producer renews its lease with one command, not a transaction.                                      |
-| 8.4   | The incident triage example claims a run with `SET ... IFEQ` and `DELEX ... IFEQ`, with no Lua script.       |
-| 8.6   | Redis stores a task event once, however often it is sent. The SDK sends a failed write again.                |
-| 8.10  | A live read stops at about 1 MiB, so a page of large entries does not fill a reader's memory.                |
+From Redis 8.10 a live read stops at about 1 MiB, so a page of large entries
+does not fill a reader's memory.
 
 You set nothing, and the SDK asks the server nothing. It sends the newer
 command. A server that refuses it gets the older way from then on, until the
 process restarts: an older Redis, an ACL that does not allow the command, or
 a fork that lacks it. That costs an older server one refused command per
-process for each row. A timeout or a dropped connection changes nothing.
+process. A timeout or a dropped connection changes nothing.
 
 ---
 
@@ -179,16 +175,39 @@ waits for each reader, up to `stream_max_connection_duration`, unless you pass
 
 ## Entries to events
 
-`format` returns the `data` and the `event` of a frame. The SDK always sets
-`id:` to the entry ID, because resume depends on it.
+One message has three names, depending on the place it passes through:
 
-The default `format` reads two fields, `data` and `event`:
+- An **entry** is what is stored in Redis streams: an ID and fields associated with it.
+- A **frame** is what the response sends over SSE: a few lines of text ending with a blank line.
+- An **event** is what the client's code receives: an event name, which selects the listener, and the message data.
 
-- An entry with a `data` field sends that field, under the name in its `event`
-  field if it has one.
-- Any other entry sends all its fields as one JSON object, with no event name.
+Each line of a frame does one job:
 
-So `XADD key * event delta data '{"text":"hi"}'` becomes:
+| Line     | Set by                   | What the client does with it                                                             |
+|----------|--------------------------|------------------------------------------------------------------------------------------|
+| `id:`    | The SDK, to the entry ID | (optional) Stores it, and sends it back as `Last-Event-ID` if it reconnects.             |
+| `event:` | `format`                 | (optional) Runs the listener for that name. With no name, the event goes to `onmessage`. |
+| `data:`  | `format`                 | Gives it to the listener as `e.data`.                                                    |
+
+A frame with `data:` alone is a valid event, but the client loses two things:
+
+- **Resume.** `EventSource` takes its cursor from the `id:` line and from
+  nowhere else. Without that line it reconnects with no `Last-Event-ID`, and
+  the response begins at `start` again: the client gets the whole stream a
+  second time, or misses the entries added while it was away. An ID inside
+  the data does not help, because `EventSource` does not read the data.
+- **Dispatch.** Without `event:`, every event reaches one handler, which must
+  parse the data to learn what kind of event it is. With a name, each kind
+  has its own listener, and a client ignores the kinds it has no listener
+  for. You can then add a kind of event and old clients keep working.
+
+!!! info "Not always one to one"
+
+    The three names are not always one to one. An entry that `format` skips
+    becomes no event, and a frame can carry an `id:` with no event (see
+    [Id-only frames](#id-only-frames)).
+
+In practise `XADD key * event delta data '{"text":"hi"}'` becomes the following frame:
 
 ```
 id: 1731330000000-0
@@ -247,10 +266,17 @@ An application whose clients must not skip an entry does not trim.
 
 ---
 
-## Reading without HTTP
+## Advanced usage
 
-`read()` is the same read for code that is not an SSE response. It runs every
-check when you await it, so a WebSocket handler can refuse a bad request
+The `sse()` method does two things:
+- reads from Redis the contents of the stream, also available as a separate step via `read()`
+- responds with a frame in the SSE stream, also available as a separate step via `respond()`
+
+This is very convenient when you want to express something that `sse()` cant, like - for 
+instance - attaching the stream to a web socket; or skip some events; or send more events than
+the ones received; etc.
+
+`read()` runs every check when you await it, so a WebSocket handler can refuse a bad request
 before it accepts the connection. It returns a `StreamSubscription`, an async
 iterator of `StreamEntry`:
 
@@ -292,7 +318,7 @@ A subscription holds a reader slot until it ends or is closed, so it counts
 toward `stream_max_readers`. Close one you leave early, with `async with` or
 `aclose()`.
 
-### Your own events
+### Using your own events
 
 `sse()` is `read()` plus `respond()`. When you need an end condition or an
 event that `sse()` does not have, iterate the subscription yourself and pass
@@ -364,10 +390,10 @@ it closes on your last event.
 
 ---
 
-## Writing
+## Producing events
 
 The SDK does not write to a stream. A producer is anything that runs `XADD`:
-a worker in another process or language, or this application with its Redis
+a worker in another process or language, or the same application using its Redis
 client:
 
 ```python
@@ -414,6 +440,126 @@ Each part may use 1 to 200 of `A-Z a-z 0-9 _ . -`. Any other part raises
 `StreamInvalidName`, answered with `422`, so a key built from a path
 parameter is safe. A part cannot hold `:`, so different parts never join into
 the same key, and it cannot hold braces, so it cannot set a Cluster hash tag.
+
+---
+
+## Recipe: a live activity feed
+
+An operations dashboard shows what a shop's API does as it happens: an order
+is created, paid, shipped. Routes and background workers write one entry for
+each event to one stream, and the dashboard follows that stream.
+
+### The producer
+
+One function writes every entry, so every writer uses the same fields and the
+same bound:
+
+```python
+import json
+
+from redis.asyncio import Redis
+
+FEED_MAX_ENTRIES = 10_000
+
+
+async def record(redis: Redis, key: str, event: str, payload: dict) -> None:
+    await redis.xadd(
+        key,
+        {"event": event, "data": json.dumps(payload)},
+        maxlen=FEED_MAX_ENTRIES, approximate=True,
+    )
+```
+
+- The `event` and `data` fields are the layout that the default `format`
+  reads, so the route below needs no `format` of its own.
+- `maxlen` bounds the stream's memory. With `approximate=True` Redis trims
+  whole blocks of entries, which is cheap, and keeps a few more than the
+  bound.
+- Redis sets the entry ID from its own clock, so each event has a timestamp
+  that all writers agree on. The payload needs no time of its own.
+
+A route records the event after its own work is done:
+
+```python
+from fastapi import FastAPI
+from redis_fastapi import AsyncRedisDep, FastAPIRedis, StreamsDep
+
+app = FastAPI()
+FastAPIRedis(app).lifespan().streams()
+
+
+@app.post("/orders", status_code=201)
+async def create_order(body: NewOrder, redis: AsyncRedisDep, streams: StreamsDep):
+    order = await save_order(body)  # your database write, committed
+    await record(
+        redis, streams.key("activity", "orders"), "order.created",
+        {"order_id": order.id, "total": order.total},
+    )
+    return order
+```
+
+Write the entry after the database commit, so the feed never shows an order
+that was rolled back. As written, a Redis failure fails the request. If the
+feed matters less than the order, catch `redis.RedisError` around `record()`
+and log it.
+
+A worker in another process has no `StreamsDep`. It uses its own client and
+the same key as a literal:
+
+```python
+redis = Redis.from_url(REDIS_URL)
+
+await record(
+    redis, "rf:x:activity:orders", "order.shipped",
+    {"order_id": order_id, "carrier": "dhl"},
+)
+```
+
+Use one stream for the feed, not one per event type: a reader follows one
+key, and one stream keeps the events in order.
+
+### The route
+
+```python
+from fastapi import Depends, Request
+
+
+@app.get("/admin/activity/orders", dependencies=[Depends(require_admin)])
+async def order_activity(request: Request, streams: StreamsDep):
+    return await streams.sse(
+        streams.key("activity", "orders"), request=request,
+        start="last", if_missing="wait",
+    )
+```
+
+`require_admin` is your own access check. `if_missing="wait"` lets the
+dashboard connect before the first order: the key does not exist until the
+first `XADD`. The feed has no last entry, so the route passes no `until`.
+
+### The dashboard
+
+```javascript
+const since = `${Date.now() - 15 * 60 * 1000}-0`;
+const feed = new EventSource(`/admin/activity/orders?after=${since}`);
+
+for (const name of ["order.created", "order.paid", "order.shipped"]) {
+  feed.addEventListener(name, (e) => {
+    const at = new Date(Number(e.lastEventId.split("-")[0]));
+    addRow(name, at, JSON.parse(e.data));
+  });
+}
+```
+
+An entry ID begins with a time in milliseconds, so the page can build a
+cursor from a time. `?after=` with the time of 15 minutes ago sends the last
+15 minutes of the feed and then follows it. Without `?after=`, `start="last"`
+sends only the events that come after the page connects. The same time gives
+each row its timestamp.
+
+When the connection drops, `EventSource` reconnects with the ID of the last
+event it received, and the feed continues from there. A dashboard that was
+away for longer than the stream holds continues from the oldest entry (see
+[Trimmed history](#trimmed-history)).
 
 ---
 
@@ -551,7 +697,7 @@ events.onmessage = (e) => show(JSON.parse(e.data));   // entries with no event n
   of any size. From Redis 8.10 a live read also stops at about 1 MiB, plus
   the entry that crosses it; the first page of a connection does not.
 - **Memory.** The SDK sets no length and no expiry on your streams. Bound them
-  with `maxlen` and `ttl`, or in your own producer.
+  in your producer (see [Writing](#writing)).
 - **One stream per reader.** A reader follows one key. There are no consumer
   groups: each client holds its own cursor.
 
@@ -564,14 +710,14 @@ Every setting is an environment variable prefixed `REDIS_`, so
 seconds, as everywhere else in the SDK. See
 [Configuration](configuration.md) for how these are loaded.
 
-| Setting                          | Default | Notes                                                           |
-|----------------------------------|---------|-----------------------------------------------------------------|
-| `stream_heartbeat_interval`      | `15`    | SSE ping interval; also the longest wait of one blocking read   |
-| `stream_replay_page`             | `100`   | Entries per read                                                |
+| Setting                          | Default | Notes                                                            |
+|----------------------------------|---------|------------------------------------------------------------------|
+| `stream_heartbeat_interval`      | `15`    | SSE ping interval; also the longest wait of one blocking read    |
+| `stream_replay_page`             | `100`   | Entries per read                                                 |
 | `stream_max_readers`             | `64`    | Live readers per process; at the pool's limit it raises the pool |
-| `stream_max_connection_duration` | `300`   | Longest SSE connection before the client reconnects             |
-| `stream_read_retry_window`       | `30`    | How long a reader retries a failing Redis read before it closes |
-| `stream_send_timeout`            | `10`    | Longest wait for one send to a client                           |
+| `stream_max_connection_duration` | `300`   | Longest SSE connection before the client reconnects              |
+| `stream_read_retry_window`       | `30`    | How long a reader retries a failing Redis read before it closes  |
+| `stream_send_timeout`            | `10`    | Longest wait for one send to a client                            |
 
 `.streams()` raises `StreamConfigurationError` at setup when:
 

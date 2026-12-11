@@ -59,7 +59,7 @@ Automatically reads from:
 fields, and `.tasks()` checks `task_silence_timeout`
 against the heartbeat. The model itself does not, so an application without
 these features never sees those checks. See
-[Redis Streams over SSE](../guide/streams.md#settings) and
+[Redis Streams](../guide/streams.md#settings) and
 [Agent tasks](../guide/tasks.md#settings).
 
 ### Methods
