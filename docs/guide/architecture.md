@@ -671,7 +671,7 @@ sequenceDiagram
     A-->>B: 200, only the entries after it
 ```
 
-Four rules hold this together:
+Six rules hold this together:
 
 1. **One read loop.** The reader replays and follows with the same `XREAD`,
    so there is no splice between a replay source and a live source, and no
@@ -684,6 +684,23 @@ Four rules hold this together:
    application names one.
 4. **The cursor is the last entry read.** When the reader skips entries, it
    sends an `id:` with no data, so the client's cursor never falls behind.
+5. **The client holds the cursor.** The SDK uses no consumer group and
+   stores nothing about a reader, in Redis or in the process. A reconnect
+   carries all that a reader needs, so any process can serve it, and a
+   reader that goes away leaves nothing to clean up.
+6. **A response ends without an event.** After the first byte the status is
+   sent, so the SDK cannot report a failure there. At a deadline, a
+   shutdown, a slow client or a Redis outage it closes the response. The
+   client reconnects, and the checks before the first byte answer with a
+   status, or the reader resumes.
+
+`sse()` is two public steps. `read()` yields the entries, and a tick for
+each read that found nothing; `respond()` frames what it is given as SSE.
+The stream backend has no idea of a stream that ended or went quiet: an
+application that needs one puts its own step between the two. Agent tasks
+do so, and that is all they need from this layer: a tick tells a task's
+reader how long the stream was quiet, and the reader decides from it that
+a producer is gone.
 
 The SDK frames events itself (`encode_frame` in `streams.py`) and does not
 use `fastapi.sse`. A reader sends entries that another process wrote, so it
@@ -704,11 +721,8 @@ cache backend, which the dependency builds per request, it holds state for the
 whole process: the live reader count. At shutdown it refuses new readers
 before the lifespan closes the pool.
 
-Streams and tasks send four commands that a newer Redis has, without asking
-first: see [Newer Redis versions](tasks.md#newer-redis-versions). A
-server that refuses one gets the path that runs on Redis 7.4 from then on,
-so no setting and no probe chooses one. A probe can itself be refused by an
-ACL, and a fork can report a version it does not match.
+Redis 7.4 runs all of this. A newer Redis changes three commands, and none
+of the rules: see [Redis 7.4 and newer versions](#redis-74-and-newer-versions).
 
 See [Redis Streams](streams.md) for the API and the client side.
 
@@ -766,11 +780,56 @@ sequenceDiagram
    ever shortened, so a producer killed mid-task leaves keys that expire by
    themselves.
 
+  **A task ID starts with its context ID.** The ID is the context ID, `-`
+  and 32 hex digits, so every call but `send()` finds a task's keys from
+  the task ID alone. The context ID is also the keys' Cluster hash tag,
+  which puts a task's stream, its status and the `messageId` record in one
+  slot, where one transaction can cover them. The price: all tasks of one
+  conversation are on one node, and the context ID shows in every task ID.
+
 `Tasks` is also one object per process: it holds the producers that process
 runs. At shutdown the lifespan closes it first, so the producers write
 `CANCELED`, then closes `RedisStreams` and the pool.
 
 See [Agent tasks](tasks.md) for the API.
+
+### Redis 7.4 and newer versions
+
+Redis 7.4 has every command the design needs, so it gets the whole feature.
+A newer Redis replaces three commands with a cheaper or a safer one:
+
+| From | Command         | On Redis 7.4                                                                                                             | With the command                                                         |
+|------|-----------------|--------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------|
+| 8.0  | `HGETEX`        | Each heartbeat, a producer's keepalive reads the status and renews its lease in a watched transaction.                   | One command reads the lease and renews it.                               |
+| 8.6  | `XADD ... IDMP` | A failed event write is not sent again, because a second `XADD` could store the event twice. The task fails.             | Redis stores a write once, so the SDK sends a failed one again.          |
+| 8.10 | `XREAD MAXSIZE` | A live read is bounded only by its count of entries, `stream_replay_page`.                                               | A live read also stops at about 1 MiB, so large entries cannot fill it.  |
+
+Only the middle row changes what an application sees: before Redis 8.6 a
+network fault during `artifact()`, `message()` or `status()` ends the task
+as `FAILED`, unless the producer catches the error. Sends, continuations,
+ends and cancels are transactions that apply once, so they are retried on
+every version.
+
+The keys, the entries and the states are the same on both paths. Processes
+on different paths can therefore share a task, as happens while Redis is
+upgraded.
+
+The SDK does not ask the server which path to take. It sends the newer
+command, and a server that answers with an error gets the Redis 7.4 path
+from then on, until the process restarts. Three things led to this:
+
+- **A version number is not proof.** A fork can report a version whose
+  commands it lacks, and an ACL can forbid a command that the server has.
+  Only the command's own answer covers every case.
+- **A probe can itself be refused.** An ACL can forbid the command that
+  asks, as well as the command asked about.
+- **Only an answer counts.** A timeout or a dropped connection says nothing
+  about the server, so it never changes the path.
+
+The cost is one refused command per process for each row. A transaction is
+the exception to "send it and see": Redis runs the rest of a transaction
+when it refuses one command in it, so a transaction carries `IDMP` only
+after a producer's plain write has succeeded with it.
 
 ---
 
