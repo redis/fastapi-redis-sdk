@@ -678,7 +678,7 @@
   <span class="md-ellipsis">
     
   
-    Redis Streams over SSE
+    Redis Streams
   
 
     
@@ -805,6 +805,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Setup">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#newer-redis-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Newer Redis versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1326,6 +1343,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Setup">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#newer-redis-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Newer Redis versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1581,7 +1615,14 @@ it over SSE and resumes after a disconnect, a reload or on a second device.
 The task never depends on the connection: a disconnect does not stop it. A
 task can be cancelled from any process, and it can pause for the user's input
 and continue.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Depends</span><span class="p">,</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">Request</span>
+<div class="admonition info">
+<p class="admonition-title">Agent SDK examples</p>
+<p>The SDK us compatible with - and supports recipies for integrating with - 
+most of the popular Agent SDKs. </p>
+<p>To read more on this topic be sure to check out the 
+<a href="#agent-sdk-recipes">Agent SDK recipes</a> section.</p>
+</div>
+<p><div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Depends</span><span class="p">,</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">Request</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">FastAPIRedis</span><span class="p">,</span> <span class="n">TaskRequest</span><span class="p">,</span> <span class="n">TasksDep</span><span class="p">,</span> <span class="n">TaskWriter</span><span class="p">,</span> <span class="n">session_expiry</span><span class="p">,</span>
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="p">)</span>
@@ -1589,7 +1630,7 @@ and continue.</p>
 <a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>
 <a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
 <a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span><span class="o">.</span><span class="n">tasks</span><span class="p">()</span>
-<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="n">access</span> <span class="o">=</span> <span class="p">[</span><span class="n">Depends</span><span class="p">(</span><span class="n">require_context_access</span><span class="p">)]</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="n">access</span> <span class="o">=</span> <span class="p">[</span><span class="n">Depends</span><span class="p">(</span><span class="n">require_context_access</span><span class="p">)]</span> <span class="c1"># ¹see below</span>
 <a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>
 <a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>
 <a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">triage</span><span class="p">(</span><span class="n">task</span><span class="p">:</span> <span class="n">TaskWriter</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">TaskRequest</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
@@ -1626,8 +1667,9 @@ and continue.</p>
 <a id="__codelineno-0-43" name="__codelineno-0-43" href="#__codelineno-0-43"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">cancel</span><span class="p">(</span><span class="n">context_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">task_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">tasks</span><span class="p">:</span> <span class="n">TasksDep</span><span class="p">):</span>
 <a id="__codelineno-0-44" name="__codelineno-0-44" href="#__codelineno-0-44"></a>    <span class="k">return</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">cancel</span><span class="p">(</span><span class="n">task_id</span><span class="p">,</span> <span class="n">context_id</span><span class="o">=</span><span class="n">context_id</span><span class="p">)</span>
 </code></pre></div>
-<p><code>require_context_access</code> is your own access check; the SDK has none (see
+¹ <code>require_context_access</code> is your own access check; the SDK has none (see
 <a href="#access">Access</a>). The client sends a message, then reads the task:</p>
+<p>On the client side:
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kd">const</span><span class="w"> </span><span class="nx">TERMINAL</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nb">Set</span><span class="p">([</span><span class="s2">&quot;TASK_STATE_COMPLETED&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;TASK_STATE_FAILED&quot;</span><span class="p">,</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">                          </span><span class="s2">&quot;TASK_STATE_CANCELED&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;TASK_STATE_REJECTED&quot;</span><span class="p">]);</span>
 <a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="kd">const</span><span class="w"> </span><span class="nx">es</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">EventSource</span><span class="p">(</span><span class="sb">`/contexts/</span><span class="si">${</span><span class="nx">ctx</span><span class="si">}</span><span class="sb">/tasks/</span><span class="si">${</span><span class="nx">task</span><span class="si">}</span><span class="sb">/events`</span><span class="p">);</span>
@@ -1640,10 +1682,10 @@ and continue.</p>
 <a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">TERMINAL</span><span class="p">.</span><span class="nx">has</span><span class="p">(</span><span class="nx">s</span><span class="p">))</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">es</span><span class="p">.</span><span class="nx">close</span><span class="p">();</span><span class="w"> </span><span class="nx">showOutcome</span><span class="p">(</span><span class="nx">ev</span><span class="p">.</span><span class="nx">statusUpdate</span><span class="p">.</span><span class="nx">status</span><span class="p">);</span><span class="w"> </span><span class="p">}</span>
 <a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="w">  </span><span class="p">}</span>
 <a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="p">};</span>
-</code></pre></div>
+</code></pre></div></p>
 <hr />
 <h2 id="how-it-works">How it works<a class="headerlink" href="#how-it-works" title="Permanent link">&para;</a></h2>
-<p>Agent tasks build on <a href="../streams/">Redis Streams over SSE</a>. A task is one
+<p>Agent tasks build on <a href="../streams/">Redis Streams</a>. A task is one
 Redis Stream of events plus a small status hash. <code>send()</code> creates both and
 runs your producer outside the request, in the FastAPI process. Readers are
 ordinary stream readers: they only read, on any process of the application.</p>
@@ -1659,8 +1701,12 @@ over, in any process.</p>
 tasks, contexts, task states, messages, parts, artifacts, and status and
 artifact updates. Every event is an A2A <code>StreamResponse</code> in A2A's JSON, so an
 A2A client library can parse it.</p>
-<p>It does not implement A2A's endpoints, Agent Card or push notifications. The
-application keeps its own routes and its own access checks.</p>
+<div class="admonition warning">
+<p class="admonition-title">Important</p>
+<p>The SDK does not implement A2A's endpoints, Agent Card or push
+notifications. The application keeps its own routes and its own access
+checks.</p>
+</div>
 <p>The Python types are Pydantic models with snake_case fields and A2A's
 camelCase JSON, so <code>Message</code> works as a request body and <code>Task</code> as a response.
 Import them from <code>redis_fastapi.a2a</code>; the package root holds the SDK's own
@@ -1716,7 +1762,40 @@ written back as it came; read it from <code>model_extra</code>.</p>
 </code></pre></div>
 <p><code>.tasks()</code> creates the application's one <code>Tasks</code>, which <code>TasksDep</code> returns. It
 enables <code>.streams()</code> too, and every stream setting and limit applies. The
-feature needs Redis 7.4 or later.</p>
+feature needs Redis 7.4 or later, and
+<a href="#newer-redis-versions">a newer Redis adds to it</a>.</p>
+<h3 id="newer-redis-versions">Newer Redis versions<a class="headerlink" href="#newer-redis-versions" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Redis</th>
+<th>What you gain</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8.0</td>
+<td>A task's producer renews its lease with one command, not a transaction.</td>
+</tr>
+<tr>
+<td>8.4</td>
+<td>The incident triage example claims a run with <code>SET ... IFEQ</code> and <code>DELEX ... IFEQ</code>, with no Lua script.</td>
+</tr>
+<tr>
+<td>8.6</td>
+<td>Redis stores a task event once, however often it is sent. The SDK sends a failed write again.</td>
+</tr>
+<tr>
+<td>8.10</td>
+<td>A reader's live read stops at about 1 MiB (see <a href="../streams/#newer-redis-versions">streams</a>).</td>
+</tr>
+</tbody>
+</table>
+<p>You set nothing, and the SDK asks the server nothing. It sends the newer
+command. A server that refuses it gets the older way from then on, until the
+process restarts: an older Redis, an ACL that does not allow the command, or
+a fork that lacks it. That costs an older server one refused command per
+process for each row. A timeout or a dropped connection changes nothing.</p>
 <hr />
 <h2 id="sending-a-message">Sending a message<a class="headerlink" href="#sending-a-message" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">send</span><span class="p">(</span><span class="n">triage</span><span class="p">,</span> <span class="n">message</span><span class="p">,</span> <span class="n">context_id</span><span class="o">=</span><span class="s2">&quot;chat-42&quot;</span><span class="p">)</span>
@@ -1896,55 +1975,27 @@ store.</p>
 <h2 id="reading">Reading<a class="headerlink" href="#reading" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="k">return</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">task_id</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span> <span class="n">deadline</span><span class="o">=</span><span class="n">session_expiry</span><span class="p">(</span><span class="n">request</span><span class="p">))</span>
 </code></pre></div>
-<p><code>tasks.sse()</code> is a stream reader with the task's own end condition. The
-<a href="../streams/#the-cursor">cursor rules</a>, the
-<a href="../streams/#checks-before-the-first-byte">checks before the first byte</a> and
-<a href="../streams/#how-the-response-ends">the ways a response ends</a> are those of
-<code>streams.sse()</code>, with <code>TaskNotFound</code> (<code>404</code>) for a missing task.</p>
-<ul>
-<li>Each frame's <code>data:</code> is one A2A <code>StreamResponse</code>: an object with exactly one
-  of <code>task</code>, <code>message</code>, <code>statusUpdate</code> or <code>artifactUpdate</code>. There is no
-  <code>event:</code> line, as in A2A, so every frame is a <code>message</code> event and the client
-  looks at which key the JSON has.</li>
-<li>Each frame has an <code>id:</code>, which A2A lacks, so <code>EventSource</code> resumes exactly.
-  A2A clients ignore it.</li>
-<li>With no cursor the response <strong>replays the task from its first event</strong>. A2A
-  starts a subscription with one <code>Task</code> snapshot of the current state; here
-  the first frame is the task as it was submitted, and the frames after it
-  bring it up to date.</li>
-<li>The response <strong>ends at a terminal state</strong>. A reconnect after it gets <code>204</code>,
-  which stops <code>EventSource</code> for good.</li>
-<li>The response <strong>stays open at an interrupted state</strong>, so the continuation
-  arrives on the same connection. An A2A client may expect the stream to
-  close there. A client that waits for the close would wait until the
-  connection time limit, so act on the <code>INPUT_REQUIRED</code> or <code>AUTH_REQUIRED</code>
-  update itself, as the quick start does.</li>
-</ul>
+<p><code>tasks.sse()</code> sends the task's events from the first one, and ends when the
+task reaches a terminal state. Each frame's <code>data:</code> is one A2A
+<code>StreamResponse</code>. The response stays open while the task waits for input, so
+the continuation arrives on the same connection.</p>
+<p>The cursor, the status codes and the ways a response ends are those of a
+stream reader: see <a href="../streams/#reading">Reading</a> in the Redis Streams guide.</p>
 <h3 id="reading-without-http">Reading without HTTP<a class="headerlink" href="#reading-without-http" title="Permanent link">&para;</a></h3>
-<p><code>events()</code> is the same read for code that is not an SSE response. It runs
-every check when you await it, so a WebSocket handler can refuse a request
-before it accepts the connection. It returns a <code>TaskEvents</code>, an async
-iterator of parsed <code>StreamResponse</code> objects that ends at a terminal state:</p>
+<p><code>events()</code> is the same read for code that is not an SSE response, such as a
+WebSocket handler:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="n">events</span> <span class="o">=</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">events</span><span class="p">(</span><span class="n">task_id</span><span class="p">)</span>        <span class="c1"># raises TaskNotFound here</span>
 <a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">accept</span><span class="p">()</span>
 <a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="k">async</span> <span class="k">with</span> <span class="n">events</span><span class="p">:</span>
 <a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>    <span class="k">async</span> <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">events</span><span class="p">:</span>
 <a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>        <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">to_json</span><span class="p">())</span>
 </code></pre></div>
-<p><code>async with</code> closes the read at once if you leave the loop early, which frees
-its reader slot. To read a task to its end, a plain loop is enough:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="k">async</span> <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">events</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">task_id</span><span class="p">,</span> <span class="n">stop_at_interrupt</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>    <span class="k">if</span> <span class="n">event</span><span class="o">.</span><span class="n">artifact_update</span><span class="p">:</span>
-<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>        <span class="o">...</span>
-</code></pre></div>
-<p>It takes <code>context_id</code>, <code>after</code> (an entry ID to resume from) and <code>deadline</code>.
-With <code>stop_at_interrupt=True</code> it also ends at the interrupt the task is in:
-the one with no entry after it. A replay passes every earlier interrupt, which
-the task has since left. It holds a reader slot from the <code>await</code> until it
-ends or is closed.</p>
+<p>See <a href="../streams/#reading-without-http">Reading without HTTP</a> in the Redis
+Streams guide, and the <a href="../../api/reference/#tasks">API reference</a> for the
+parameters of <code>events()</code>.</p>
 <hr />
 <h2 id="cancelling">Cancelling<a class="headerlink" href="#cancelling" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">task</span> <span class="o">=</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">cancel</span><span class="p">(</span><span class="n">task_id</span><span class="p">,</span> <span class="n">context_id</span><span class="o">=</span><span class="n">context_id</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">task</span> <span class="o">=</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">cancel</span><span class="p">(</span><span class="n">task_id</span><span class="p">,</span> <span class="n">context_id</span><span class="o">=</span><span class="n">context_id</span><span class="p">)</span>
 </code></pre></div>
 <p><code>cancel()</code> sets the task to <code>CANCELED</code> and returns it. Every reader gets the
 update and stops. The producer stops too: in the same process at once, in
@@ -1963,12 +2014,12 @@ cancels a task.</p>
 state. Each reader finds out by itself: when a <code>SUBMITTED</code> or <code>WORKING</code> task
 adds no entry for <code>task_silence_timeout</code> (a minute by default), the reader
 sends a last update and ends:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="p">{</span><span class="nt">&quot;statusUpdate&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;taskId&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;contextId&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">,</span>
-<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">  </span><span class="nt">&quot;status&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;state&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;TASK_STATE_FAILED&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;timestamp&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">,</span>
-<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="w">             </span><span class="nt">&quot;message&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;messageId&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;lost-&lt;taskId&gt;&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;role&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;ROLE_AGENT&quot;</span><span class="p">,</span>
-<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="w">                         </span><span class="nt">&quot;taskId&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;contextId&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">,</span>
-<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="w">                         </span><span class="nt">&quot;parts&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">&quot;text&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;The agent stopped responding.&quot;</span><span class="p">}]}},</span>
-<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="w">  </span><span class="nt">&quot;metadata&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;redisFastapi&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;lost&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">}}}}</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="p">{</span><span class="nt">&quot;statusUpdate&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;taskId&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;contextId&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">,</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">  </span><span class="nt">&quot;status&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;state&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;TASK_STATE_FAILED&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;timestamp&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">,</span>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="w">             </span><span class="nt">&quot;message&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;messageId&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;lost-&lt;taskId&gt;&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;role&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;ROLE_AGENT&quot;</span><span class="p">,</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="w">                         </span><span class="nt">&quot;taskId&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;contextId&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">,</span>
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="w">                         </span><span class="nt">&quot;parts&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">&quot;text&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;The agent stopped responding.&quot;</span><span class="p">}]}},</span>
+<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="w">  </span><span class="nt">&quot;metadata&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;redisFastapi&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;lost&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">}}}}</span>
 </code></pre></div>
 <ul>
 <li><strong>Long tool calls.</strong> While a producer is quiet, the SDK writes a hidden ping
@@ -1989,7 +2040,7 @@ sends a last update and ends:</p>
 </ul>
 <hr />
 <h2 id="task-status">Task status<a class="headerlink" href="#task-status" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="n">task</span> <span class="o">=</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">get_task</span><span class="p">(</span><span class="n">task_id</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="n">task</span> <span class="o">=</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">get_task</span><span class="p">(</span><span class="n">task_id</span><span class="p">)</span>
 </code></pre></div>
 <p><code>get_task()</code> returns a <code>Task</code> with its <code>id</code>, <code>context_id</code> and <code>status</code>, or
 <code>None</code> when there is no such task. By default it is one <code>HMGET</code>,
@@ -2059,7 +2110,9 @@ grows:</p>
 <li><strong>Duplicated events, on Redis Cluster.</strong> redis-py's Cluster client sends a
   command again after a timeout or a dropped connection. For <code>artifact()</code>,
   <code>message()</code>, <code>status()</code> and your own <code>XADD</code> that can store one event twice,
-  when Redis ran the first write and only its reply was lost.</li>
+  when Redis ran the first write and only its reply was lost. From Redis 8.6
+  the SDK's writes are stored once; your own <code>XADD</code> is not, unless it uses
+  <code>IDMP</code>.</li>
 <li><strong>No retries for the other features, on Redis Cluster.</strong> You can turn that
   retry off with <code>REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS=0</code>, but the setting
   covers the whole process: the cache, the sessions and the rate limiter then
@@ -2097,37 +2150,37 @@ against the same Redis, and route by path:</p>
 services are enough there: <code>streams</code>, and one for everything else.</p>
 <p>The application needs no change. Start the <a href="#agent-tasks">quick start</a> three
 times:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">REDIS_URL</span><span class="o">=</span>redis://redis-cluster:6379
-<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">REDIS_CLUSTER</span><span class="o">=</span><span class="nb">true</span>
-<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>
-<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="c1"># api: defaults</span>
-<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a>uvicorn<span class="w"> </span>main:app<span class="w"> </span>--port<span class="w"> </span><span class="m">8001</span>
-<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a>
-<a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a><span class="c1"># producers: never send a write again</span>
-<a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a><span class="nv">REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS</span><span class="o">=</span><span class="m">0</span><span class="w"> </span>uvicorn<span class="w"> </span>main:app<span class="w"> </span>--port<span class="w"> </span><span class="m">8002</span>
-<a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a>
-<a id="__codelineno-15-10" name="__codelineno-15-10" href="#__codelineno-15-10"></a><span class="c1"># streams: defaults</span>
-<a id="__codelineno-15-11" name="__codelineno-15-11" href="#__codelineno-15-11"></a>uvicorn<span class="w"> </span>main:app<span class="w"> </span>--port<span class="w"> </span><span class="m">8003</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">REDIS_URL</span><span class="o">=</span>redis://redis-cluster:6379
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">REDIS_CLUSTER</span><span class="o">=</span><span class="nb">true</span>
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="c1"># api: defaults</span>
+<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>uvicorn<span class="w"> </span>main:app<span class="w"> </span>--port<span class="w"> </span><span class="m">8001</span>
+<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>
+<a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a><span class="c1"># producers: never send a write again</span>
+<a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a><span class="nv">REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS</span><span class="o">=</span><span class="m">0</span><span class="w"> </span>uvicorn<span class="w"> </span>main:app<span class="w"> </span>--port<span class="w"> </span><span class="m">8002</span>
+<a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a>
+<a id="__codelineno-14-10" name="__codelineno-14-10" href="#__codelineno-14-10"></a><span class="c1"># streams: defaults</span>
+<a id="__codelineno-14-11" name="__codelineno-14-11" href="#__codelineno-14-11"></a>uvicorn<span class="w"> </span>main:app<span class="w"> </span>--port<span class="w"> </span><span class="m">8003</span>
 </code></pre></div>
 <p>Each <code>streams</code> process serves 64 readers by default. For more, set
 <code>REDIS_STREAM_MAX_READERS</code> on that service; its pool
 <a href="../streams/#limits">grows with the reader cap</a>.</p>
 <p>Then route by path, here with nginx:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="k">server</span><span class="w"> </span><span class="p">{</span>
-<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="w">    </span><span class="kn">listen</span><span class="w"> </span><span class="mi">8000</span><span class="p">;</span>
-<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a>
-<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="w">    </span><span class="kn">location</span><span class="w"> </span><span class="p">~</span><span class="w"> </span><span class="sr">^/contexts/[^/]+/messages$</span><span class="w"> </span><span class="p">{</span>
-<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a><span class="w">        </span><span class="kn">proxy_pass</span><span class="w"> </span><span class="s">http://127.0.0.1:8002</span><span class="p">;</span><span class="w">   </span><span class="c1"># producers</span>
-<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a><span class="w">    </span><span class="p">}</span>
-<a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a>
-<a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a><span class="w">    </span><span class="kn">location</span><span class="w"> </span><span class="p">~</span><span class="w"> </span><span class="sr">^/contexts/[^/]+/tasks/[^/]+/events$</span><span class="w"> </span><span class="p">{</span>
-<a id="__codelineno-16-9" name="__codelineno-16-9" href="#__codelineno-16-9"></a><span class="w">        </span><span class="kn">proxy_pass</span><span class="w"> </span><span class="s">http://127.0.0.1:8003</span><span class="p">;</span><span class="w">   </span><span class="c1"># streams</span>
-<a id="__codelineno-16-10" name="__codelineno-16-10" href="#__codelineno-16-10"></a><span class="w">    </span><span class="p">}</span>
-<a id="__codelineno-16-11" name="__codelineno-16-11" href="#__codelineno-16-11"></a>
-<a id="__codelineno-16-12" name="__codelineno-16-12" href="#__codelineno-16-12"></a><span class="w">    </span><span class="kn">location</span><span class="w"> </span><span class="s">/</span><span class="w"> </span><span class="p">{</span>
-<a id="__codelineno-16-13" name="__codelineno-16-13" href="#__codelineno-16-13"></a><span class="w">        </span><span class="kn">proxy_pass</span><span class="w"> </span><span class="s">http://127.0.0.1:8001</span><span class="p">;</span><span class="w">   </span><span class="c1"># api</span>
-<a id="__codelineno-16-14" name="__codelineno-16-14" href="#__codelineno-16-14"></a><span class="w">    </span><span class="p">}</span>
-<a id="__codelineno-16-15" name="__codelineno-16-15" href="#__codelineno-16-15"></a><span class="p">}</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="k">server</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="w">    </span><span class="kn">listen</span><span class="w"> </span><span class="mi">8000</span><span class="p">;</span>
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>
+<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="w">    </span><span class="kn">location</span><span class="w"> </span><span class="p">~</span><span class="w"> </span><span class="sr">^/contexts/[^/]+/messages$</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a><span class="w">        </span><span class="kn">proxy_pass</span><span class="w"> </span><span class="s">http://127.0.0.1:8002</span><span class="p">;</span><span class="w">   </span><span class="c1"># producers</span>
+<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a>
+<a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a><span class="w">    </span><span class="kn">location</span><span class="w"> </span><span class="p">~</span><span class="w"> </span><span class="sr">^/contexts/[^/]+/tasks/[^/]+/events$</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a><span class="w">        </span><span class="kn">proxy_pass</span><span class="w"> </span><span class="s">http://127.0.0.1:8003</span><span class="p">;</span><span class="w">   </span><span class="c1"># streams</span>
+<a id="__codelineno-15-10" name="__codelineno-15-10" href="#__codelineno-15-10"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-15-11" name="__codelineno-15-11" href="#__codelineno-15-11"></a>
+<a id="__codelineno-15-12" name="__codelineno-15-12" href="#__codelineno-15-12"></a><span class="w">    </span><span class="kn">location</span><span class="w"> </span><span class="s">/</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-15-13" name="__codelineno-15-13" href="#__codelineno-15-13"></a><span class="w">        </span><span class="kn">proxy_pass</span><span class="w"> </span><span class="s">http://127.0.0.1:8001</span><span class="p">;</span><span class="w">   </span><span class="c1"># api</span>
+<a id="__codelineno-15-14" name="__codelineno-15-14" href="#__codelineno-15-14"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-15-15" name="__codelineno-15-15" href="#__codelineno-15-15"></a><span class="p">}</span>
 </code></pre></div>
 <p>No sticky routing is needed: readers, producers and cancels share only Redis.
 <code>cancel()</code> and <code>get_task()</code> stay in the <code>api</code> service, since both are safe to
@@ -2162,12 +2215,13 @@ chat A cannot reach chat B's task under chat A's URL.</p>
 <p>A process that only serves task readers runs no write command. On top of the
 <a href="../streams/#redis-permissions">stream reader's commands</a> it needs two more
 for <code>sse()</code> and <code>events()</code>, and one more for <code>get_task()</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>+xread +xrange +xinfo|stream +type +multi +exec
-<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>+hget +exists
-<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>+hmget
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>+xread +xrange +xinfo|stream +type +multi +exec
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>+hget +exists
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a>+hmget
 </code></pre></div>
 <p>A process that calls <code>send()</code> or <code>cancel()</code>, or runs producers, writes: give
-it full command rights on the SDK's keys. It runs no Lua script: its state
+it full command rights on the SDK's keys. An ACL without <code>+hgetex</code> costs
+nothing but the <a href="#newer-redis-versions">newer command</a>. It runs no Lua script: its state
 changes are <code>WATCH</code>, <code>MULTI</code> and <code>EXEC</code> transactions.</p>
 <hr />
 <h2 id="agent-sdk-recipes">Agent SDK recipes<a class="headerlink" href="#agent-sdk-recipes" title="Permanent link">&para;</a></h2>
@@ -2269,17 +2323,19 @@ the task exceptions, and itself a <code>StreamError</code>.</p>
 <hr />
 <h2 id="limits-and-limitations">Limits and limitations<a class="headerlink" href="#limits-and-limitations" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>No write retry.</strong> The SDK does not repeat a failed <code>artifact()</code>,
-  <code>message()</code> or <code>status()</code>, because a second write could store the event
-  twice. Unless the producer catches the error, the task fails. Sends,
-  interrupts, ends and cancels are retried: each applies once.</li>
+<li><strong>No write retry before Redis 8.6.</strong> The SDK does not repeat a failed
+  <code>artifact()</code>, <code>message()</code> or <code>status()</code>, because a second write could store
+  the event twice. Unless the producer catches the error, the task fails.
+  From Redis 8.6 the SDK sends the write again, and Redis stores it once.
+  Sends, interrupts, ends and cancels are retried on every version: each
+  applies once.</li>
 <li><strong>A write is not checked against the task's state.</strong> It lands after a
   cancel from another process, for up to one heartbeat, and no reader sees
   it. A producer whose last status change lost its reply, and which a
   continuation then replaced, could also write once more into the continued
   task before its keepalive stops it; readers would see that event.</li>
-<li><strong>Redis Cluster can store an event twice.</strong> redis-py's Cluster client sends
-  a command again by itself, below the SDK. Set
+<li><strong>Redis Cluster can store an event twice, before Redis 8.6.</strong> redis-py's
+  Cluster client sends a command again by itself, below the SDK. Set
   <code>REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS=0</code> in the process that writes; see
   <a href="#deploying-as-separate-services">Deploying as separate services</a>.</li>
 <li><strong>Producers run in the FastAPI application.</strong> A producer dies with its
@@ -2298,10 +2354,12 @@ the task exceptions, and itself a <code>StreamError</code>.</p>
 <h2 id="redis-keys">Redis keys<a class="headerlink" href="#redis-keys" title="Permanent link">&para;</a></h2>
 <p>Every key uses the SDK's <code>prefix</code> setting (<code>REDIS_PREFIX</code>, default
 <code>rf</code>):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>&lt;prefix&gt;:a2a:{&lt;contextId&gt;}:task:&lt;taskId&gt;          Stream   the task&#39;s events, and hidden pings
-<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>&lt;prefix&gt;:a2a:{&lt;contextId&gt;}:task:&lt;taskId&gt;:status   Hash     state, status (JSON), owner, alive
-<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>&lt;prefix&gt;:a2a:{&lt;contextId&gt;}:msg:&lt;messageId&gt;        String   the task and send that took this messageId
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>&lt;prefix&gt;:t:{&lt;contextId&gt;}:t:&lt;taskId&gt;     Stream   the task&#39;s events, and hidden pings
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>&lt;prefix&gt;:t:{&lt;contextId&gt;}:t:&lt;taskId&gt;:s   Hash     state, status (JSON), owner, alive
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>&lt;prefix&gt;:t:{&lt;contextId&gt;}:m:&lt;messageId&gt;  String   the task and send that took this messageId
 </code></pre></div>
+<p>Every key of a context begins with <code>&lt;prefix&gt;:t:{&lt;contextId&gt;}:</code>, so the
+pattern <code>&lt;prefix&gt;:t:{&lt;contextId&gt;}:*</code> finds them all.</p>
 <p>The stream and the status hash expire together. <code>alive</code> is the producer's
 lease: a field with a TTL of its own, present only while a producer works
 (see <a href="#producers-that-stop">Producers that stop</a>). The task ID begins with the
@@ -2374,7 +2432,7 @@ often a producer checks for a cancel.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 30, 2026 19:21:55 UTC">November 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 16:24:09 UTC">December 11, 2026</span>
   </span>
 
     

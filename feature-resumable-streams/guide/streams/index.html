@@ -29,7 +29,7 @@
     
     
       
-        <title>Redis Streams over SSE - FastAPI Redis</title>
+        <title>Redis Streams - FastAPI Redis</title>
       
     
     
@@ -82,7 +82,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#redis-streams-over-sse" class="md-skip">
+        <a href="#redis-streams" class="md-skip">
           Skip to content
         </a>
       
@@ -119,7 +119,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Redis Streams over SSE
+              Redis Streams
             
           </span>
         </div>
@@ -687,7 +687,7 @@
   <span class="md-ellipsis">
     
   
-    Redis Streams over SSE
+    Redis Streams
   
 
     
@@ -705,7 +705,7 @@
   <span class="md-ellipsis">
     
   
-    Redis Streams over SSE
+    Redis Streams
   
 
     
@@ -738,6 +738,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Setup">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#newer-redis-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Newer Redis versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -831,22 +848,22 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#reading-without-http" class="md-nav__link">
+  <a href="#advanced-usage" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Reading without HTTP
+        Advanced usage
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Reading without HTTP">
+    <nav class="md-nav" aria-label="Advanced usage">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#your-own-events" class="md-nav__link">
+  <a href="#using-your-own-events" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Your own events
+        Using your own events
       
     </span>
   </a>
@@ -859,15 +876,15 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#writing" class="md-nav__link">
+  <a href="#producing-events" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Writing
+        Producing events
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Writing">
+    <nav class="md-nav" aria-label="Producing events">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -875,6 +892,56 @@
     <span class="md-ellipsis">
       
         Keys
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#recipe-a-live-activity-feed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Recipe: a live activity feed
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Recipe: a live activity feed">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-producer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The producer
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-route" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The route
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-dashboard" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The dashboard
       
     </span>
   </a>
@@ -1260,6 +1327,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Setup">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#newer-redis-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Newer Redis versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1352,22 +1436,22 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#reading-without-http" class="md-nav__link">
+  <a href="#advanced-usage" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Reading without HTTP
+        Advanced usage
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Reading without HTTP">
+    <nav class="md-nav" aria-label="Advanced usage">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#your-own-events" class="md-nav__link">
+  <a href="#using-your-own-events" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Your own events
+        Using your own events
       
     </span>
   </a>
@@ -1380,15 +1464,15 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#writing" class="md-nav__link">
+  <a href="#producing-events" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Writing
+        Producing events
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Writing">
+    <nav class="md-nav" aria-label="Producing events">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -1396,6 +1480,56 @@
     <span class="md-ellipsis">
       
         Keys
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#recipe-a-live-activity-feed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Recipe: a live activity feed
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Recipe: a live activity feed">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-producer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The producer
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-route" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The route
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-dashboard" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The dashboard
       
     </span>
   </a>
@@ -1521,7 +1655,7 @@
   
 
 
-<h1 id="redis-streams-over-sse">Redis Streams over SSE<a class="headerlink" href="#redis-streams-over-sse" title="Permanent link">&para;</a></h1>
+<h1 id="redis-streams">Redis Streams<a class="headerlink" href="#redis-streams" title="Permanent link">&para;</a></h1>
 <p>The SDK serves any Redis Stream as a Server-Sent Events (SSE) response. Each
 event carries its entry ID, so a client that loses its connection resumes
 after the last entry it saw, with no repeat. Anything that runs <code>XADD</code> is a
@@ -1549,13 +1683,16 @@ entries, and each user reads their own stream:</p>
 <p><code>require_self</code> is your own access check; the SDK has none (see
 <a href="#access">Access</a>). An <code>EventSource</code> on the route is all a client needs: it
 reconnects by itself and sends the last entry ID.</p>
-<p>To stream an agent's output with states, a cancel and a pause for input, see
-<a href="../tasks/">Agent tasks</a>, which builds on this feature.</p>
 <p>The entry ID is the cursor: it goes out as the SSE <code>id:</code>, and the client
 sends it back in <code>Last-Event-ID</code> when it reconnects. The response sends the
 entries after the cursor and then waits for new ones, in one <code>XREAD</code> loop.
 Readers only read. The SDK assumes no field layout, never trims a stream, and
 knows no end of a stream unless you name one.</p>
+<div class="admonition info">
+<p class="admonition-title">Agent tasks</p>
+<p>To stream an agent's output with states, a cancel and a pause for input,
+see <a href="../tasks/">Agent tasks</a>, which builds on this feature.</p>
+</div>
 <hr />
 <h2 id="setup">Setup<a class="headerlink" href="#setup" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span>
@@ -1566,6 +1703,14 @@ codes. It refuses settings that cannot work (see <a href="#settings">Settings</a
 <p>The feature works on every server the SDK supports: Redis 7.4 or later,
 standalone, Cluster or Sentinel. The reader accepts RESP2 and RESP3 replies,
 decoded or binary.</p>
+<h3 id="newer-redis-versions">Newer Redis versions<a class="headerlink" href="#newer-redis-versions" title="Permanent link">&para;</a></h3>
+<p>From Redis 8.10 a live read stops at about 1 MiB, so a page of large entries
+does not fill a reader's memory.</p>
+<p>You set nothing, and the SDK asks the server nothing. It sends the newer
+command. A server that refuses it gets the older way from then on, until the
+process restarts: an older Redis, an ACL that does not allow the command, or
+a fork that lacks it. That costs an older server one refused command per
+process. A timeout or a dropped connection changes nothing.</p>
 <hr />
 <h2 id="reading">Reading<a class="headerlink" href="#reading" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">)</span>
@@ -1759,15 +1904,58 @@ waits for each reader, up to <code>stream_max_connection_duration</code>, unless
 <code>--timeout-graceful-shutdown N</code>.</p>
 <hr />
 <h2 id="entries-to-events">Entries to events<a class="headerlink" href="#entries-to-events" title="Permanent link">&para;</a></h2>
-<p><code>format</code> returns the <code>data</code> and the <code>event</code> of a frame. The SDK always sets
-<code>id:</code> to the entry ID, because resume depends on it.</p>
-<p>The default <code>format</code> reads two fields, <code>data</code> and <code>event</code>:</p>
+<p>One message has three names, depending on the place it passes through:</p>
 <ul>
-<li>An entry with a <code>data</code> field sends that field, under the name in its <code>event</code>
-  field if it has one.</li>
-<li>Any other entry sends all its fields as one JSON object, with no event name.</li>
+<li>An <strong>entry</strong> is what is stored in Redis streams: an ID and fields associated with it.</li>
+<li>A <strong>frame</strong> is what the response sends over SSE: a few lines of text ending with a blank line.</li>
+<li>An <strong>event</strong> is what the client's code receives: an event name, which selects the listener, and the message data.</li>
 </ul>
-<p>So <code>XADD key * event delta data '{"text":"hi"}'</code> becomes:</p>
+<p>Each line of a frame does one job:</p>
+<table>
+<thead>
+<tr>
+<th>Line</th>
+<th>Set by</th>
+<th>What the client does with it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id:</code></td>
+<td>The SDK, to the entry ID</td>
+<td>(optional) Stores it, and sends it back as <code>Last-Event-ID</code> if it reconnects.</td>
+</tr>
+<tr>
+<td><code>event:</code></td>
+<td><code>format</code></td>
+<td>(optional) Runs the listener for that name. With no name, the event goes to <code>onmessage</code>.</td>
+</tr>
+<tr>
+<td><code>data:</code></td>
+<td><code>format</code></td>
+<td>Gives it to the listener as <code>e.data</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>A frame with <code>data:</code> alone is a valid event, but the client loses two things:</p>
+<ul>
+<li><strong>Resume.</strong> <code>EventSource</code> takes its cursor from the <code>id:</code> line and from
+  nowhere else. Without that line it reconnects with no <code>Last-Event-ID</code>, and
+  the response begins at <code>start</code> again: the client gets the whole stream a
+  second time, or misses the entries added while it was away. An ID inside
+  the data does not help, because <code>EventSource</code> does not read the data.</li>
+<li><strong>Dispatch.</strong> Without <code>event:</code>, every event reaches one handler, which must
+  parse the data to learn what kind of event it is. With a name, each kind
+  has its own listener, and a client ignores the kinds it has no listener
+  for. You can then add a kind of event and old clients keep working.</li>
+</ul>
+<div class="admonition info">
+<p class="admonition-title">Not always one to one</p>
+<p>The three names are not always one to one. An entry that <code>format</code> skips
+becomes no event, and a frame can carry an <code>id:</code> with no event (see
+<a href="#id-only-frames">Id-only frames</a>).</p>
+</div>
+<p>In practise <code>XADD key * event delta data '{"text":"hi"}'</code> becomes the following frame:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>id: 1731330000000-0
 <a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>event: delta
 <a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>data: {&quot;text&quot;:&quot;hi&quot;}
@@ -1814,9 +2002,14 @@ the oldest entry. A client that falls behind while connected skips what was
 trimmed in the meantime.</p>
 <p>An application whose clients must not skip an entry does not trim.</p>
 <hr />
-<h2 id="reading-without-http">Reading without HTTP<a class="headerlink" href="#reading-without-http" title="Permanent link">&para;</a></h2>
-<p><code>read()</code> is the same read for code that is not an SSE response. It runs every
-check when you await it, so a WebSocket handler can refuse a bad request
+<h2 id="advanced-usage">Advanced usage<a class="headerlink" href="#advanced-usage" title="Permanent link">&para;</a></h2>
+<p>The <code>sse()</code> method does two things:
+- reads from Redis the contents of the stream, also available as a separate step via <code>read()</code>
+- responds with a frame in the SSE stream, also available as a separate step via <code>respond()</code></p>
+<p>This is very convenient when you want to express something that <code>sse()</code> cant, like - for 
+instance - attaching the stream to a web socket; or skip some events; or send more events than
+the ones received; etc.</p>
+<p><code>read()</code> runs every check when you await it, so a WebSocket handler can refuse a bad request
 before it accepts the connection. It returns a <code>StreamSubscription</code>, an async
 iterator of <code>StreamEntry</code>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">WebSocket</span>
@@ -1867,7 +2060,7 @@ live, then <code>"until"</code>, <code>"deadline"</code> or <code>"closed"</code
 <p>A subscription holds a reader slot until it ends or is closed, so it counts
 toward <code>stream_max_readers</code>. Close one you leave early, with <code>async with</code> or
 <code>aclose()</code>.</p>
-<h3 id="your-own-events">Your own events<a class="headerlink" href="#your-own-events" title="Permanent link">&para;</a></h3>
+<h3 id="using-your-own-events">Using your own events<a class="headerlink" href="#using-your-own-events" title="Permanent link">&para;</a></h3>
 <p><code>sse()</code> is <code>read()</code> plus <code>respond()</code>. When you need an end condition or an
 event that <code>sse()</code> does not have, iterate the subscription yourself and pass
 the result to <code>respond()</code>. This response ends a job's progress stream after
@@ -1928,9 +2121,9 @@ with no <code>id</code>, such as <code>idle</code> above, leaves the client's cu
 When your iterator ends, the response ends, and the client reconnects unless
 it closes on your last event.</p>
 <hr />
-<h2 id="writing">Writing<a class="headerlink" href="#writing" title="Permanent link">&para;</a></h2>
+<h2 id="producing-events">Producing events<a class="headerlink" href="#producing-events" title="Permanent link">&para;</a></h2>
 <p>The SDK does not write to a stream. A producer is anything that runs <code>XADD</code>:
-a worker in another process or language, or this application with its Redis
+a worker in another process or language, or the same application using its Redis
 client:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncRedisDep</span>
 <a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>
@@ -1970,6 +2163,103 @@ other keys:</p>
 parameter is safe. A part cannot hold <code>:</code>, so different parts never join into
 the same key, and it cannot hold braces, so it cannot set a Cluster hash tag.</p>
 <hr />
+<h2 id="recipe-a-live-activity-feed">Recipe: a live activity feed<a class="headerlink" href="#recipe-a-live-activity-feed" title="Permanent link">&para;</a></h2>
+<p>An operations dashboard shows what a shop's API does as it happens: an order
+is created, paid, shipped. Routes and background workers write one entry for
+each event to one stream, and the dashboard follows that stream.</p>
+<h3 id="the-producer">The producer<a class="headerlink" href="#the-producer" title="Permanent link">&para;</a></h3>
+<p>One function writes every entry, so every writer uses the same fields and the
+same bound:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">Redis</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="n">FEED_MAX_ENTRIES</span> <span class="o">=</span> <span class="mi">10_000</span>
+<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a>
+<a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a>
+<a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">record</span><span class="p">(</span><span class="n">redis</span><span class="p">:</span> <span class="n">Redis</span><span class="p">,</span> <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">event</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">payload</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a>    <span class="k">await</span> <span class="n">redis</span><span class="o">.</span><span class="n">xadd</span><span class="p">(</span>
+<a id="__codelineno-12-10" name="__codelineno-12-10" href="#__codelineno-12-10"></a>        <span class="n">key</span><span class="p">,</span>
+<a id="__codelineno-12-11" name="__codelineno-12-11" href="#__codelineno-12-11"></a>        <span class="p">{</span><span class="s2">&quot;event&quot;</span><span class="p">:</span> <span class="n">event</span><span class="p">,</span> <span class="s2">&quot;data&quot;</span><span class="p">:</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">payload</span><span class="p">)},</span>
+<a id="__codelineno-12-12" name="__codelineno-12-12" href="#__codelineno-12-12"></a>        <span class="n">maxlen</span><span class="o">=</span><span class="n">FEED_MAX_ENTRIES</span><span class="p">,</span> <span class="n">approximate</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-12-13" name="__codelineno-12-13" href="#__codelineno-12-13"></a>    <span class="p">)</span>
+</code></pre></div>
+<ul>
+<li>The <code>event</code> and <code>data</code> fields are the layout that the default <code>format</code>
+  reads, so the route below needs no <code>format</code> of its own.</li>
+<li><code>maxlen</code> bounds the stream's memory. With <code>approximate=True</code> Redis trims
+  whole blocks of entries, which is cheap, and keeps a few more than the
+  bound.</li>
+<li>Redis sets the entry ID from its own clock, so each event has a timestamp
+  that all writers agree on. The payload needs no time of its own.</li>
+</ul>
+<p>A route records the event after its own work is done:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncRedisDep</span><span class="p">,</span> <span class="n">FastAPIRedis</span><span class="p">,</span> <span class="n">StreamsDep</span>
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>
+<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span>
+<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a>
+<a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a>
+<a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">&quot;/orders&quot;</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="mi">201</span><span class="p">)</span>
+<a id="__codelineno-13-9" name="__codelineno-13-9" href="#__codelineno-13-9"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_order</span><span class="p">(</span><span class="n">body</span><span class="p">:</span> <span class="n">NewOrder</span><span class="p">,</span> <span class="n">redis</span><span class="p">:</span> <span class="n">AsyncRedisDep</span><span class="p">,</span> <span class="n">streams</span><span class="p">:</span> <span class="n">StreamsDep</span><span class="p">):</span>
+<a id="__codelineno-13-10" name="__codelineno-13-10" href="#__codelineno-13-10"></a>    <span class="n">order</span> <span class="o">=</span> <span class="k">await</span> <span class="n">save_order</span><span class="p">(</span><span class="n">body</span><span class="p">)</span>  <span class="c1"># your database write, committed</span>
+<a id="__codelineno-13-11" name="__codelineno-13-11" href="#__codelineno-13-11"></a>    <span class="k">await</span> <span class="n">record</span><span class="p">(</span>
+<a id="__codelineno-13-12" name="__codelineno-13-12" href="#__codelineno-13-12"></a>        <span class="n">redis</span><span class="p">,</span> <span class="n">streams</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="s2">&quot;activity&quot;</span><span class="p">,</span> <span class="s2">&quot;orders&quot;</span><span class="p">),</span> <span class="s2">&quot;order.created&quot;</span><span class="p">,</span>
+<a id="__codelineno-13-13" name="__codelineno-13-13" href="#__codelineno-13-13"></a>        <span class="p">{</span><span class="s2">&quot;order_id&quot;</span><span class="p">:</span> <span class="n">order</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="s2">&quot;total&quot;</span><span class="p">:</span> <span class="n">order</span><span class="o">.</span><span class="n">total</span><span class="p">},</span>
+<a id="__codelineno-13-14" name="__codelineno-13-14" href="#__codelineno-13-14"></a>    <span class="p">)</span>
+<a id="__codelineno-13-15" name="__codelineno-13-15" href="#__codelineno-13-15"></a>    <span class="k">return</span> <span class="n">order</span>
+</code></pre></div>
+<p>Write the entry after the database commit, so the feed never shows an order
+that was rolled back. As written, a Redis failure fails the request. If the
+feed matters less than the order, catch <code>redis.RedisError</code> around <code>record()</code>
+and log it.</p>
+<p>A worker in another process has no <code>StreamsDep</code>. It uses its own client and
+the same key as a literal:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="n">redis</span> <span class="o">=</span> <span class="n">Redis</span><span class="o">.</span><span class="n">from_url</span><span class="p">(</span><span class="n">REDIS_URL</span><span class="p">)</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="k">await</span> <span class="n">record</span><span class="p">(</span>
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a>    <span class="n">redis</span><span class="p">,</span> <span class="s2">&quot;rf:x:activity:orders&quot;</span><span class="p">,</span> <span class="s2">&quot;order.shipped&quot;</span><span class="p">,</span>
+<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>    <span class="p">{</span><span class="s2">&quot;order_id&quot;</span><span class="p">:</span> <span class="n">order_id</span><span class="p">,</span> <span class="s2">&quot;carrier&quot;</span><span class="p">:</span> <span class="s2">&quot;dhl&quot;</span><span class="p">},</span>
+<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a><span class="p">)</span>
+</code></pre></div>
+<p>Use one stream for the feed, not one per event type: a reader follows one
+key, and one stream keeps the events in order.</p>
+<h3 id="the-route">The route<a class="headerlink" href="#the-route" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Depends</span><span class="p">,</span> <span class="n">Request</span>
+<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>
+<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;/admin/activity/orders&quot;</span><span class="p">,</span> <span class="n">dependencies</span><span class="o">=</span><span class="p">[</span><span class="n">Depends</span><span class="p">(</span><span class="n">require_admin</span><span class="p">)])</span>
+<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">order_activity</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">streams</span><span class="p">:</span> <span class="n">StreamsDep</span><span class="p">):</span>
+<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a>    <span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span>
+<a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a>        <span class="n">streams</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="s2">&quot;activity&quot;</span><span class="p">,</span> <span class="s2">&quot;orders&quot;</span><span class="p">),</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span>
+<a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a>        <span class="n">start</span><span class="o">=</span><span class="s2">&quot;last&quot;</span><span class="p">,</span> <span class="n">if_missing</span><span class="o">=</span><span class="s2">&quot;wait&quot;</span><span class="p">,</span>
+<a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a>    <span class="p">)</span>
+</code></pre></div>
+<p><code>require_admin</code> is your own access check. <code>if_missing="wait"</code> lets the
+dashboard connect before the first order: the key does not exist until the
+first <code>XADD</code>. The feed has no last entry, so the route passes no <code>until</code>.</p>
+<h3 id="the-dashboard">The dashboard<a class="headerlink" href="#the-dashboard" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="kd">const</span><span class="w"> </span><span class="nx">since</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="sb">`</span><span class="si">${</span><span class="nb">Date</span><span class="p">.</span><span class="nx">now</span><span class="p">()</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mf">15</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">60</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">1000</span><span class="si">}</span><span class="sb">-0`</span><span class="p">;</span>
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="kd">const</span><span class="w"> </span><span class="nx">feed</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">EventSource</span><span class="p">(</span><span class="sb">`/admin/activity/orders?after=</span><span class="si">${</span><span class="nx">since</span><span class="si">}</span><span class="sb">`</span><span class="p">);</span>
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a>
+<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kd">const</span><span class="w"> </span><span class="nx">name</span><span class="w"> </span><span class="k">of</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;order.created&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;order.paid&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;order.shipped&quot;</span><span class="p">])</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a><span class="w">  </span><span class="nx">feed</span><span class="p">.</span><span class="nx">addEventListener</span><span class="p">(</span><span class="nx">name</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="nx">e</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a><span class="w">    </span><span class="kd">const</span><span class="w"> </span><span class="nx">at</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nb">Date</span><span class="p">(</span><span class="nb">Number</span><span class="p">(</span><span class="nx">e</span><span class="p">.</span><span class="nx">lastEventId</span><span class="p">.</span><span class="nx">split</span><span class="p">(</span><span class="s2">&quot;-&quot;</span><span class="p">)[</span><span class="mf">0</span><span class="p">]));</span>
+<a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a><span class="w">    </span><span class="nx">addRow</span><span class="p">(</span><span class="nx">name</span><span class="p">,</span><span class="w"> </span><span class="nx">at</span><span class="p">,</span><span class="w"> </span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">e</span><span class="p">.</span><span class="nx">data</span><span class="p">));</span>
+<a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a><span class="w">  </span><span class="p">});</span>
+<a id="__codelineno-16-9" name="__codelineno-16-9" href="#__codelineno-16-9"></a><span class="p">}</span>
+</code></pre></div>
+<p>An entry ID begins with a time in milliseconds, so the page can build a
+cursor from a time. <code>?after=</code> with the time of 15 minutes ago sends the last
+15 minutes of the feed and then follows it. Without <code>?after=</code>, <code>start="last"</code>
+sends only the events that come after the page connects. The same time gives
+each row its timestamp.</p>
+<p>When the connection drops, <code>EventSource</code> reconnects with the ID of the last
+event it received, and the feed continues from there. A dashboard that was
+away for longer than the stream holds continues from the oldest entry (see
+<a href="#trimmed-history">Trimmed history</a>).</p>
+<hr />
 <h2 id="access">Access<a class="headerlink" href="#access" title="Permanent link">&para;</a></h2>
 <p>The SDK does not decide who may read a stream. Your FastAPI dependency checks
 access first, as for any other route. The key is not a credential: build it
@@ -1977,9 +2267,9 @@ from the object your dependency authorized.</p>
 <h3 id="ending-a-connection-with-the-credential">Ending a connection with the credential<a class="headerlink" href="#ending-a-connection-with-the-credential" title="Permanent link">&para;</a></h3>
 <p>Your access check runs once, when the connection opens. To end an open
 response when the credential does, pass its deadline:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">session_expiry</span>
-<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>
-<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span> <span class="n">deadline</span><span class="o">=</span><span class="n">session_expiry</span><span class="p">(</span><span class="n">request</span><span class="p">))</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">session_expiry</span>
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="k">return</span> <span class="k">await</span> <span class="n">streams</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span> <span class="n">deadline</span><span class="o">=</span><span class="n">session_expiry</span><span class="p">(</span><span class="n">request</span><span class="p">))</span>
 </code></pre></div>
 <p><code>session_expiry()</code> returns the absolute deadline of the SDK
 <a href="../sessions/">session</a>, or <code>None</code> when there is none. With other credentials,
@@ -1991,7 +2281,7 @@ credential, so a revoked session keeps reading for at most that long.</p>
 <h3 id="redis-permissions">Redis permissions<a class="headerlink" href="#redis-permissions" title="Permanent link">&para;</a></h3>
 <p>A reader runs no write command. The smallest ACL for a process that only
 serves readers is:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>+xread +xrange +xinfo|stream +type +multi +exec
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>+xread +xrange +xinfo|stream +type +multi +exec
 </code></pre></div>
 <p>A process that also writes needs the commands it writes with, such as
 <code>+xadd</code>. On Redis Cluster the client asks the server for its layout and its
@@ -2016,10 +2306,10 @@ uses <code>StreamsDep</code> without <code>.streams()</code>. The body of an err
 reconnects.</p>
 <hr />
 <h2 id="the-client-side">The client side<a class="headerlink" href="#the-client-side" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="kd">const</span><span class="w"> </span><span class="nx">events</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">EventSource</span><span class="p">(</span><span class="sb">`/users/</span><span class="si">${</span><span class="nx">userId</span><span class="si">}</span><span class="sb">/notifications`</span><span class="p">);</span>
-<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>
-<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="nx">events</span><span class="p">.</span><span class="nx">addEventListener</span><span class="p">(</span><span class="s2">&quot;mention&quot;</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="nx">e</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">show</span><span class="p">(</span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">e</span><span class="p">.</span><span class="nx">data</span><span class="p">)));</span>
-<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="nx">events</span><span class="p">.</span><span class="nx">onmessage</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="nx">e</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">show</span><span class="p">(</span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">e</span><span class="p">.</span><span class="nx">data</span><span class="p">));</span><span class="w">   </span><span class="c1">// entries with no event name</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="kd">const</span><span class="w"> </span><span class="nx">events</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">EventSource</span><span class="p">(</span><span class="sb">`/users/</span><span class="si">${</span><span class="nx">userId</span><span class="si">}</span><span class="sb">/notifications`</span><span class="p">);</span>
+<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>
+<a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a><span class="nx">events</span><span class="p">.</span><span class="nx">addEventListener</span><span class="p">(</span><span class="s2">&quot;mention&quot;</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="nx">e</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">show</span><span class="p">(</span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">e</span><span class="p">.</span><span class="nx">data</span><span class="p">)));</span>
+<a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a><span class="nx">events</span><span class="p">.</span><span class="nx">onmessage</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="nx">e</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">show</span><span class="p">(</span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">e</span><span class="p">.</span><span class="nx">data</span><span class="p">));</span><span class="w">   </span><span class="c1">// entries with no event name</span>
 </code></pre></div>
 <ul>
 <li><code>EventSource</code> reconnects by itself after a close and sends
@@ -2079,8 +2369,11 @@ reconnects.</p>
   entries the old primary had acknowledged. A reader whose cursor is past the
   loss gets <code>409</code> until the stream grows past it. On a <code>409</code>, drop the cursor
   and load the state again.</li>
+<li><strong>Large entries.</strong> A replay page holds up to <code>stream_replay_page</code> entries
+  of any size. From Redis 8.10 a live read also stops at about 1 MiB, plus
+  the entry that crosses it; the first page of a connection does not.</li>
 <li><strong>Memory.</strong> The SDK sets no length and no expiry on your streams. Bound them
-  with <code>maxlen</code> and <code>ttl</code>, or in your own producer.</li>
+  in your producer (see <a href="#writing">Writing</a>).</li>
 <li><strong>One stream per reader.</strong> A reader follows one key. There are no consumer
   groups: each client holds its own cursor.</li>
 </ul>
@@ -2169,7 +2462,7 @@ entry data becomes a label.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 30, 2026 19:21:55 UTC">November 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 16:24:09 UTC">December 11, 2026</span>
   </span>
 
     
