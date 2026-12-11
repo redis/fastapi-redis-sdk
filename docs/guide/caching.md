@@ -390,6 +390,8 @@ monkey-patching:
 
 ```python
 import fakeredis.aioredis
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
 from redis_fastapi import FastAPIRedis, cache, get_async_redis
 
 app = FastAPI()
@@ -741,7 +743,12 @@ Both patterns can coexist in the same application:
 ```python
 from fastapi import Depends, FastAPI
 from redis_fastapi import (
-  Redis, cache, cache_evict, cache_put, default_key_builder, CacheBackendDep,
+    CacheBackendDep,
+    FastAPIRedis,
+    cache,
+    cache_evict,
+    cache_put,
+    default_key_builder,
 )
 
 app = FastAPI()
