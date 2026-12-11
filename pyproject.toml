@@ -28,8 +28,8 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "redis>=6.0.0",
-    "fastapi>=0.115.0",
+    "redis>=7.2.0",
+    "fastapi>=0.134.0",
     # 2.7.0 for the NoDecode annotation, which config.py needs to accept a
     # comma-separated REDIS_SESSION_PRINCIPAL_KEYS.
     "pydantic-settings>=2.7.0",
@@ -117,6 +117,13 @@ docs = [
 [tool.pytest.ini_options]
 minversion = "9.0"
 testpaths = ["tests"]
+# pytest's defaults, and tests/examples: the tests that run the apps in
+# examples/ need packages this project does not depend on.  Only
+# `nox -s examples`, which names the directory, collects them.
+norecursedirs = [
+    "*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv", "{arch}",
+    "examples",
+]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]

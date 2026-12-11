@@ -11,6 +11,8 @@ FastAPIRedis(app).lifespan()                    # connection pools only
 FastAPIRedis(app).lifespan().caching()          # + DI caching support
 FastAPIRedis(app).lifespan().rate_limiting()    # + DI rate limiting support
 FastAPIRedis(app).lifespan().sessions()         # + server-side sessions
+FastAPIRedis(app).lifespan().streams()          # + Redis Streams
+FastAPIRedis(app).lifespan().streams().tasks()  # + agent tasks
 ```
 
 Or compose the lifespan directly:
@@ -616,3 +618,246 @@ A failed **read** yields an empty session unless `session_fail_closed` is set.
 A failed **write** always raises. A failed search always raises, because
 there the store is the answer: a `count_for_subject` that returned `0` would
 let every sign-in past a cap on concurrent sessions.
+
+---
+
+## Stream dependencies
+
+### `StreamsDep`
+
+```python
+from redis_fastapi import StreamsDep
+
+@app.get("/jobs/{job_id}/progress")
+async def progress(job_id: str, request: Request, streams: StreamsDep):
+    return await streams.sse(streams.key("job", job_id), request=request)
+```
+
+`Annotated[RedisStreams, Depends(get_streams)]`. Requires `.streams()`.
+
+### `get_streams()`
+
+Returns the application's one `RedisStreams`, the instance `.streams()`
+created. Unlike `get_cache_backend()` it does not build an object per request:
+the instance holds the live reader count for the whole process. Raises
+`StreamConfigurationError` when streams are not set up. It works in an HTTP
+route and in a WebSocket route.
+
+### `TasksDep` / `get_tasks()`
+
+`Annotated[Tasks, Depends(get_tasks)]`. Returns the application's one `Tasks`,
+which holds the producers this process runs. Requires `.tasks()`; raises
+`StreamConfigurationError` without it.
+
+---
+
+## Stream setup
+
+### `add_redis_streams()` / `FastAPIRedis.streams()`
+
+```python
+FastAPIRedis(app).lifespan().streams()
+# or, without the builder:
+streams = add_redis_streams(app)
+```
+
+Creates the application's `RedisStreams` and registers one handler for
+`StreamError` that turns stream and task errors into status codes. A
+`StreamError` handler the application set first is kept, and one it sets for a
+subclass wins for that subclass. `add_redis_streams()` returns the instance;
+calling it twice returns the same one. Raises `StreamConfigurationError` when
+the prefix contains braces, or `socket_timeout` is not longer than
+`stream_heartbeat_interval`.
+
+### `add_redis_tasks()` / `FastAPIRedis.tasks()`
+
+```python
+FastAPIRedis(app).lifespan().streams().tasks()
+# or, without the builder:
+tasks = add_redis_tasks(app)
+```
+
+Creates the application's `Tasks`, and enables streams as above. The lifespan
+stops its producers at shutdown. Raises `StreamConfigurationError` when
+`task_silence_timeout` is less than three times `stream_heartbeat_interval`.
+
+---
+
+## `RedisStreams`
+
+Guide: [Redis Streams](../guide/streams.md).
+
+`RedisStreams` is `StreamBackend` plus the HTTP methods. `StreamBackend`, in
+`redis_fastapi.stream_backend`, has `key()` and `read()` and imports no HTTP
+code; `RedisStreams`, in `redis_fastapi.streams`, adds `cursor()`, `sse()`
+and `respond()`. An application uses `RedisStreams`.
+
+| Method                                                                                                         | Purpose                                                                                                                                                                                                                                                 |
+|----------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `key(*parts) -> str`                                                                                           | Build `<prefix>:x:<part>:...`. Each part is 1-200 of `A-Z a-z 0-9 _ . -`; otherwise `StreamInvalidName`. Optional: every other method takes any key.                                                                                                    |
+| `cursor(request) -> str \| None`                                                                               | The request's cursor: `Last-Event-ID`, then `?after=`. Raises `StreamInvalidCursor` for a malformed or repeated one.                                                                                                                                    |
+| `await sse(key, *, request, start="first", if_missing="404", format=None, until=None, deadline=None) -> Response` | An SSE response that follows the stream. `read()` plus `respond()`. Every check that decides the status runs first; answers `204` when the cursor's own entry matches `until`.                                                                       |
+| `await read(key, *, after=None, start="first", if_missing="404", skip=None, until=None, deadline=None, ticks=False) -> StreamSubscription` | The same read without HTTP. Every check runs at the `await`. Takes a reader slot.                                                                                                           |
+| `respond(items) -> Response`                                                                                   | Frame an async iterator of `SSEEvent` and `StreamTick` as `text/event-stream`. Each item is one send; a list of items is sent as one chunk. Sends `retry:` first, limits each send to `stream_send_timeout`, checks `stream_max_connection_duration` and shutdown between items, and closes `items` on every exit. |
+| `connection_deadline(deadline=None) -> datetime`                                                               | The earlier of `deadline` and `stream_max_connection_duration` from now. Pass it to `read()` so the read ends on time by itself; `sse()` does. |
+| `await aclose()`                                                                                               | Refuse new readers and let live ones end at their next read. The lifespan calls it.                                                                                                                                                                     |
+
+`start` is `"first"` (the whole stream) or `"last"` (only entries added after
+the call). `if_missing` is `"404"` or `"wait"`. `format` is
+`Callable[[StreamEntry], SSEEvent | None]`; `skip` and `until` are
+`Callable[[StreamEntry], bool]`. `deadline` is a `datetime`; a naive one is
+read as UTC.
+
+`read()` and `sse()` raise `StreamInvalidCursor`, `StreamCredentialExpired`,
+`StreamCapacityExceeded`, `StreamNotFound`, `StreamWrongType`,
+`StreamCursorAhead` and `StreamStoreError`.
+
+---
+
+## Stream data types
+
+| Type                 | Contents                                                                                                                                                                                                                                                                  |
+|----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `StreamEntry`        | `id` (the entry ID, the cursor) and `fields` (`dict[str, str]`, decoded as UTF-8).                                                                                                                                                                                        |
+| `StreamTick`         | `quiet_for`: seconds of successful empty reads since the last entry or the last failed read.                                                                                                                                                                              |
+| `SSEEvent`           | `data`, `event=None`, `id=None`. `data=None` with an `id` is an id-only frame. `event=None` leaves the `event:` line out.                                                                                                                                                 |
+| `StreamSubscription` | What `read()` returns: an async iterator of `StreamEntry` (and `StreamTick` with `ticks=True`) and an async context manager that closes it. `pages()` iterates the same entries as one list per read. `cursor` is the ID of the last entry read. `ended_by` is `None`, `"until"`, `"deadline"` or `"closed"`. `await aclose()` stops it. |
+
+### `session_expiry()`
+
+```python
+from redis_fastapi import session_expiry
+
+return await streams.sse(key, request=request, deadline=session_expiry(request))
+```
+
+The absolute deadline of the request's SDK session as an aware `datetime`, or
+`None` without session middleware or without a deadline.
+
+### `default_format()`
+
+```python
+from redis_fastapi.streams import default_format
+```
+
+The `format` that `sse()` uses when none is passed. An entry with a `data`
+field sends that field, under the name in its `event` field if it has one. Any
+other entry sends all its fields as one JSON object.
+
+---
+
+## `Tasks`
+
+Guide: [Agent tasks](../guide/tasks.md).
+
+`Tasks` is `TaskBackend` plus `sse()`. `TaskBackend`, in
+`redis_fastapi.task_backend`, has every other method and imports no HTTP
+code. An application uses `Tasks`.
+
+| Method                                                                                                    | Purpose                                                                                                                                                                                                                                                         |
+|-----------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `await send(fn, message, *, context_id=None, task_id=None) -> SendResult`                                 | Start a task, or with `task_id` continue one that waits for input, and run `fn(task, request)` on it outside the request. A retried send with the same `message_id` starts nothing. Raises `TaskInvalidId`, `TaskNotFound`, `TaskNotInterrupted`, `TaskMessageConflict`, `TaskMessageTooLarge`, `StreamStoreError`. |
+| `await get_task(task_id, *, context_id=None, include_artifacts=False, history_length=0) -> Task \| None`  | The task's status, in one `HMGET`. `include_artifacts`, or a `history_length` other than `0` (`None` for all), also reads the stream once. **Warning:** that read has no bound and is not cached: each call reads and parses the whole task again, so do not poll with these arguments or let a client set them freely. `None` when there is no such task, or `context_id` names another context.                                 |
+| `await cancel(task_id, *, context_id=None) -> Task`                                                       | Set the task to `CANCELED` and stop its producer, in any process. Raises `TaskNotFound`, `TaskNotCancelable`.                                                                                                                                                   |
+| `await sse(task_id, *, context_id=None, request, deadline=None) -> Response`                              | An SSE response of A2A `StreamResponse` frames with no `event:` line. Ends at a terminal state; stays open at an interrupted one. The checks of `RedisStreams.sse()`, with `TaskNotFound` for a missing task.                                                 |
+| `await events(task_id, *, context_id=None, after=None, deadline=None, stop_at_interrupt=False) -> TaskEvents` | The same read as `sse()`, without HTTP. Every check runs at the `await`. Returns an async iterator of parsed `StreamResponse` that is also an async context manager. Takes a reader slot until it ends or is closed. |
+| `await aclose()`                                                                                          | Refuse new sends and cancel running producers. The lifespan calls it.                                                                                                                                                                                           |
+
+Every method that takes a `task_id` raises `TaskInvalidId` for a malformed
+one. A `context_id` that differs from the task ID's context answers as for a
+missing task, with no Redis call.
+
+## `TaskWriter`
+
+| Member                                                                                           | Purpose                                                                                                                                              |
+|--------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `task_id`, `context_id`                                                                          | The task's identity.                                                                                                                                 |
+| `await artifact(artifact_id, parts, *, name=None, append=False, last_chunk=False) -> str`        | Write an artifact, or a chunk of one. With `append` the parts are added to the artifact; without it they replace them. Returns the entry ID.         |
+| `await message(parts) -> str`                                                                    | Write a message from the agent.                                                                                                                      |
+| `await status(message=None) -> str`                                                              | Write a `WORKING` status update with an optional message.                                                                                            |
+| `require_input(message)`, `require_auth(message)`                                                | Set the task to `INPUT_REQUIRED` or `AUTH_REQUIRED` once the producer returns.                                                                       |
+| `reject(message)`                                                                                | End the task as `REJECTED` once the producer returns.                                                                                                |
+
+The three writes raise `TaskExpired`, `ValueError` (an event
+over `task_max_event_bytes`, or more than `task_max_events` events) and
+`StreamStoreError`. They are not retried.
+
+## Task data types
+
+| Type          | Contents                                                                                                            |
+|---------------|---------------------------------------------------------------------------------------------------------------------|
+| `TaskEvents`  | What `events()` returns: an async iterator of `StreamResponse` and an async context manager that closes it. `await aclose()` stops it and frees its reader slot. |
+| `SendResult`  | `task_id`, `context_id`, `created` (`False` for a retried send, which started nothing).                             |
+| `TaskRequest` | `task_id`, `context_id`, `message` (the user's message), `continuation` (`True` when it continues a waiting task).  |
+
+The A2A models are Pydantic models with snake_case fields and A2A's camelCase
+JSON; `to_json()` returns that JSON with unset fields left out. Import them
+from `redis_fastapi.a2a`, not from the package root:
+
+```python
+from redis_fastapi.a2a import Message, Part, TaskState
+```
+
+| Model                     | Fields                                                                                             |
+|---------------------------|----------------------------------------------------------------------------------------------------|
+| `Message`                 | `message_id`, `role=Role.USER`, `parts`, `context_id`, `task_id`, `metadata`; `text()` joins the text parts |
+| `Part`                    | Exactly one of `text`, `data`, `url`, `raw`; plus `media_type`, `filename`, `metadata`             |
+| `Artifact`                | `artifact_id`, `name`, `parts`, `metadata`                                                         |
+| `Task`                    | `id`, `context_id`, `status`, `artifacts`, `history`, `metadata`                                   |
+| `TaskStatus`              | `state`, `message`, `timestamp`                                                                    |
+| `TaskStatusUpdateEvent`   | `task_id`, `context_id`, `status`, `metadata`                                                      |
+| `TaskArtifactUpdateEvent` | `task_id`, `context_id`, `artifact`, `append`, `last_chunk`, `metadata`                            |
+| `StreamResponse`          | Exactly one of `task`, `message`, `status_update`, `artifact_update`                               |
+| `TaskState`               | `SUBMITTED`, `WORKING`, `INPUT_REQUIRED`, `AUTH_REQUIRED`, `COMPLETED`, `FAILED`, `CANCELED`, `REJECTED`; values carry the `TASK_STATE_` prefix; `.terminal` and `.interrupted` |
+| `Role`                    | `USER` (`ROLE_USER`), `AGENT` (`ROLE_AGENT`)                                                       |
+
+---
+
+## Stream errors
+
+```
+StreamError
+├── StreamNotFound             404  the key does not exist
+├── StreamWrongType            500  the key holds something other than a stream
+├── StreamCursorAhead          409  the cursor is past the stream's last entry
+├── StreamInvalidCursor        422  malformed or repeated cursor (also a ValueError)
+├── StreamInvalidName          422  a key part outside the allowed set (also a ValueError)
+├── StreamCredentialExpired    401  deadline had already passed
+├── StreamCapacityExceeded     503  the process is at stream_max_readers
+├── StreamStoreError           503  Redis failed
+├── StreamConfigurationError   500  a setting cannot work, or the feature is not set up
+└── TaskError
+    ├── TaskNotFound           404  no such task: unknown, expired, or another context's
+    ├── TaskNotCancelable      409  the task already reached a terminal state
+    ├── TaskNotInterrupted     409  a message for a task that is not waiting for input
+    ├── TaskMessageConflict    409  the messageId belongs to another task in the context
+    ├── TaskMessageTooLarge    413  the message does not fit in one task event (also a ValueError)
+    ├── TaskInvalidId          422  a malformed ID, or IDs that disagree (also a ValueError)
+    └── TaskExpired            404  inside a producer: the task outlived task_max_lifetime
+```
+
+Each class carries its `status_code` and a stable `code`. The handler
+`.streams()` registers answers before the first byte with
+`{"detail": ..., "code": ...}`; a `503` carries `Retry-After`. Branch on
+`code`, not on `detail`.
+
+| Class                      | `code`                       |
+|----------------------------|------------------------------|
+| `StreamError`              | `stream_error`               |
+| `StreamNotFound`           | `stream_not_found`           |
+| `StreamWrongType`          | `stream_wrong_type`          |
+| `StreamCursorAhead`        | `cursor_ahead`               |
+| `StreamInvalidCursor`      | `invalid_cursor`             |
+| `StreamInvalidName`        | `invalid_stream_name`        |
+| `StreamCredentialExpired`  | `credential_expired`         |
+| `StreamCapacityExceeded`   | `stream_capacity_exceeded`   |
+| `StreamStoreError`         | `stream_unavailable`         |
+| `StreamConfigurationError` | `stream_configuration_error` |
+| `TaskError`                | `task_error`                 |
+| `TaskNotFound`             | `task_not_found`             |
+| `TaskNotCancelable`        | `task_not_cancelable`        |
+| `TaskNotInterrupted`       | `task_not_interrupted`       |
+| `TaskMessageConflict`      | `task_message_conflict`      |
+| `TaskMessageTooLarge`      | `task_message_too_large`     |
+| `TaskInvalidId`            | `invalid_task_id`            |
+| `TaskExpired`              | `task_expired`               |

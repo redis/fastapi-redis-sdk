@@ -59,6 +59,8 @@ KEY_SEGMENTS: dict[str, str] = {
     "session": "s",
     "session-index": "si",
     "session-attr-index": "sa",
+    "stream": "x",
+    "task": "t",
 }
 
 
@@ -140,7 +142,10 @@ class RedisSettings(BaseSettings):
     max_connections: int | None = Field(
         default=None,
         ge=1,
-        description="Maximum connections in pool (None = unbounded)",
+        description=(
+            "Maximum connections in the pool (None = redis-py's default).  "
+            "On Cluster the limit is per node."
+        ),
     )
     socket_timeout: float | None = Field(
         default=None,
@@ -157,6 +162,17 @@ class RedisSettings(BaseSettings):
     cluster: bool = Field(
         default=False,
         description="Enable Redis Cluster mode",
+    )
+    cluster_error_retry_attempts: int | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "How many times the Cluster client sends a command again after a "
+            "timeout or a dropped connection (None = redis-py's default).  "
+            "Cluster mode only.  Set 0 in a process that writes task events, "
+            "or entries to a stream it serves: a write whose reply was lost "
+            "is then never sent twice."
+        ),
     )
 
     # -- Sentinel --------------------------------------------------------------
@@ -345,6 +361,99 @@ class RedisSettings(BaseSettings):
             "or 'scopes' for OWASP's privilege-change rotation.  From the "
             "environment, comma-separated: REDIS_SESSION_PRINCIPAL_KEYS="
             "user_id,role.  A JSON array is still accepted."
+        ),
+    )
+
+    # -- Redis Streams ---------------------------------------------------------
+    stream_heartbeat_interval: int = Field(
+        default=15,
+        gt=0,
+        description=(
+            "SSE ping interval, in seconds.  Also bounds each blocking read, "
+            "and sets how often a task's producer checks its status and "
+            "whether it must write a ping."
+        ),
+    )
+    stream_replay_page: int = Field(
+        default=100,
+        gt=0,
+        description="Entries per read (XREAD COUNT).",
+    )
+    stream_max_readers: int = Field(
+        default=64,
+        gt=0,
+        description=(
+            "Concurrent live readers per process.  Over the limit a new "
+            "reader gets 503 with Retry-After.  Each live reader holds a pool "
+            "connection: when this reaches the pool's limit, the pool is "
+            "raised so that readers hold 64% of it, with a warning."
+        ),
+    )
+    stream_max_connection_duration: int = Field(
+        default=300,
+        gt=0,
+        description=(
+            "Longest SSE connection, in seconds.  The client then reconnects and the "
+            "application's access check runs again."
+        ),
+    )
+    stream_read_retry_window: int = Field(
+        default=30,
+        ge=0,
+        description=(
+            "How long a reader retries a failing Redis read, in seconds, "
+            "still sending pings, before it closes and lets the client reconnect."
+        ),
+    )
+    stream_send_timeout: int = Field(
+        default=10,
+        gt=0,
+        description=(
+            "Longest wait for one send to a client, in seconds.  Past it the reader "
+            "closes and frees its slot."
+        ),
+    )
+
+    # -- Agent tasks -----------------------------------------------------------
+    task_max_lifetime: int = Field(
+        default=3600,
+        gt=0,
+        description=(
+            "Lifetime of a task, in seconds, set when it is created, so a "
+            "producer killed mid-task leaves keys that expire by themselves.  "
+            "Waits for input count, and no write extends it."
+        ),
+    )
+    task_done_ttl: int = Field(
+        default=120,
+        gt=0,
+        description=(
+            "How long a task stays readable after it reaches a terminal "
+            "state, in seconds.  It never extends the task's lifetime."
+        ),
+    )
+    task_max_events: int = Field(
+        default=10_000,
+        gt=0,
+        description=(
+            "Most events one producer may write to a task.  Past it the "
+            "write raises, so a runaway producer stops instead of filling "
+            "Redis."
+        ),
+    )
+    task_max_event_bytes: int = Field(
+        default=65_536,
+        gt=0,
+        description="Largest accepted event, in bytes of JSON.",
+    )
+    task_silence_timeout: int = Field(
+        default=60,
+        gt=0,
+        description=(
+            "How long a working task may go without a new entry, in seconds, "
+            "before a reader reports its producer as lost.  The producer "
+            "pings after a third of it.  Must be at least three times "
+            "stream_heartbeat_interval."
         ),
     )
 

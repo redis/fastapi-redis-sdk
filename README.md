@@ -24,6 +24,8 @@ Idiomatic Redis integration for FastAPI - connection management and DI-based cac
 - **Dependency injection** — `cache()`, `cache_evict()`, `cache_put()` as `Depends()` factories, plus `CacheBackend` for complex invalidation and conditional logic
 - **HTTP-native caching** — [`ETag`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/ETag), [`304 Not Modified`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/304), [`Cache-Control`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control) directives out of the box
 - **Rate limiting** — `rate_limit()` dependency with a fluent rate language (`"10/second"`), `X-RateLimit-*` / `Retry-After` headers, and distributed per-client counters
+- **Redis Streams** — serve any Redis Stream as Server-Sent Events: a client that reconnects resumes after the last entry it saw
+- **Agent tasks** — agent work on the A2A data model, streamed through Redis: a task survives a disconnect, can be cancelled from any process, and can pause for input
 - **Testable** — full `dependency_overrides` support; no need for monkey-patching
 - **Pydantic-validated configuration** — fully configurable via environment variables or via an `.env` file
 
@@ -32,10 +34,13 @@ Idiomatic Redis integration for FastAPI - connection management and DI-based cac
 | Dependency   | Supported versions |
 |--------------|--------------------|
 | Python       | 3.10 to 3.14       |
-| FastAPI      | 0.115+             |
-| redis-py     | 6.0+               |
+| FastAPI      | 0.134+             |
+| redis-py     | 7.2+               |
 | Pydantic     | 2.0+               |
 | Redis server | 7.4+               |
+
+redis-py 7.2.0 is the oldest release that imports; CI tests the SDK with
+the version pinned in `uv.lock`.
 
 ## Installation
 
@@ -115,6 +120,61 @@ Redis enforces an idle timeout and an absolute timeout. `valid_session()` return
 Listing, counting and revoking sessions by user, and searching them by an attribute, need the Redis Query Engine (Redis 8.0 or later).
 
 See the [Sessions Guide](docs/guide/sessions.md) for timeouts, attribute TTL, session search, sign-out everywhere, CSRF, encryption and migration.
+
+## Redis Streams
+
+Serve any Redis Stream as Server-Sent Events. Anything that runs `XADD` is a producer, and a client that loses its connection resumes after the last entry it saw.
+
+```python
+from fastapi import FastAPI, Request
+from redis_fastapi import FastAPIRedis, StreamsDep
+
+app = FastAPI()
+FastAPIRedis(app).lifespan().streams()
+
+@app.get("/users/{user_id}/notifications")
+async def notifications(user_id: str, request: Request, streams: StreamsDep):
+    # Authorize first: the key is not a credential.
+    return await streams.sse(streams.key("notify", user_id), request=request,
+                             start="last", if_missing="wait")
+```
+
+An `EventSource` on the route reconnects with `Last-Event-ID` and gets exactly the entries after it. Readers only read, so the stream can come from a worker in any language.
+
+See the [Redis Streams Guide](docs/guide/streams.md) for cursors, custom events, access control, error handling, the client side and the settings.
+
+## Agent tasks
+
+Run an agent outside the request and stream its output through Redis, on the [A2A](https://a2a-protocol.org/latest/specification/) data model. A disconnect never stops the task.
+
+```python
+from fastapi import FastAPI, Request
+from redis_fastapi import FastAPIRedis, TaskRequest, TasksDep, TaskWriter
+from redis_fastapi.a2a import Message, Part
+
+app = FastAPI()
+FastAPIRedis(app).lifespan().streams().tasks()
+
+async def answer(task: TaskWriter, request: TaskRequest):
+    first = True
+    async for chunk in model.stream(request.message.text()):
+        await task.artifact("answer", [Part(text=chunk)], append=not first)
+        first = False
+
+@app.post("/contexts/{context_id}/messages")
+async def send(context_id: str, body: Message, tasks: TasksDep):
+    # A retried POST with the same messageId finds the task and starts nothing.
+    result = await tasks.send(answer, body, context_id=context_id, task_id=body.task_id)
+    return {"taskId": result.task_id}
+
+@app.get("/contexts/{context_id}/tasks/{task_id}/events")
+async def events(context_id: str, task_id: str, request: Request, tasks: TasksDep):
+    return await tasks.sse(task_id, context_id=context_id, request=request)
+```
+
+A second tab or device follows the same task, `cancel()` stops its producer in any process, a task can pause for the user's input and continue, and a producer that dies is reported to its readers.
+
+See the [Agent Tasks Guide](docs/guide/tasks.md) for the producer, states, cancelling, expiry, access control and the settings.
 
 ## Configuration
 

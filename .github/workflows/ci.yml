@@ -95,10 +95,13 @@ jobs:
       matrix:
         # One entry per distinct server-side execution tier the SDK can take:
         #
-        #   8.8 - rate limiting uses the atomic INCREX command (Redis 8.8+).
+        #   8.10 - rate limiting uses the atomic INCREX command (Redis 8.8+);
+        #          streams and tasks use every newer command they know, the
+        #          latest being XREAD MAXSIZE (Redis 8.10).
         #   7.4 - latest minor of the 7.x line and the SDK's documented server
-        #         floor; rate limiting degrades to the atomic Lua EVAL script.
-        redis-version: ["8.8", "7.4"]
+        #         floor; rate limiting degrades to the atomic Lua EVAL script,
+        #         and streams and tasks take the paths without those commands.
+        redis-version: ["8.10", "7.4"]
 
     services:
       redis:
@@ -133,7 +136,7 @@ jobs:
 
     - name: Upload coverage reports
       uses: codecov/codecov-action@v7
-      if: matrix.redis-version == '8.8'
+      if: matrix.redis-version == '8.10'
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
         files: ./coverage.xml

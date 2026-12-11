@@ -44,6 +44,8 @@ class TestPatternPrefix:
         assert s.pattern_prefix("ratelimit") == "myapp:r"
         assert s.pattern_prefix("session") == "myapp:s"
         assert s.pattern_prefix("session-index") == "myapp:si"
+        assert s.pattern_prefix("stream") == "myapp:x"
+        assert s.pattern_prefix("task") == "myapp:t"
 
     def test_unknown_pattern_is_used_as_given(self) -> None:
         assert RedisSettings().pattern_prefix("jobs") == "rf:jobs"

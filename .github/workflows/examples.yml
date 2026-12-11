@@ -1,0 +1,45 @@
+name: Examples
+
+on:
+  schedule:
+    - cron: '0 2 * * *' # nightly, an hour after the CI nightly build
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  examples:
+    name: examples
+    runs-on: ubuntu-latest
+
+    services:
+      redis:
+        image: redis:8.10
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+    - name: Harden Runner
+      uses: step-security/harden-runner@v2
+      with:
+        egress-policy: audit
+
+    - name: Checkout the project
+      uses: actions/checkout@v7
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v7
+      with:
+        version: "latest"
+
+    # Runs every app in examples/.  The agent SDK apps get a scripted model,
+    # so the job needs no API key.  The versions of the packages the examples
+    # need are pinned in noxfile.py.
+    - name: Run the examples
+      run: uv run nox -s examples
