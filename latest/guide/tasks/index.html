@@ -1,0 +1,2523 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Official FastAPI integration for Redis">
+      
+      
+        <meta name="author" content="Redis">
+      
+      
+        <link rel="canonical" href="https://redis.github.io/fastapi-redis-sdk/latest/guide/tasks/">
+      
+      
+        <link rel="prev" href="../streams/">
+      
+      
+        <link rel="next" href="../observability/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../logo.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Agent Tasks - FastAPI Redis</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="red" data-md-color-accent="deep-orange">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#agent-tasks" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="FastAPI Redis" class="md-header__button md-logo" aria-label="FastAPI Redis" data-md-component="logo">
+      
+  <img src="../../logo.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            FastAPI Redis
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Agent Tasks
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="red" data-md-color-accent="deep-orange"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="red" data-md-color-accent="deep-orange"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/redis/fastapi-redis-sdk" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    redis/fastapi-redis-sdk
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../getting-started/installation/" class="md-tabs__link">
+          
+  
+  
+  Getting Started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../architecture/" class="md-tabs__link">
+          
+  
+  
+  User Guide
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../api/reference/" class="md-tabs__link">
+          
+  
+  
+  API Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="FastAPI Redis" class="md-nav__button md-logo" aria-label="FastAPI Redis" data-md-component="logo">
+      
+  <img src="../../logo.svg" alt="logo">
+
+    </a>
+    FastAPI Redis
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/redis/fastapi-redis-sdk" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    redis/fastapi-redis-sdk
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting Started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/quick-start/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick Start
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../caching/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Caching
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rate-limiting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rate Limiting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sessions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sessions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../streams/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Redis Streams
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent Tasks
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent Tasks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#how-it-works" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How it works
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="How it works">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#relation-to-a2a" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Relation to A2A
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#terms" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Terms
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#setup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Setup
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Setup">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#newer-redis-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Newer Redis versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sending-a-message" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sending a message
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Sending a message">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#checks-before-a-task-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checks before a task runs
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-producer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The producer
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pausing-for-input" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pausing for input
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reading" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reading
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Reading">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#reading-without-http" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reading without HTTP
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cancelling" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cancelling
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#producers-that-stop" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Producers that stop
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#task-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Task status
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#lifetime-and-expiry" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lifetime and expiry
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#shutdown-and-deploys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shutdown and deploys
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#deploying-as-separate-services" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deploying as separate services
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#access" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Access
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Access">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#redis-permissions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Redis permissions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#agent-sdk-recipes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Agent SDK recipes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#errors-and-status-codes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Errors and status codes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limits-and-limitations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limits and limitations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#redis-keys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Redis keys
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../observability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Observability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#how-it-works" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How it works
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="How it works">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#relation-to-a2a" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Relation to A2A
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#terms" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Terms
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#setup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Setup
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Setup">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#newer-redis-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Newer Redis versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sending-a-message" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sending a message
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Sending a message">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#checks-before-a-task-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checks before a task runs
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-producer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The producer
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pausing-for-input" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pausing for input
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reading" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reading
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Reading">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#reading-without-http" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reading without HTTP
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cancelling" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cancelling
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#producers-that-stop" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Producers that stop
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#task-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Task status
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#lifetime-and-expiry" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lifetime and expiry
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#shutdown-and-deploys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shutdown and deploys
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#deploying-as-separate-services" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deploying as separate services
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#access" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Access
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Access">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#redis-permissions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Redis permissions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#agent-sdk-recipes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Agent SDK recipes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#errors-and-status-codes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Errors and status codes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limits-and-limitations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limits and limitations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#redis-keys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Redis keys
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="agent-tasks">Agent tasks<a class="headerlink" href="#agent-tasks" title="Permanent link">&para;</a></h1>
+<p>A task is one unit of agent work that streams through Redis. The client reads
+it over SSE and resumes after a disconnect, a reload or on a second device.
+The task never depends on the connection: a disconnect does not stop it. A
+task can be cancelled from any process, and it can pause for the user's input
+and continue.</p>
+<div class="admonition info">
+<p class="admonition-title">Agent SDK examples</p>
+<p>The SDK us compatible with - and supports recipies for integrating with - 
+most of the popular Agent SDKs. </p>
+<p>To read more on this topic be sure to check out the 
+<a href="#agent-sdk-recipes">Agent SDK recipes</a> section.</p>
+</div>
+<p><div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Depends</span><span class="p">,</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">Request</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="n">FastAPIRedis</span><span class="p">,</span> <span class="n">TaskRequest</span><span class="p">,</span> <span class="n">TasksDep</span><span class="p">,</span> <span class="n">TaskWriter</span><span class="p">,</span> <span class="n">session_expiry</span><span class="p">,</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="p">)</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">redis_fastapi.a2a</span><span class="w"> </span><span class="kn">import</span> <span class="n">Message</span><span class="p">,</span> <span class="n">Part</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span><span class="o">.</span><span class="n">tasks</span><span class="p">()</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="n">access</span> <span class="o">=</span> <span class="p">[</span><span class="n">Depends</span><span class="p">(</span><span class="n">require_context_access</span><span class="p">)]</span> <span class="c1"># ¹see below</span>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">triage</span><span class="p">(</span><span class="n">task</span><span class="p">:</span> <span class="n">TaskWriter</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">TaskRequest</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="n">first</span> <span class="o">=</span> <span class="kc">True</span>
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="k">async</span> <span class="k">for</span> <span class="n">chunk</span> <span class="ow">in</span> <span class="n">model</span><span class="o">.</span><span class="n">stream</span><span class="p">(</span><span class="n">request</span><span class="o">.</span><span class="n">message</span><span class="o">.</span><span class="n">text</span><span class="p">()):</span>
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>        <span class="k">await</span> <span class="n">task</span><span class="o">.</span><span class="n">artifact</span><span class="p">(</span><span class="s2">&quot;answer&quot;</span><span class="p">,</span> <span class="p">[</span><span class="n">Part</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="n">chunk</span><span class="p">)],</span> <span class="n">append</span><span class="o">=</span><span class="ow">not</span> <span class="n">first</span><span class="p">)</span>
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>        <span class="n">first</span> <span class="o">=</span> <span class="kc">False</span>
+<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>    <span class="k">await</span> <span class="n">task</span><span class="o">.</span><span class="n">artifact</span><span class="p">(</span><span class="s2">&quot;answer&quot;</span><span class="p">,</span> <span class="p">[</span><span class="n">Part</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="s2">&quot;&quot;</span><span class="p">)],</span> <span class="n">append</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">last_chunk</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>
+<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>
+<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">&quot;/contexts/</span><span class="si">{context_id}</span><span class="s2">/messages&quot;</span><span class="p">,</span> <span class="n">dependencies</span><span class="o">=</span><span class="n">access</span><span class="p">)</span>
+<a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">send</span><span class="p">(</span><span class="n">context_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">body</span><span class="p">:</span> <span class="n">Message</span><span class="p">,</span> <span class="n">tasks</span><span class="p">:</span> <span class="n">TasksDep</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
+<a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a>    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">send</span><span class="p">(</span><span class="n">triage</span><span class="p">,</span> <span class="n">body</span><span class="p">,</span> <span class="n">context_id</span><span class="o">=</span><span class="n">context_id</span><span class="p">,</span>
+<a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a>                              <span class="n">task_id</span><span class="o">=</span><span class="n">body</span><span class="o">.</span><span class="n">task_id</span><span class="p">)</span>
+<a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a>    <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;taskId&quot;</span><span class="p">:</span> <span class="n">result</span><span class="o">.</span><span class="n">task_id</span><span class="p">,</span> <span class="s2">&quot;contextId&quot;</span><span class="p">:</span> <span class="n">result</span><span class="o">.</span><span class="n">context_id</span><span class="p">}</span>
+<a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a>
+<a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a>
+<a id="__codelineno-0-27" name="__codelineno-0-27" href="#__codelineno-0-27"></a><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;/contexts/</span><span class="si">{context_id}</span><span class="s2">/tasks/</span><span class="si">{task_id}</span><span class="s2">/events&quot;</span><span class="p">,</span> <span class="n">dependencies</span><span class="o">=</span><span class="n">access</span><span class="p">)</span>
+<a id="__codelineno-0-28" name="__codelineno-0-28" href="#__codelineno-0-28"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">events</span><span class="p">(</span><span class="n">context_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">task_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">tasks</span><span class="p">:</span> <span class="n">TasksDep</span><span class="p">):</span>
+<a id="__codelineno-0-29" name="__codelineno-0-29" href="#__codelineno-0-29"></a>    <span class="k">return</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">task_id</span><span class="p">,</span> <span class="n">context_id</span><span class="o">=</span><span class="n">context_id</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span>
+<a id="__codelineno-0-30" name="__codelineno-0-30" href="#__codelineno-0-30"></a>                           <span class="n">deadline</span><span class="o">=</span><span class="n">session_expiry</span><span class="p">(</span><span class="n">request</span><span class="p">))</span>
+<a id="__codelineno-0-31" name="__codelineno-0-31" href="#__codelineno-0-31"></a>
+<a id="__codelineno-0-32" name="__codelineno-0-32" href="#__codelineno-0-32"></a>
+<a id="__codelineno-0-33" name="__codelineno-0-33" href="#__codelineno-0-33"></a><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;/contexts/</span><span class="si">{context_id}</span><span class="s2">/tasks/</span><span class="si">{task_id}</span><span class="s2">&quot;</span><span class="p">,</span> <span class="n">dependencies</span><span class="o">=</span><span class="n">access</span><span class="p">)</span>
+<a id="__codelineno-0-34" name="__codelineno-0-34" href="#__codelineno-0-34"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get</span><span class="p">(</span><span class="n">context_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">task_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">tasks</span><span class="p">:</span> <span class="n">TasksDep</span><span class="p">):</span>
+<a id="__codelineno-0-35" name="__codelineno-0-35" href="#__codelineno-0-35"></a>    <span class="n">task</span> <span class="o">=</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">get_task</span><span class="p">(</span><span class="n">task_id</span><span class="p">,</span> <span class="n">context_id</span><span class="o">=</span><span class="n">context_id</span><span class="p">,</span>
+<a id="__codelineno-0-36" name="__codelineno-0-36" href="#__codelineno-0-36"></a>                                <span class="n">include_artifacts</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="__codelineno-0-37" name="__codelineno-0-37" href="#__codelineno-0-37"></a>    <span class="k">if</span> <span class="n">task</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-0-38" name="__codelineno-0-38" href="#__codelineno-0-38"></a>        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">404</span><span class="p">)</span>
+<a id="__codelineno-0-39" name="__codelineno-0-39" href="#__codelineno-0-39"></a>    <span class="k">return</span> <span class="n">task</span>
+<a id="__codelineno-0-40" name="__codelineno-0-40" href="#__codelineno-0-40"></a>
+<a id="__codelineno-0-41" name="__codelineno-0-41" href="#__codelineno-0-41"></a>
+<a id="__codelineno-0-42" name="__codelineno-0-42" href="#__codelineno-0-42"></a><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">&quot;/contexts/</span><span class="si">{context_id}</span><span class="s2">/tasks/</span><span class="si">{task_id}</span><span class="s2">:cancel&quot;</span><span class="p">,</span> <span class="n">dependencies</span><span class="o">=</span><span class="n">access</span><span class="p">)</span>
+<a id="__codelineno-0-43" name="__codelineno-0-43" href="#__codelineno-0-43"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">cancel</span><span class="p">(</span><span class="n">context_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">task_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">tasks</span><span class="p">:</span> <span class="n">TasksDep</span><span class="p">):</span>
+<a id="__codelineno-0-44" name="__codelineno-0-44" href="#__codelineno-0-44"></a>    <span class="k">return</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">cancel</span><span class="p">(</span><span class="n">task_id</span><span class="p">,</span> <span class="n">context_id</span><span class="o">=</span><span class="n">context_id</span><span class="p">)</span>
+</code></pre></div>
+¹ <code>require_context_access</code> is your own access check; the SDK has none (see
+<a href="#access">Access</a>). The client sends a message, then reads the task:</p>
+<p>On the client side:
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kd">const</span><span class="w"> </span><span class="nx">TERMINAL</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nb">Set</span><span class="p">([</span><span class="s2">&quot;TASK_STATE_COMPLETED&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;TASK_STATE_FAILED&quot;</span><span class="p">,</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">                          </span><span class="s2">&quot;TASK_STATE_CANCELED&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;TASK_STATE_REJECTED&quot;</span><span class="p">]);</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="kd">const</span><span class="w"> </span><span class="nx">es</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">EventSource</span><span class="p">(</span><span class="sb">`/contexts/</span><span class="si">${</span><span class="nx">ctx</span><span class="si">}</span><span class="sb">/tasks/</span><span class="si">${</span><span class="nx">task</span><span class="si">}</span><span class="sb">/events`</span><span class="p">);</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="nx">es</span><span class="p">.</span><span class="nx">onmessage</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="nx">e</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">ev</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">e</span><span class="p">.</span><span class="nx">data</span><span class="p">);</span>
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">ev</span><span class="p">.</span><span class="nx">artifactUpdate</span><span class="p">)</span><span class="w"> </span><span class="nx">append</span><span class="p">(</span><span class="nx">ev</span><span class="p">.</span><span class="nx">artifactUpdate</span><span class="p">.</span><span class="nx">artifact</span><span class="p">.</span><span class="nx">parts</span><span class="p">);</span>
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">ev</span><span class="p">.</span><span class="nx">statusUpdate</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="w">    </span><span class="kd">const</span><span class="w"> </span><span class="nx">s</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">ev</span><span class="p">.</span><span class="nx">statusUpdate</span><span class="p">.</span><span class="nx">status</span><span class="p">.</span><span class="nx">state</span><span class="p">;</span>
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">s</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s2">&quot;TASK_STATE_INPUT_REQUIRED&quot;</span><span class="p">)</span><span class="w"> </span><span class="nx">askUser</span><span class="p">(</span><span class="nx">ev</span><span class="p">.</span><span class="nx">statusUpdate</span><span class="p">.</span><span class="nx">status</span><span class="p">.</span><span class="nx">message</span><span class="p">);</span>
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">TERMINAL</span><span class="p">.</span><span class="nx">has</span><span class="p">(</span><span class="nx">s</span><span class="p">))</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">es</span><span class="p">.</span><span class="nx">close</span><span class="p">();</span><span class="w"> </span><span class="nx">showOutcome</span><span class="p">(</span><span class="nx">ev</span><span class="p">.</span><span class="nx">statusUpdate</span><span class="p">.</span><span class="nx">status</span><span class="p">);</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="w">  </span><span class="p">}</span>
+<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="p">};</span>
+</code></pre></div></p>
+<hr />
+<h2 id="how-it-works">How it works<a class="headerlink" href="#how-it-works" title="Permanent link">&para;</a></h2>
+<p>Agent tasks build on <a href="../streams/">Redis Streams</a>. A task is one
+Redis Stream of events plus a small status hash. <code>send()</code> creates both and
+runs your producer outside the request, in the FastAPI process. Readers are
+ordinary stream readers: they only read, on any process of the application.</p>
+<p>A transaction that watches the task's status makes every status change. So a
+terminal state never changes, and a producer from an earlier attempt cannot
+change the state of the one that continued the task. An event is one plain
+<code>XADD</code>. Beside each producer the SDK runs a keepalive, which reads the status
+once per heartbeat and stops a producer whose task was cancelled or taken
+over, in any process.</p>
+<h3 id="relation-to-a2a">Relation to A2A<a class="headerlink" href="#relation-to-a2a" title="Permanent link">&para;</a></h3>
+<p>The feature uses the data model of
+<a href="https://a2a-protocol.org/latest/specification/">A2A v1.0</a> (Agent2Agent):
+tasks, contexts, task states, messages, parts, artifacts, and status and
+artifact updates. Every event is an A2A <code>StreamResponse</code> in A2A's JSON, so an
+A2A client library can parse it.</p>
+<div class="admonition warning">
+<p class="admonition-title">Important</p>
+<p>The SDK does not implement A2A's endpoints, Agent Card or push
+notifications. The application keeps its own routes and its own access
+checks.</p>
+</div>
+<p>The Python types are Pydantic models with snake_case fields and A2A's
+camelCase JSON, so <code>Message</code> works as a request body and <code>Task</code> as a response.
+Import them from <code>redis_fastapi.a2a</code>; the package root holds the SDK's own
+names.
+A message and an artifact must have <code>parts</code>, as in A2A. A field of A2A that the
+models do not declare, such as a message's <code>referenceTaskIds</code>, is kept and
+written back as it came; read it from <code>model_extra</code>.</p>
+<h3 id="terms">Terms<a class="headerlink" href="#terms" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Task</td>
+<td>One unit of agent work. The SDK generates its ID: the context ID, <code>-</code>, and 32 hex digits.</td>
+</tr>
+<tr>
+<td>Context</td>
+<td>A group of tasks, such as one conversation. You pass its ID, for example a chat ID, or the SDK generates one.</td>
+</tr>
+<tr>
+<td>Message</td>
+<td>One turn: a <code>message_id</code> the client chooses, a <code>role</code> (<code>ROLE_USER</code> or <code>ROLE_AGENT</code>) and <code>parts</code>.</td>
+</tr>
+<tr>
+<td>Part</td>
+<td>One piece of content: exactly one of <code>text</code>, <code>data</code> (any JSON), <code>url</code> or <code>raw</code> (bytes), with optional <code>media_type</code> and <code>filename</code>.</td>
+</tr>
+<tr>
+<td>Artifact</td>
+<td>An output of the task: an <code>artifact_id</code>, an optional <code>name</code>, and <code>parts</code>. A producer can stream it in chunks.</td>
+</tr>
+<tr>
+<td>Producer</td>
+<td>Your <code>async def fn(task: TaskWriter, request: TaskRequest)</code>, which does the work and writes the events.</td>
+</tr>
+<tr>
+<td>State</td>
+<td>Live: <code>SUBMITTED</code>, <code>WORKING</code>. Interrupted: <code>INPUT_REQUIRED</code>, <code>AUTH_REQUIRED</code>. Terminal: <code>COMPLETED</code>, <code>FAILED</code>, <code>CANCELED</code>, <code>REJECTED</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Every state value has the <code>TASK_STATE_</code> prefix; in Python they are members of
+<code>TaskState</code>. A task goes from <code>SUBMITTED</code> to <code>WORKING</code>, may move between
+<code>WORKING</code> and an interrupted state, and ends in one terminal state.</p>
+<hr />
+<h2 id="setup">Setup<a class="headerlink" href="#setup" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">FastAPIRedis</span><span class="p">(</span><span class="n">app</span><span class="p">)</span><span class="o">.</span><span class="n">lifespan</span><span class="p">()</span><span class="o">.</span><span class="n">streams</span><span class="p">()</span><span class="o">.</span><span class="n">tasks</span><span class="p">()</span>
+</code></pre></div>
+<p><code>.tasks()</code> creates the application's one <code>Tasks</code>, which <code>TasksDep</code> returns. It
+enables <code>.streams()</code> too, and every stream setting and limit applies. The
+feature needs Redis 7.4 or later, and
+<a href="#newer-redis-versions">a newer Redis adds to it</a>.</p>
+<h3 id="newer-redis-versions">Newer Redis versions<a class="headerlink" href="#newer-redis-versions" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Redis</th>
+<th>What you gain</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8.0</td>
+<td>A task's producer renews its lease with one command, not a transaction.</td>
+</tr>
+<tr>
+<td>8.4</td>
+<td>The incident triage example claims a run with <code>SET ... IFEQ</code> and <code>DELEX ... IFEQ</code>, with no Lua script.</td>
+</tr>
+<tr>
+<td>8.6</td>
+<td>Redis stores a task event once, however often it is sent. The SDK sends a failed write again.</td>
+</tr>
+<tr>
+<td>8.10</td>
+<td>A reader's live read stops at about 1 MiB (see <a href="../streams/#newer-redis-versions">streams</a>).</td>
+</tr>
+</tbody>
+</table>
+<p>You set nothing, and the SDK asks the server nothing. It sends the newer
+command. A server that refuses it gets the older way from then on, until the
+process restarts: an older Redis, an ACL that does not allow the command, or
+a fork that lacks it. That costs an older server one refused command per
+process for each row. A timeout or a dropped connection changes nothing.</p>
+<hr />
+<h2 id="sending-a-message">Sending a message<a class="headerlink" href="#sending-a-message" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">send</span><span class="p">(</span><span class="n">triage</span><span class="p">,</span> <span class="n">message</span><span class="p">,</span> <span class="n">context_id</span><span class="o">=</span><span class="s2">&quot;chat-42&quot;</span><span class="p">)</span>
+</code></pre></div>
+<p><code>send()</code> creates a task, starts the producer on it, and returns a
+<code>SendResult</code> with <code>task_id</code>, <code>context_id</code> and <code>created</code>. Return the task ID to
+the client, which then opens the events route.</p>
+<ul>
+<li><strong><code>context_id</code></strong> names the conversation of a new task. Without one, the SDK
+  generates one. It never takes the context from the message, which is the
+  client's value: a message that names a context is refused with <code>422</code> unless
+  you pass the same one. Pass the context your access check authorized.</li>
+<li><strong><code>task_id</code></strong> continues a task that waits for input (see
+  <a href="#pausing-for-input">Pausing for input</a>). Leave it out to start a task.</li>
+<li><strong>Retries.</strong> The client chooses the <code>messageId</code> before it sends. A retried
+  send with the same <code>messageId</code> finds the task and starts no second
+  producer: <code>created</code> is <code>False</code>, and the <code>task_id</code> is the same. This holds
+  for the task's whole lifetime.</li>
+</ul>
+<p>The task's stream begins with a <code>task</code> event that holds the user's message,
+followed by a status update to <code>WORKING</code>.</p>
+<p>Context IDs and message IDs may use 1 to 128 of <code>A-Z a-z 0-9 _ . -</code>. A
+malformed ID, or a message whose own <code>contextId</code> or <code>taskId</code> disagrees with
+the call, raises <code>TaskInvalidId</code>, answered with <code>422</code>.</p>
+<h3 id="checks-before-a-task-runs">Checks before a task runs<a class="headerlink" href="#checks-before-a-task-runs" title="Permanent link">&para;</a></h3>
+<p><code>send()</code> creates the task and starts its producer in one step. There is no
+way to create a task first and start it later. So decide where each check
+belongs:</p>
+<ul>
+<li><strong>Before <code>send()</code>, what needs no task.</strong> Access, a rate limit, a look at
+  whether the user may start anything now. A failure is an ordinary HTTP
+  error, and no task exists.</li>
+<li><strong>Inside the producer, what concerns the task.</strong> A slot only one task may
+  hold, a budget to spend once per task. A producer runs once per task,
+  however often the send is retried, so the check runs once too. To refuse,
+  call <code>reject()</code> and return: the task ends as <code>REJECTED</code> with your message,
+  and the client reads it from the task like any other end.</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">triage</span><span class="p">(</span><span class="n">task</span><span class="p">:</span> <span class="n">TaskWriter</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">TaskRequest</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="k">await</span> <span class="n">claim_slot</span><span class="p">(</span><span class="n">request</span><span class="o">.</span><span class="n">context_id</span><span class="p">,</span> <span class="n">task</span><span class="o">.</span><span class="n">task_id</span><span class="p">):</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>        <span class="n">task</span><span class="o">.</span><span class="n">reject</span><span class="p">([</span><span class="n">Part</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="s2">&quot;Another run is already active.&quot;</span><span class="p">)])</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>        <span class="k">return</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>    <span class="o">...</span>
+</code></pre></div>
+<p>A check before <code>send()</code> cannot hold a place for the task: two requests at
+the same instant can both pass it. Use it to answer the common case early,
+and make the producer's check the one that decides. The
+<a href="https://github.com/redis/fastapi-redis-sdk/tree/main/examples/incident_triage_app">incident triage example</a>
+does both.</p>
+<hr />
+<h2 id="the-producer">The producer<a class="headerlink" href="#the-producer" title="Permanent link">&para;</a></h2>
+<p><code>send()</code> runs your producer as a task the SDK owns. The <code>TaskRequest</code> holds
+<code>task_id</code>, <code>context_id</code>, the user's <code>message</code> and <code>continuation</code>, which is
+<code>True</code> when the message continues a task that waited for input.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">triage</span><span class="p">(</span><span class="n">task</span><span class="p">:</span> <span class="n">TaskWriter</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">TaskRequest</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>    <span class="k">await</span> <span class="n">task</span><span class="o">.</span><span class="n">status</span><span class="p">([</span><span class="n">Part</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="s2">&quot;Reading the dashboards&quot;</span><span class="p">)])</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">query_metrics</span><span class="p">(</span><span class="n">request</span><span class="o">.</span><span class="n">message</span><span class="o">.</span><span class="n">text</span><span class="p">())</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>    <span class="k">await</span> <span class="n">task</span><span class="o">.</span><span class="n">status</span><span class="p">([</span><span class="n">Part</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;tool&quot;</span><span class="p">:</span> <span class="s2">&quot;metrics&quot;</span><span class="p">,</span> <span class="s2">&quot;result&quot;</span><span class="p">:</span> <span class="n">result</span><span class="p">})])</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    <span class="n">first</span> <span class="o">=</span> <span class="kc">True</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>    <span class="k">async</span> <span class="k">for</span> <span class="n">chunk</span> <span class="ow">in</span> <span class="n">model</span><span class="o">.</span><span class="n">stream</span><span class="p">(</span><span class="n">result</span><span class="p">):</span>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>        <span class="k">await</span> <span class="n">task</span><span class="o">.</span><span class="n">artifact</span><span class="p">(</span><span class="s2">&quot;answer&quot;</span><span class="p">,</span> <span class="p">[</span><span class="n">Part</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="n">chunk</span><span class="p">)],</span> <span class="n">append</span><span class="o">=</span><span class="ow">not</span> <span class="n">first</span><span class="p">)</span>
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>        <span class="n">first</span> <span class="o">=</span> <span class="kc">False</span>
+<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>    <span class="k">await</span> <span class="n">task</span><span class="o">.</span><span class="n">artifact</span><span class="p">(</span><span class="s2">&quot;answer&quot;</span><span class="p">,</span> <span class="p">[</span><span class="n">Part</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="s2">&quot;&quot;</span><span class="p">)],</span> <span class="n">append</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">last_chunk</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Writes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>await artifact(artifact_id, parts, *, name, append, last_chunk)</code></td>
+<td>An artifact, or a chunk of one</td>
+</tr>
+<tr>
+<td><code>await message(parts)</code></td>
+<td>A message from the agent</td>
+</tr>
+<tr>
+<td><code>await status(message=None)</code></td>
+<td>Progress: a <code>WORKING</code> status update with an optional message, such as a tool call. Readers get it; <code>get_task()</code> does not show its message</td>
+</tr>
+<tr>
+<td><code>require_input(message)</code>, <code>require_auth(message)</code>, <code>reject(message)</code></td>
+<td>Nothing yet: they choose the state the task gets when the producer returns</td>
+</tr>
+</tbody>
+</table>
+<p>Each <code>await</code> returns the entry ID. To stream text, write a first chunk, then
+chunks with <code>append=True</code>, and mark the last with <code>last_chunk=True</code>. A chunk
+with <code>append</code> adds its parts to the artifact; one without it replaces them.</p>
+<p>How the producer finishes sets the task's state:</p>
+<table>
+<thead>
+<tr>
+<th>The producer</th>
+<th>State</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Returns</td>
+<td><code>COMPLETED</code></td>
+</tr>
+<tr>
+<td>Returns after <code>require_input()</code> / <code>require_auth()</code></td>
+<td><code>INPUT_REQUIRED</code> / <code>AUTH_REQUIRED</code>, with your message</td>
+</tr>
+<tr>
+<td>Returns after <code>reject()</code></td>
+<td><code>REJECTED</code>, with your message</td>
+</tr>
+<tr>
+<td>Raises</td>
+<td><code>FAILED</code></td>
+</tr>
+<tr>
+<td>Is cancelled</td>
+<td><code>CANCELED</code></td>
+</tr>
+</tbody>
+</table>
+<p>A <code>FAILED</code> update masks the cause. It carries a generic message, "The agent
+failed.", and <code>metadata.redisFastapi.code</code> set to <code>producer_error</code>, whatever
+the exception was. The exception itself is logged, and nothing of it is sent:
+not its text, and not a <code>code</code> attribute it may have.</p>
+<p>The SDK masks the cause on purpose. An exception can hold what a client must
+not see: a provider's error code such as <code>insufficient_quota</code> or
+<code>invalid_api_key</code>, or internal text. The update is stored in the task, so
+everyone who reads the task later would get it too. The SDK cannot tell
+which detail is safe or useful to show, so it shows none.</p>
+<p>Telling the user why a task failed is the application's job. Catch the
+error in the producer, say what the user should know in your own words, and
+then let the task fail, or refuse it:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">triage</span><span class="p">(</span><span class="n">task</span><span class="p">:</span> <span class="n">TaskWriter</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">TaskRequest</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>    <span class="k">try</span><span class="p">:</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>        <span class="o">...</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>    <span class="k">except</span> <span class="n">ProviderQuotaError</span><span class="p">:</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>        <span class="k">await</span> <span class="n">task</span><span class="o">.</span><span class="n">message</span><span class="p">([</span><span class="n">Part</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="s2">&quot;The assistant is unavailable right now.&quot;</span><span class="p">)])</span>
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>        <span class="k">raise</span>                      <span class="c1"># the task still ends FAILED, masked</span>
+</code></pre></div>
+<p>Readers get your message as an event before the <code>FAILED</code> update. To end the
+task with your message in its final state, call <code>reject([...])</code> and return;
+the task then ends as <code>REJECTED</code>.</p>
+<p>Inside the producer, a write raises:</p>
+<ul>
+<li><code>TaskExpired</code> when the task outlived <code>task_max_lifetime</code>.</li>
+<li><code>ValueError</code> for an event over <code>task_max_event_bytes</code>, or once the producer
+  has written <code>task_max_events</code> events.</li>
+<li><code>StreamStoreError</code> when Redis did not confirm the write. The SDK does not
+  retry it (see <a href="#limits-and-limitations">Limits and limitations</a>).</li>
+</ul>
+<hr />
+<h2 id="pausing-for-input">Pausing for input<a class="headerlink" href="#pausing-for-input" title="Permanent link">&para;</a></h2>
+<p>A producer that needs an answer or an approval says so and returns:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">triage</span><span class="p">(</span><span class="n">task</span><span class="p">:</span> <span class="n">TaskWriter</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="n">TaskRequest</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="n">request</span><span class="o">.</span><span class="n">continuation</span><span class="p">:</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>        <span class="n">task</span><span class="o">.</span><span class="n">require_input</span><span class="p">([</span><span class="n">Part</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="s2">&quot;Which service is slow?&quot;</span><span class="p">)])</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>        <span class="k">return</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="o">...</span>  <span class="c1"># request.message holds the user&#39;s answer</span>
+</code></pre></div>
+<p>The task goes to <code>INPUT_REQUIRED</code> with that message, and no producer runs
+while it waits. <code>require_auth()</code> does the same with <code>AUTH_REQUIRED</code>. The
+client then sends a message with the task's ID:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">send</span><span class="p">(</span><span class="n">triage</span><span class="p">,</span> <span class="n">answer</span><span class="p">,</span> <span class="n">task_id</span><span class="o">=</span><span class="n">task_id</span><span class="p">)</span>
+</code></pre></div>
+<p><code>send()</code> adds the message to the task's stream, sets the task to <code>WORKING</code>
+and starts a new producer. The SDK keeps no agent state between the two
+producers: keep the conversation in your agent SDK's session or checkpoint
+store.</p>
+<p>A message for a task that is working or has ended raises <code>TaskNotInterrupted</code>
+(<code>409</code>). A <code>messageId</code> that another task in the context already used raises
+<code>TaskMessageConflict</code> (<code>409</code>).</p>
+<hr />
+<h2 id="reading">Reading<a class="headerlink" href="#reading" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="k">return</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">sse</span><span class="p">(</span><span class="n">task_id</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span> <span class="n">deadline</span><span class="o">=</span><span class="n">session_expiry</span><span class="p">(</span><span class="n">request</span><span class="p">))</span>
+</code></pre></div>
+<p><code>tasks.sse()</code> sends the task's events from the first one, and ends when the
+task reaches a terminal state. Each frame's <code>data:</code> is one A2A
+<code>StreamResponse</code>. The response stays open while the task waits for input, so
+the continuation arrives on the same connection.</p>
+<p>The cursor, the status codes and the ways a response ends are those of a
+stream reader: see <a href="../streams/#reading">Reading</a> in the Redis Streams guide.</p>
+<h3 id="reading-without-http">Reading without HTTP<a class="headerlink" href="#reading-without-http" title="Permanent link">&para;</a></h3>
+<p><code>events()</code> is the same read for code that is not an SSE response, such as a
+WebSocket handler:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="n">events</span> <span class="o">=</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">events</span><span class="p">(</span><span class="n">task_id</span><span class="p">)</span>        <span class="c1"># raises TaskNotFound here</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">accept</span><span class="p">()</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="k">async</span> <span class="k">with</span> <span class="n">events</span><span class="p">:</span>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>    <span class="k">async</span> <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">events</span><span class="p">:</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>        <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">to_json</span><span class="p">())</span>
+</code></pre></div>
+<p>See <a href="../streams/#reading-without-http">Reading without HTTP</a> in the Redis
+Streams guide, and the <a href="../../api/reference/#tasks">API reference</a> for the
+parameters of <code>events()</code>.</p>
+<hr />
+<h2 id="cancelling">Cancelling<a class="headerlink" href="#cancelling" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">task</span> <span class="o">=</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">cancel</span><span class="p">(</span><span class="n">task_id</span><span class="p">,</span> <span class="n">context_id</span><span class="o">=</span><span class="n">context_id</span><span class="p">)</span>
+</code></pre></div>
+<p><code>cancel()</code> sets the task to <code>CANCELED</code> and returns it. Every reader gets the
+update and stops. The producer stops too: in the same process at once, in
+another process within one <code>stream_heartbeat_interval</code>. The cancel reaches the
+model call or tool the producer waits on.</p>
+<p>A write checks only that the task still exists. So a producer in another
+process can still write for up to one heartbeat after the cancel. Those
+events land after the terminal state, where no reader and no <code>get_task()</code>
+looks; they use memory until the task expires.</p>
+<p>A task in an interrupted state can be cancelled. A task that already reached a
+terminal state raises <code>TaskNotCancelable</code> (<code>409</code>). A closed connection never
+cancels a task.</p>
+<hr />
+<h2 id="producers-that-stop">Producers that stop<a class="headerlink" href="#producers-that-stop" title="Permanent link">&para;</a></h2>
+<p>A process that dies takes its producers with it, and they write no last
+state. Each reader finds out by itself: when a <code>SUBMITTED</code> or <code>WORKING</code> task
+adds no entry for <code>task_silence_timeout</code> (a minute by default), the reader
+sends a last update and ends:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="p">{</span><span class="nt">&quot;statusUpdate&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;taskId&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;contextId&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">,</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">  </span><span class="nt">&quot;status&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;state&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;TASK_STATE_FAILED&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;timestamp&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">,</span>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="w">             </span><span class="nt">&quot;message&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;messageId&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;lost-&lt;taskId&gt;&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;role&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;ROLE_AGENT&quot;</span><span class="p">,</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="w">                         </span><span class="nt">&quot;taskId&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;contextId&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">,</span>
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="w">                         </span><span class="nt">&quot;parts&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">&quot;text&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;The agent stopped responding.&quot;</span><span class="p">}]}},</span>
+<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="w">  </span><span class="nt">&quot;metadata&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;redisFastapi&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;lost&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">}}}}</span>
+</code></pre></div>
+<ul>
+<li><strong>Long tool calls.</strong> While a producer is quiet, the SDK writes a hidden ping
+  entry for it, often enough that no reader waits out the timeout. Readers
+  never show pings.</li>
+<li><strong>The lost update is provisional.</strong> No reader writes it to Redis, and it has
+  no <code>id:</code>. A producer that was only stalled can still write a real terminal
+  state, which <code>get_task()</code> and new readers then show. A client that does not
+  close on the lost update reconnects and gets it again after another timeout.</li>
+<li><strong>A Redis outage is not silence.</strong> A reader counts only reads that
+  succeeded.</li>
+<li><strong>An interrupted task is never lost.</strong> It has no producer by design.</li>
+<li><strong><code>get_task()</code> finds out from a lease.</strong> The keepalive beside a producer
+  renews a field in the status hash once per heartbeat, and Redis expires it
+  after <code>task_silence_timeout</code>. A working task without the field has lost
+  its producer. The producer's process sets the length, so use one
+  <code>task_silence_timeout</code> in every process of the application.</li>
+</ul>
+<hr />
+<h2 id="task-status">Task status<a class="headerlink" href="#task-status" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="n">task</span> <span class="o">=</span> <span class="k">await</span> <span class="n">tasks</span><span class="o">.</span><span class="n">get_task</span><span class="p">(</span><span class="n">task_id</span><span class="p">)</span>
+</code></pre></div>
+<p><code>get_task()</code> returns a <code>Task</code> with its <code>id</code>, <code>context_id</code> and <code>status</code>, or
+<code>None</code> when there is no such task. By default it is one <code>HMGET</code>,
+whatever the task's length. A live task whose producer has renewed nothing for
+<code>task_silence_timeout</code> comes back <code>FAILED</code> with the lost marker in its
+<code>metadata</code>, as its readers report it. The <code>status</code> is the one of the task's
+last change of state: a progress update from <code>status()</code> is an event for
+readers, and <code>get_task()</code> does not show its message.</p>
+<p>Two arguments also read the task's stream, which costs one pass over it:</p>
+<ul>
+<li><code>include_artifacts=True</code> adds the artifacts, with the parts of their chunks
+  joined in order.</li>
+<li><code>history_length</code> adds the newest messages: <code>None</code> for all of them, a number
+  for that many. The default, <code>0</code>, adds none.</li>
+</ul>
+<div class="admonition warning">
+<p class="admonition-title">Reading artifacts or history costs as much as the task is long</p>
+<p>With either argument, every call reads the task's whole stream again,
+parses each entry, and holds the result in memory. Nothing is cached, and
+a small <code>history_length</code> still reads everything before it cuts. The SDK
+sets no bound on this read.</p>
+<ul>
+<li><strong>Do not poll with these arguments.</strong> A client that asks every two
+  seconds for a task of 3,000 chunks makes the server read about 45,000
+  entries to follow it. Poll with the defaults, which cost the same for
+  any task, and read the content from the <a href="#reading">events</a>.</li>
+<li><strong>Do not let a client choose them freely.</strong> A user who may call such a
+  route can call it in a loop on a large task.</li>
+<li><strong>The size of a task has no single limit.</strong> <code>task_max_events</code> counts
+  the events of one producer, so each continuation may add as many
+  again. At the defaults one producer can write about 650 MB: 10,000
+  events of 64 KiB.</li>
+</ul>
+</div>
+<hr />
+<h2 id="lifetime-and-expiry">Lifetime and expiry<a class="headerlink" href="#lifetime-and-expiry" title="Permanent link">&para;</a></h2>
+<p>A task lives <code>task_max_lifetime</code> (an hour by default) from the send that
+created it. Waits for input count, and nothing extends it. Once the task
+reaches a terminal state it stays readable for <code>task_done_ttl</code> (two minutes by
+default), or until its lifetime ends if that is sooner.</p>
+<p>A task that reaches its lifetime records no terminal state. Its keys expire:
+<code>get_task()</code> returns <code>None</code>, an open response closes with no event, the
+reconnect gets <code>404</code>, and a producer's next write raises <code>TaskExpired</code>. Set
+<code>task_max_lifetime</code> for the longest task you expect, waits included.</p>
+<p>A <code>messageId</code> is remembered for the task's whole lifetime, so it can outlive
+a task that ended early. A retried send then raises <code>TaskNotFound</code>.</p>
+<hr />
+<h2 id="shutdown-and-deploys">Shutdown and deploys<a class="headerlink" href="#shutdown-and-deploys" title="Permanent link">&para;</a></h2>
+<p>At shutdown the SDK refuses new sends with <code>503</code>, waits for sends in flight,
+and cancels every producer. Each writes <code>CANCELED</code>, and then the pool closes.
+Producers get five seconds for this.</p>
+<p>A deploy has two outcomes. A graceful stop ends running tasks as <code>CANCELED</code>,
+and readers get that update when they reconnect to the new process. A process
+killed before its lifespan runs leaves its tasks to be reported lost after
+<code>task_silence_timeout</code>. For how open responses delay a stop, see
+<a href="../streams/#how-the-response-ends">How the response ends</a>.</p>
+<hr />
+<h2 id="deploying-as-separate-services">Deploying as separate services<a class="headerlink" href="#deploying-as-separate-services" title="Permanent link">&para;</a></h2>
+<p>One process can serve everything, and for a small application it should. You
+do not need this recipe. Without it, though, three things can happen as load
+grows:</p>
+<ul>
+<li><strong>Connection starvation.</strong> Each live reader holds one Redis connection
+  while it waits for the next entry. Readers share the pool with the rest of
+  the application, so enough of them leave no connection for the cache, the
+  sessions, the rate limiter or a producer's writes.</li>
+<li><strong>Duplicated events, on Redis Cluster.</strong> redis-py's Cluster client sends a
+  command again after a timeout or a dropped connection. For <code>artifact()</code>,
+  <code>message()</code>, <code>status()</code> and your own <code>XADD</code> that can store one event twice,
+  when Redis ran the first write and only its reply was lost. From Redis 8.6
+  the SDK's writes are stored once; your own <code>XADD</code> is not, unless it uses
+  <code>IDMP</code>.</li>
+<li><strong>No retries for the other features, on Redis Cluster.</strong> You can turn that
+  retry off with <code>REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS=0</code>, but the setting
+  covers the whole process: the cache, the sessions and the rate limiter then
+  lose their recovery during a failover.</li>
+</ul>
+<p>The recipe avoids all three. Run the same application as three services
+against the same Redis, and route by path:</p>
+<table>
+<thead>
+<tr>
+<th>Service</th>
+<th>Serves</th>
+<th>Why it is separate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>api</code></td>
+<td>Everything not listed below</td>
+<td>Keeps redis-py's retries for cache, sessions, rate limits</td>
+</tr>
+<tr>
+<td><code>producers</code></td>
+<td>Routes that call <code>tasks.send()</code> or run <code>XADD</code></td>
+<td>Retries off: a write whose reply is lost is not sent again</td>
+</tr>
+<tr>
+<td><code>streams</code></td>
+<td>The SSE routes</td>
+<td>Readers get a connection pool of their own</td>
+</tr>
+</tbody>
+</table>
+<p>On standalone Redis or Sentinel, redis-py does not send a command again. Two
+services are enough there: <code>streams</code>, and one for everything else.</p>
+<p>The application needs no change. Start the <a href="#agent-tasks">quick start</a> three
+times:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">REDIS_URL</span><span class="o">=</span>redis://redis-cluster:6379
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">REDIS_CLUSTER</span><span class="o">=</span><span class="nb">true</span>
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="c1"># api: defaults</span>
+<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>uvicorn<span class="w"> </span>main:app<span class="w"> </span>--port<span class="w"> </span><span class="m">8001</span>
+<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>
+<a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a><span class="c1"># producers: never send a write again</span>
+<a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a><span class="nv">REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS</span><span class="o">=</span><span class="m">0</span><span class="w"> </span>uvicorn<span class="w"> </span>main:app<span class="w"> </span>--port<span class="w"> </span><span class="m">8002</span>
+<a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a>
+<a id="__codelineno-14-10" name="__codelineno-14-10" href="#__codelineno-14-10"></a><span class="c1"># streams: defaults</span>
+<a id="__codelineno-14-11" name="__codelineno-14-11" href="#__codelineno-14-11"></a>uvicorn<span class="w"> </span>main:app<span class="w"> </span>--port<span class="w"> </span><span class="m">8003</span>
+</code></pre></div>
+<p>Each <code>streams</code> process serves 64 readers by default. For more, set
+<code>REDIS_STREAM_MAX_READERS</code> on that service; its pool
+<a href="../streams/#limits">grows with the reader cap</a>.</p>
+<p>Then route by path, here with nginx:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="k">server</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="w">    </span><span class="kn">listen</span><span class="w"> </span><span class="mi">8000</span><span class="p">;</span>
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>
+<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="w">    </span><span class="kn">location</span><span class="w"> </span><span class="p">~</span><span class="w"> </span><span class="sr">^/contexts/[^/]+/messages$</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a><span class="w">        </span><span class="kn">proxy_pass</span><span class="w"> </span><span class="s">http://127.0.0.1:8002</span><span class="p">;</span><span class="w">   </span><span class="c1"># producers</span>
+<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a>
+<a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a><span class="w">    </span><span class="kn">location</span><span class="w"> </span><span class="p">~</span><span class="w"> </span><span class="sr">^/contexts/[^/]+/tasks/[^/]+/events$</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a><span class="w">        </span><span class="kn">proxy_pass</span><span class="w"> </span><span class="s">http://127.0.0.1:8003</span><span class="p">;</span><span class="w">   </span><span class="c1"># streams</span>
+<a id="__codelineno-15-10" name="__codelineno-15-10" href="#__codelineno-15-10"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-15-11" name="__codelineno-15-11" href="#__codelineno-15-11"></a>
+<a id="__codelineno-15-12" name="__codelineno-15-12" href="#__codelineno-15-12"></a><span class="w">    </span><span class="kn">location</span><span class="w"> </span><span class="s">/</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-15-13" name="__codelineno-15-13" href="#__codelineno-15-13"></a><span class="w">        </span><span class="kn">proxy_pass</span><span class="w"> </span><span class="s">http://127.0.0.1:8001</span><span class="p">;</span><span class="w">   </span><span class="c1"># api</span>
+<a id="__codelineno-15-14" name="__codelineno-15-14" href="#__codelineno-15-14"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-15-15" name="__codelineno-15-15" href="#__codelineno-15-15"></a><span class="p">}</span>
+</code></pre></div>
+<p>No sticky routing is needed: readers, producers and cancels share only Redis.
+<code>cancel()</code> and <code>get_task()</code> stay in the <code>api</code> service, since both are safe to
+repeat.</p>
+<p>Keep one rule: only the <code>producers</code> service may serve a route that calls
+<code>tasks.send()</code> or runs <code>XADD</code> on a stream. Nothing checks this at runtime. A
+misplaced route works, and can store an event twice after a lost reply.</p>
+<p>What you accept:</p>
+<ul>
+<li>Everything in the <code>producers</code> service loses redis-py's Cluster retry,
+  including a session lookup in its access check. During a failover a send
+  can answer <code>503</code>. A retried send is safe: it carries the same <code>messageId</code>.</li>
+<li>A deploy of the <code>producers</code> service cancels its running tasks. Deploys of
+  the other two do not.</li>
+</ul>
+<hr />
+<h2 id="access">Access<a class="headerlink" href="#access" title="Permanent link">&para;</a></h2>
+<p>The SDK does not decide who may use a task. Authorize before every call:
+neither a task ID nor a context ID is a credential.</p>
+<p>The context ID is part of the task ID, so it travels into URLs, clients and
+logs. It must not be a secret.</p>
+<p>Every call but a new <code>send()</code> finds the task from its ID alone. Pass
+<code>context_id</code> as well when you authorize by conversation: if it differs from
+the task ID's context, the SDK answers as for a task that does not exist,
+with no Redis call. <code>sse()</code>, <code>events()</code>, <code>cancel()</code> and a continuing <code>send()</code>
+raise <code>TaskNotFound</code>, and <code>get_task()</code> returns <code>None</code>. So a user who may read
+chat A cannot reach chat B's task under chat A's URL.</p>
+<p>Pass the credential's expiry as <code>deadline</code> to <code>sse()</code>, as for any stream (see
+<a href="../streams/#ending-a-connection-with-the-credential">Ending a connection with the credential</a>).</p>
+<hr />
+<h3 id="redis-permissions">Redis permissions<a class="headerlink" href="#redis-permissions" title="Permanent link">&para;</a></h3>
+<p>A process that only serves task readers runs no write command. On top of the
+<a href="../streams/#redis-permissions">stream reader's commands</a> it needs two more
+for <code>sse()</code> and <code>events()</code>, and one more for <code>get_task()</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>+xread +xrange +xinfo|stream +type +multi +exec
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>+hget +exists
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a>+hmget
+</code></pre></div>
+<p>A process that calls <code>send()</code> or <code>cancel()</code>, or runs producers, writes: give
+it full command rights on the SDK's keys. An ACL without <code>+hgetex</code> costs
+nothing but the <a href="#newer-redis-versions">newer command</a>. It runs no Lua script: its state
+changes are <code>WATCH</code>, <code>MULTI</code> and <code>EXEC</code> transactions.</p>
+<hr />
+<h2 id="agent-sdk-recipes">Agent SDK recipes<a class="headerlink" href="#agent-sdk-recipes" title="Permanent link">&para;</a></h2>
+<p>Agent SDKs such as the OpenAI Agents SDK, PydanticAI, Google ADK and LangGraph
+run the agent loop and give you its events as an async iterator. A producer is
+a short loop that maps those events to writes. The example apps in
+<a href="https://github.com/redis/fastapi-redis-sdk/tree/main/examples/agent_sdks"><code>examples/agent_sdks/</code></a>
+show one file per SDK. These SDKs often rename their events, so check an
+example against the version you run.</p>
+<p>The rules are the same for every SDK:</p>
+<ul>
+<li><strong>A text delta is an artifact chunk.</strong> Write the first under one
+  <code>artifact_id</code>, the rest with <code>append=True</code>, and the last with
+  <code>last_chunk=True</code>.</li>
+<li><strong>A tool call or a tool result is a status update.</strong> Call <code>status()</code> with a
+  <code>Part(data=...)</code> that holds the fields the client shows.</li>
+<li><strong>Map events, do not store them whole.</strong> An SDK event often holds the agent
+  and its tools, and can be large. Pick the fields the client needs. Every
+  event must fit in <code>task_max_event_bytes</code>, so send a large tool result as a
+  summary.</li>
+<li><strong>A pause for a person is <code>require_input()</code>.</strong> When the agent waits for an
+  approval (OpenAI Agents SDK interruptions, PydanticAI deferred tools, ADK
+  long-running tools, a LangGraph interrupt), call <code>require_input()</code> and
+  return. Resume the agent in the producer of the next message, where
+  <code>request.continuation</code> is <code>True</code>.</li>
+<li><strong>Let errors and cancels pass.</strong> An exception from the SDK, such as a
+  provider error, fails the task. A cancel reaches the model call or tool the
+  SDK waits on. Do not catch <code>asyncio.CancelledError</code>.</li>
+<li><strong>The conversation lives elsewhere.</strong> Keep it in the SDK's own session or
+  checkpoint store, keyed by <code>request.context_id</code>.</li>
+</ul>
+<hr />
+<h2 id="errors-and-status-codes">Errors and status codes<a class="headerlink" href="#errors-and-status-codes" title="Permanent link">&para;</a></h2>
+<p>The handler <code>.streams()</code> registers answers each error with
+<code>{"detail": ..., "code": ...}</code>. The <a href="../streams/#errors-and-status-codes">stream errors</a>
+apply as well: <code>401</code>, <code>409 cursor_ahead</code>, <code>422 invalid_cursor</code> and <code>503</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Cause</th>
+<th>Exception</th>
+<th><code>code</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>204</code></td>
+<td><code>sse()</code>: the cursor is the terminal update</td>
+<td>-</td>
+<td>-</td>
+</tr>
+<tr>
+<td><code>404</code></td>
+<td>No such task: unknown, expired, or another context's</td>
+<td><code>TaskNotFound</code></td>
+<td><code>task_not_found</code></td>
+</tr>
+<tr>
+<td><code>409</code></td>
+<td><code>cancel()</code>: the task already reached a terminal state</td>
+<td><code>TaskNotCancelable</code></td>
+<td><code>task_not_cancelable</code></td>
+</tr>
+<tr>
+<td><code>409</code></td>
+<td><code>send()</code>: the task is not waiting for input</td>
+<td><code>TaskNotInterrupted</code></td>
+<td><code>task_not_interrupted</code></td>
+</tr>
+<tr>
+<td><code>409</code></td>
+<td><code>send()</code>: the <code>messageId</code> belongs to another task in the context</td>
+<td><code>TaskMessageConflict</code></td>
+<td><code>task_message_conflict</code></td>
+</tr>
+<tr>
+<td><code>413</code></td>
+<td><code>send()</code>: the message is larger than <code>task_max_event_bytes</code></td>
+<td><code>TaskMessageTooLarge</code></td>
+<td><code>task_message_too_large</code></td>
+</tr>
+<tr>
+<td><code>422</code></td>
+<td>A malformed ID, or a message whose IDs disagree with the call</td>
+<td><code>TaskInvalidId</code></td>
+<td><code>invalid_task_id</code></td>
+</tr>
+<tr>
+<td><code>503</code></td>
+<td>Redis unavailable, or the application is shutting down</td>
+<td><code>StreamStoreError</code></td>
+<td><code>stream_unavailable</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>TaskExpired</code> is raised only inside a producer. <code>TaskError</code> is the base of
+the task exceptions, and itself a <code>StreamError</code>.</p>
+<hr />
+<h2 id="limits-and-limitations">Limits and limitations<a class="headerlink" href="#limits-and-limitations" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>No write retry before Redis 8.6.</strong> The SDK does not repeat a failed
+  <code>artifact()</code>, <code>message()</code> or <code>status()</code>, because a second write could store
+  the event twice. Unless the producer catches the error, the task fails.
+  From Redis 8.6 the SDK sends the write again, and Redis stores it once.
+  Sends, interrupts, ends and cancels are retried on every version: each
+  applies once.</li>
+<li><strong>A write is not checked against the task's state.</strong> It lands after a
+  cancel from another process, for up to one heartbeat, and no reader sees
+  it. A producer whose last status change lost its reply, and which a
+  continuation then replaced, could also write once more into the continued
+  task before its keepalive stops it; readers would see that event.</li>
+<li><strong>Redis Cluster can store an event twice, before Redis 8.6.</strong> redis-py's
+  Cluster client sends a command again by itself, below the SDK. Set
+  <code>REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS=0</code> in the process that writes; see
+  <a href="#deploying-as-separate-services">Deploying as separate services</a>.</li>
+<li><strong>Producers run in the FastAPI application.</strong> A producer dies with its
+  process and does not survive a deploy. Its task cannot be handed to another
+  process; the user sends a new message.</li>
+<li><strong>One Cluster slot per context.</strong> A context's keys share a hash tag, so all
+  tasks of one conversation are on one node.</li>
+<li><strong>No <code>ListTasks</code>.</strong> The SDK keeps no index of a context's tasks. Store the
+  task IDs you need.</li>
+<li><strong>Events per producer.</strong> One producer may write <code>task_max_events</code> events,
+  each at most <code>task_max_event_bytes</code>. The SDK never trims a task.</li>
+<li><strong>Readers.</strong> Each <code>sse()</code> response and <code>events()</code> iterator is a stream
+  reader, with the <a href="../streams/#limits">limits</a> of one.</li>
+</ul>
+<hr />
+<h2 id="redis-keys">Redis keys<a class="headerlink" href="#redis-keys" title="Permanent link">&para;</a></h2>
+<p>Every key uses the SDK's <code>prefix</code> setting (<code>REDIS_PREFIX</code>, default
+<code>rf</code>):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>&lt;prefix&gt;:t:{&lt;contextId&gt;}:t:&lt;taskId&gt;     Stream   the task&#39;s events, and hidden pings
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>&lt;prefix&gt;:t:{&lt;contextId&gt;}:t:&lt;taskId&gt;:s   Hash     state, status (JSON), owner, alive
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>&lt;prefix&gt;:t:{&lt;contextId&gt;}:m:&lt;messageId&gt;  String   the task and send that took this messageId
+</code></pre></div>
+<p>Every key of a context begins with <code>&lt;prefix&gt;:t:{&lt;contextId&gt;}:</code>, so the
+pattern <code>&lt;prefix&gt;:t:{&lt;contextId&gt;}:*</code> finds them all.</p>
+<p>The stream and the status hash expire together. <code>alive</code> is the producer's
+lease: a field with a TTL of its own, present only while a producer works
+(see <a href="#producers-that-stop">Producers that stop</a>). The task ID begins with the
+context ID, so the SDK builds a task's keys from its ID alone. Events are
+stored as A2A JSON, unencrypted: anyone who can read the key can read them.</p>
+<hr />
+<h2 id="settings">Settings<a class="headerlink" href="#settings" title="Permanent link">&para;</a></h2>
+<p>Every setting is an environment variable prefixed <code>REDIS_</code>, so
+<code>task_max_lifetime</code> is <code>REDIS_TASK_MAX_LIFETIME</code>. Durations are whole seconds.
+The <a href="../streams/#settings">stream settings</a> apply too.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>task_max_lifetime</code></td>
+<td><code>3600</code></td>
+<td>Lifetime of a task from its creation; waits for input count, and no write extends it</td>
+</tr>
+<tr>
+<td><code>task_done_ttl</code></td>
+<td><code>120</code></td>
+<td>How long a task stays readable after a terminal state; never extends the lifetime</td>
+</tr>
+<tr>
+<td><code>task_max_events</code></td>
+<td><code>10000</code></td>
+<td>Most events one producer may write</td>
+</tr>
+<tr>
+<td><code>task_max_event_bytes</code></td>
+<td><code>65536</code></td>
+<td>Largest event, in bytes of JSON</td>
+</tr>
+<tr>
+<td><code>task_silence_timeout</code></td>
+<td><code>60</code></td>
+<td>Silence after which a reader reports a live task's producer as lost</td>
+</tr>
+</tbody>
+</table>
+<p><code>.tasks()</code> raises <code>StreamConfigurationError</code> when <code>task_silence_timeout</code> is
+less than three times <code>stream_heartbeat_interval</code>. The heartbeat also sets how
+often a producer checks for a cancel.</p>
+<p>Metrics: see <a href="../streams/#telemetry">Telemetry</a> in the streams guide.</p>
+
+
+
+
+
+
+
+  
+    
+  
+  
+    
+  
+
+
+  <aside class="md-source-file">
+    
+      
+  <span class="md-source-file__fact">
+    <span class="md-icon" title="Last update">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
+    </span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 16:40:49 UTC">December 11, 2026</span>
+  </span>
+
+    
+    
+      
+  <span class="md-source-file__fact">
+    <span class="md-icon" title="Created">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.47 15.08 11 13V7h1.5v5.25l3.08 1.83c-.41.28-.79.62-1.11 1m-1.39 4.84c-.36.05-.71.08-1.08.08-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8c0 .37-.03.72-.08 1.08.69.1 1.33.32 1.92.64.1-.56.16-1.13.16-1.72 0-5.5-4.5-10-10-10S2 6.5 2 12s4.47 10 10 10c.59 0 1.16-.06 1.72-.16-.32-.59-.54-1.23-.64-1.92M18 15v3h-3v2h3v3h2v-3h3v-2h-3v-3z"/></svg>
+    </span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 16:40:49 UTC">December 11, 2026</span>
+  </span>
+
+    
+    
+    
+  </aside>
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/redis/fastapi-redis-sdk" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.instant", "navigation.tracking", "navigation.tabs", "navigation.sections", "navigation.expand", "navigation.top", "search.suggest", "search.highlight", "content.code.copy", "content.code.annotate"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+    
+  </body>
+</html>

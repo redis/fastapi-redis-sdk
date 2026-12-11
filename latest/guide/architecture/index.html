@@ -868,6 +868,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#redis-streams" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Redis Streams
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Redis Streams">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#agent-tasks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Agent tasks
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#redis-74-and-newer-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Redis 7.4 and newer versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#telemetry" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -958,6 +997,62 @@
     
   
     Sessions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../streams/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Redis Streams
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent Tasks
   
 
     
@@ -1451,6 +1546,45 @@
       
     </span>
   </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#redis-streams" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Redis Streams
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Redis Streams">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#agent-tasks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Agent tasks
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#redis-74-and-newer-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Redis 7.4 and newer versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2113,6 +2247,197 @@ cookie names a session that does not exist.</p>
 comes before the endpoint's own spans, and <code>session.rotate</code>, <code>session.create</code>
 or <code>session.save</code> comes after them.</p>
 <hr />
+<h2 id="redis-streams">Redis Streams<a class="headerlink" href="#redis-streams" title="Permanent link">&para;</a></h2>
+<p>The SDK serves a Redis Stream as an SSE response. The application names the
+key, and anything that runs <code>XADD</code> is a producer. A reader replays the entries
+already in the stream, then follows new ones, with the same <code>XREAD</code>. Each
+event's <code>id:</code> is its entry ID, so a client that reconnects sends the last ID
+it got, and the reader starts after it.</p>
+<pre class="mermaid"><code>sequenceDiagram
+    participant B as Client
+    participant A as API process
+    participant R as Redis
+
+    B-&gt;&gt;A: GET /events
+    A-&gt;&gt;R: check the key, read the first page
+    A--&gt;&gt;B: 200, replayed entries
+    loop while the response is open
+        A-&gt;&gt;R: XREAD BLOCK after cursor
+        R--&gt;&gt;A: new entries
+        A--&gt;&gt;B: events (id: entry ID)
+    end
+
+    Note over B,A: connection drops
+    B-&gt;&gt;A: GET /events, Last-Event-ID: entry ID
+    A-&gt;&gt;R: check the key, read the first page after the entry ID
+    A--&gt;&gt;B: 200, only the entries after it</code></pre>
+<p>Six rules hold this together:</p>
+<ol>
+<li><strong>One read loop.</strong> The reader replays and follows with the same <code>XREAD</code>,
+   so there is no splice between a replay source and a live source, and no
+   Pub/Sub beside the stream.</li>
+<li><strong>Checks before the first byte.</strong> One transaction reads the key's type,
+   <code>XINFO STREAM</code> and the first page, so the decision on <code>404</code>, <code>500</code>, <code>409</code>
+   or <code>204</code> and the first page are one snapshot.</li>
+<li><strong>Readers only read.</strong> A reader needs no write permission. The SDK assumes
+   no field layout, never trims, and knows no end of a stream unless the
+   application names one.</li>
+<li><strong>The cursor is the last entry read.</strong> When the reader skips entries, it
+   sends an <code>id:</code> with no data, so the client's cursor never falls behind.</li>
+<li><strong>The client holds the cursor.</strong> The SDK uses no consumer group and
+   stores nothing about a reader, in Redis or in the process. A reconnect
+   carries all that a reader needs, so any process can serve it, and a
+   reader that goes away leaves nothing to clean up.</li>
+<li><strong>A response ends without an event.</strong> After the first byte the status is
+   sent, so the SDK cannot report a failure there. At a deadline, a
+   shutdown, a slow client or a Redis outage it closes the response. The
+   client reconnects, and the checks before the first byte answer with a
+   status, or the reader resumes.</li>
+</ol>
+<p><code>sse()</code> is two public steps. <code>read()</code> yields the entries, and a tick for
+each read that found nothing; <code>respond()</code> frames what it is given as SSE.
+The stream backend has no idea of a stream that ended or went quiet: an
+application that needs one puts its own step between the two. Agent tasks
+do so, and that is all they need from this layer: a tick tells a task's
+reader how long the stream was quiet, and the reader decides from it that
+a producer is gone.</p>
+<p>The SDK frames events itself (<code>encode_frame</code> in <code>streams.py</code>) and does not
+use <code>fastapi.sse</code>. A reader sends entries that another process wrote, so it
+must make a frame safe without refusing the entry: it skips an event name
+that would break the frame, and splits data only where SSE ends a line.
+FastAPI's formatter checks nothing, its event model raises, and it splits
+data on more characters than SSE does. The docstring of <code>encode_frame</code> has
+the details.</p>
+<p>The code has the two layers the other features have. <code>stream_backend.py</code> and
+<code>task_backend.py</code> talk to Redis and import no HTTP code. <code>streams.py</code> and
+<code>tasks.py</code> add the SSE response on top: <code>RedisStreams</code> extends
+<code>StreamBackend</code>, and <code>Tasks</code> extends <code>TaskBackend</code>. Imports run one way, and
+agent tasks use only the public API of the stream backend.</p>
+<p><code>RedisStreams</code> is one object per process, created by <code>.streams()</code>. Unlike the
+cache backend, which the dependency builds per request, it holds state for the
+whole process: the live reader count. At shutdown it refuses new readers
+before the lifespan closes the pool.</p>
+<p>Redis 7.4 runs all of this. A newer Redis changes three commands, and none
+of the rules: see <a href="#redis-74-and-newer-versions">Redis 7.4 and newer versions</a>.</p>
+<p>See <a href="../streams/">Redis Streams</a> for the API and the client side.</p>
+<h3 id="agent-tasks">Agent tasks<a class="headerlink" href="#agent-tasks" title="Permanent link">&para;</a></h3>
+<p>Agent tasks separate the work from the connection. A task is one Redis Stream
+of A2A events plus a status hash. The send request creates both in one
+transaction and returns at once; a producer task writes events; and the events route, on
+any API process, reads the stream through <code>RedisStreams</code>.</p>
+<pre class="mermaid"><code>sequenceDiagram
+    participant B as Client
+    participant A as API process
+    participant P as Producer task
+    participant R as Redis
+
+    B-&gt;&gt;A: POST /messages (messageId)
+    A-&gt;&gt;R: send transaction: create the stream and status, claim the messageId
+    A-&gt;&gt;P: start the producer
+    A--&gt;&gt;B: taskId
+
+    loop each event
+        P-&gt;&gt;R: XADD the event
+    end
+    loop each heartbeat
+        P-&gt;&gt;R: read the status, renew the lease; XADD a hidden ping if quiet
+    end
+    P-&gt;&gt;R: transition: last status, shorten the lifetime</code></pre>
+<ol>
+<li><strong>A watched transaction makes every status change.</strong> It reads the status
+   under <code>WATCH</code> and writes in <code>MULTI</code>, so a change by someone else in
+   between makes it look again. A terminal state never changes, and the
+   first one wins. The status hash names the producer that owns the task,
+   so a producer from an earlier attempt cannot change the state of the one
+   that continued it. An event is one plain <code>XADD</code>, with no check: the
+   producer's writes are the hot path, and the next point covers what a
+   check would. From Redis 8.6 an <code>XADD</code> carries <code>IDMP</code>, so one that is
+   sent twice is stored once. A transaction uses <code>IDMP</code> only after a
+   producer's plain write has: Redis runs the rest of a transaction when it
+   refuses one command in it.</li>
+<li><strong>Cancel reaches any process.</strong> Each producer checks the status hash once
+   per <code>stream_heartbeat_interval</code>, and stops when the task ended or changed
+   owner. From Redis 8.0 the check is one <code>HGETEX</code>, which reads the lease
+   and renews it; before that it is a watched transaction.</li>
+<li><strong>Readers decide for themselves that a producer is gone.</strong> A reader that
+   sees a working task add no entry for <code>task_silence_timeout</code> reports it
+   lost, and stores nothing. A quiet producer writes hidden pings, so that
+   never happens to a live one. <code>get_task()</code> blocks on no read, so it uses
+   a lease instead: the producer's keepalive renews a field of the status
+   hash each heartbeat, Redis expires it after <code>task_silence_timeout</code>, and
+   a working task without it is lost.</li>
+<li><strong>One lifetime.</strong> The keys' TTL is set when the task is created and only
+   ever shortened, so a producer killed mid-task leaves keys that expire by
+   themselves.</li>
+</ol>
+<p><strong>A task ID starts with its context ID.</strong> The ID is the context ID, <code>-</code>
+  and 32 hex digits, so every call but <code>send()</code> finds a task's keys from
+  the task ID alone. The context ID is also the keys' Cluster hash tag,
+  which puts a task's stream, its status and the <code>messageId</code> record in one
+  slot, where one transaction can cover them. The price: all tasks of one
+  conversation are on one node, and the context ID shows in every task ID.</p>
+<p><code>Tasks</code> is also one object per process: it holds the producers that process
+runs. At shutdown the lifespan closes it first, so the producers write
+<code>CANCELED</code>, then closes <code>RedisStreams</code> and the pool.</p>
+<p>See <a href="../tasks/">Agent tasks</a> for the API.</p>
+<h3 id="redis-74-and-newer-versions">Redis 7.4 and newer versions<a class="headerlink" href="#redis-74-and-newer-versions" title="Permanent link">&para;</a></h3>
+<p>Redis 7.4 has every command the design needs, so it gets the whole feature.
+A newer Redis replaces three commands with a cheaper or a safer one:</p>
+<table>
+<thead>
+<tr>
+<th>From</th>
+<th>Command</th>
+<th>On Redis 7.4</th>
+<th>With the command</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8.0</td>
+<td><code>HGETEX</code></td>
+<td>Each heartbeat, a producer's keepalive reads the status and renews its lease in a watched transaction.</td>
+<td>One command reads the lease and renews it.</td>
+</tr>
+<tr>
+<td>8.6</td>
+<td><code>XADD ... IDMP</code></td>
+<td>A failed event write is not sent again, because a second <code>XADD</code> could store the event twice. The task fails.</td>
+<td>Redis stores a write once, so the SDK sends a failed one again.</td>
+</tr>
+<tr>
+<td>8.10</td>
+<td><code>XREAD MAXSIZE</code></td>
+<td>A live read is bounded only by its count of entries, <code>stream_replay_page</code>.</td>
+<td>A live read also stops at about 1 MiB, so large entries cannot fill it.</td>
+</tr>
+</tbody>
+</table>
+<p>Only the middle row changes what an application sees: before Redis 8.6 a
+network fault during <code>artifact()</code>, <code>message()</code> or <code>status()</code> ends the task
+as <code>FAILED</code>, unless the producer catches the error. Sends, continuations,
+ends and cancels are transactions that apply once, so they are retried on
+every version.</p>
+<p>The keys, the entries and the states are the same on both paths. Processes
+on different paths can therefore share a task, as happens while Redis is
+upgraded.</p>
+<p>The SDK does not ask the server which path to take. It sends the newer
+command, and a server that answers with an error gets the Redis 7.4 path
+from then on, until the process restarts. Three things led to this:</p>
+<ul>
+<li><strong>A version number is not proof.</strong> A fork can report a version whose
+  commands it lacks, and an ACL can forbid a command that the server has.
+  Only the command's own answer covers every case.</li>
+<li><strong>A probe can itself be refused.</strong> An ACL can forbid the command that
+  asks, as well as the command asked about.</li>
+<li><strong>Only an answer counts.</strong> A timeout or a dropped connection says nothing
+  about the server, so it never changes the path.</li>
+</ul>
+<p>The cost is one refused command per process for each row. A transaction is
+the exception to "send it and see": Redis runs the rest of a transaction
+when it refuses one command in it, so a transaction carries <code>IDMP</code> only
+after a producer's plain write has succeeded with it.</p>
+<hr />
 <h2 id="telemetry">Telemetry<a class="headerlink" href="#telemetry" title="Permanent link">&para;</a></h2>
 <p>Observability is layered into three independent tiers - HTTP request spans
 (FastAPI instrumentation), fastapi-redis-sdk operation spans and metrics for
@@ -2146,7 +2471,7 @@ tier.</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 23, 2026 11:17:54 UTC">November 23, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 11, 2026 16:40:49 UTC">December 11, 2026</span>
   </span>
 
     

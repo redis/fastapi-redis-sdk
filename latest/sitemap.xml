@@ -48,4 +48,12 @@
          <loc>https://redis.github.io/fastapi-redis-sdk/latest/guide/sessions/</loc>
          <lastmod>2026-12-11</lastmod>
     </url>
+    <url>
+         <loc>https://redis.github.io/fastapi-redis-sdk/latest/guide/streams/</loc>
+         <lastmod>2026-12-11</lastmod>
+    </url>
+    <url>
+         <loc>https://redis.github.io/fastapi-redis-sdk/latest/guide/tasks/</loc>
+         <lastmod>2026-12-11</lastmod>
+    </url>
 </urlset>
