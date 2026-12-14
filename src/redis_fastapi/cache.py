@@ -859,7 +859,6 @@ def cache(
     ttl: int | None = None,
     *,
     eviction_group: str = "",
-    cache_prefix: str | None = None,
     key_builder: KeyBuilder | None = None,
     private: bool = False,
     vary_on_session: bool | None = None,
@@ -879,8 +878,6 @@ def cache(
         ttl: Time-to-live in seconds.  Defaults to ``settings.default_ttl``
             (``0`` by default, meaning no automatic expiration).
         eviction_group: Extra group segment inserted into the cache key.
-        cache_prefix: Override the key prefix.  Defaults to
-            ``settings.pattern_prefix("cache")``.
         key_builder: Custom key builder (sync or async).  Defaults to
             :func:`default_key_builder`.
         private: Emit ``Cache-Control: private, max-age=N``.  Added
@@ -912,9 +909,7 @@ def cache(
         global _default_ttl_in_use
         _default_ttl_in_use = True
     _ttl: int = ttl if ttl is not None else _settings.default_ttl
-    _prefix: str = (
-        _settings.pattern_prefix("cache") if cache_prefix is None else cache_prefix
-    )
+    _prefix: str = _settings.pattern_prefix("cache")
     _key_builder: KeyBuilder = key_builder or default_key_builder
     # A per-user entry must not be stored by a shared cache downstream either,
     # or we fix our own cache and poison the CDN one hop out (N-18).
@@ -1074,7 +1069,6 @@ def cache_evict(
     *,
     eviction_group: str = "",
     key_builder: KeyBuilder | None = None,
-    prefix: str | None = None,
 ) -> Any:
     """Return a ``Depends()``-compatible dependency for cache invalidation.
 
@@ -1088,7 +1082,7 @@ def cache_evict(
     .. warning::
 
         When called **without** a *key_builder* **and** with an empty
-        *eviction_group* (the default), **all** cache keys under the global
+        *eviction_group* (the default), **all** cache keys under the cache
         prefix are deleted — effectively a full cache wipe.
 
     Args:
@@ -1096,13 +1090,11 @@ def cache_evict(
             *key_builder* is provided, **all** cached keys are deleted.
         key_builder: Custom key builder.  When omitted the entire eviction group
             is cleared.
-        prefix: Override the key prefix.
 
     Returns:
         An async generator dependency suitable for use with ``Depends()``.
     """
-    _settings = get_settings()
-    _prefix: str = _settings.pattern_prefix("cache") if prefix is None else prefix
+    _prefix: str = get_settings().pattern_prefix("cache")
     _key_builder: KeyBuilder | None = key_builder
 
     # Flow: yield to endpoint → on success evict key or group
@@ -1150,7 +1142,6 @@ def cache_put(
     ttl: int | None = None,
     eviction_group: str = "",
     key_builder: KeyBuilder | None = None,
-    prefix: str | None = None,
     private: bool = False,
 ) -> Any:
     """Return a ``Depends()``-compatible dependency for write-through caching.
@@ -1164,7 +1155,6 @@ def cache_put(
             (``0`` by default, meaning no automatic expiration).
         eviction_group: Cache eviction group to write into.
         key_builder: Custom key builder.  Defaults to :func:`default_key_builder`.
-        prefix: Override the key prefix.
         private: Emit ``Cache-Control: private, max-age=N``.
 
     Returns:
@@ -1175,7 +1165,7 @@ def cache_put(
         global _default_ttl_in_use
         _default_ttl_in_use = True
     _ttl: int = ttl if ttl is not None else _settings.default_ttl
-    _prefix: str = _settings.pattern_prefix("cache") if prefix is None else prefix
+    _prefix: str = _settings.pattern_prefix("cache")
     _key_builder: KeyBuilder = key_builder or default_key_builder
 
     # Flow: resolve key → mark pending as write-through → yield to endpoint

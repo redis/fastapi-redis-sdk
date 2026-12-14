@@ -35,8 +35,8 @@ A session is one Redis hash. The SDK writes no other key for it:
 
 The session key ends in the session ID, the same opaque value the cookie
 carries. A default ID is 43 characters: 32 random bytes, URL-safe base64.
-Pass `key_prefix=` to replace `rf` for sessions alone - see
-[Replacing the pieces](#replacing-the-pieces).
+`REDIS_PREFIX` sets the `rf` part - see
+[Key Prefix](configuration.md#key-prefix).
 
 ### Fields in the hash
 
@@ -1438,7 +1438,6 @@ Every seam is a keyword argument to `.sessions()`:
 FastAPIRedis(app).lifespan().sessions(
     encryptor=AesGcmEncryptor(key),          # encryption at rest
     id_factory=my_id_factory,                # identifier generation (validated)
-    key_prefix="myapp",                      # key namespace
     idle_ttl=timedelta(minutes=15),          # idle clock
     absolute_ttl=timedelta(hours=8),         # absolute clock
     # what a device listing shows for the session (stored as plaintext)
@@ -1460,7 +1459,7 @@ To supply the store object yourself - one you built and configured, or a test
 double - pass `store` or `store_factory`:
 
 ```python
-store = RedisSessionStore(redis, key_prefix="tenant-a", absolute_ttl=3600)
+store = RedisSessionStore(redis, absolute_ttl=3600)
 FastAPIRedis(app).lifespan().sessions(store=store)
 ```
 

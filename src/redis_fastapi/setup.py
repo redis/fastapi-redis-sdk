@@ -179,7 +179,7 @@ class FastAPIRedis:
                 IP, a user agent, a device name.
             **store_options: Passed to :func:`add_redis_sessions` - ``store``,
                 ``store_factory``, ``coder``, ``encryptor``, ``id_factory``,
-                ``key_prefix``, ``idle_ttl``, ``absolute_ttl``, ``gc_ttl``.
+                ``idle_ttl``, ``absolute_ttl``, ``gc_ttl``.
             skip: Requests that need no session at all, at zero Redis cost.
             challenge: The ``WWW-Authenticate`` header on a ``valid_session()``
                 rejection: a FastAPI security scheme, a string, or a callable.
