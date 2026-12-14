@@ -1484,20 +1484,43 @@ class TestBeforeRedis:
 # ---------------------------------------------------------------------------
 
 
+class _Clock:
+    """A stand-in for the ``time`` module that only a test moves.
+
+    The read loop measures ``quiet_for`` with ``time.monotonic()``.  Real
+    sleeps on a loaded CI runner can last twice as long as asked, so a test
+    that compares two measured durations fails at random.
+    """
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+
 class _Client:
     """A stub client: answers each ``XREAD`` with the next scripted reply.
 
     A reply is a list of entries (empty for a quiet read) or an exception to
     raise.  Past the script, a read raises *then* if given, and otherwise
     waits until the test cancels it.
+
+    Each read takes *delay* seconds.  With a *clock*, a read moves the clock
+    by *delay* and does not sleep, so a test can assert exact durations.
     """
 
     def __init__(
-        self, *replies: Any, delay: float = 0, then: Exception | None = None
+        self,
+        *replies: Any,
+        delay: float = 0,
+        then: Exception | None = None,
+        clock: _Clock | None = None,
     ) -> None:
         self.replies = list(replies)
         self.delay = delay
         self.then = then
+        self.clock = clock
         self.calls: list[dict[str, Any]] = []
 
     async def execute_command(self, *args: Any, **options: Any) -> Any:
@@ -1506,7 +1529,9 @@ class _Client:
 
     async def xread(self, streams: dict[str, str], *, count: int, block: int) -> Any:
         self.calls.append({"streams": dict(streams), "count": count, "block": block})
-        if self.delay:
+        if self.clock is not None:
+            self.clock.now += self.delay
+        elif self.delay:
             await asyncio.sleep(self.delay)
         if not self.replies and self.then is None:
             await asyncio.sleep(3600)
@@ -1688,6 +1713,17 @@ class TestReadLoop:
 
         monkeypatch.setattr("redis_fastapi.stream_backend.asyncio.sleep", brief)
 
+    @pytest.fixture()
+    def clock(self, monkeypatch: pytest.MonkeyPatch) -> _Clock:
+        """Give the read loop a clock that moves only when a stub read does.
+
+        Replaces the module's ``time`` name, not ``time.monotonic`` itself,
+        which the event loop also reads.
+        """
+        clock = _Clock()
+        monkeypatch.setattr("redis_fastapi.stream_backend.time", clock)
+        return clock
+
     def _streams(self, client: _Client) -> RedisStreams:
         return RedisStreams(lambda: client)  # type: ignore[arg-type,return-value]
 
@@ -1721,37 +1757,41 @@ class TestReadLoop:
         await subscription.aclose()
 
     async def test_one_tick_per_empty_read_with_quiet_for_growing(
-        self, settings_env: Any
+        self, settings_env: Any, clock: _Clock
     ) -> None:
         settings_env()
-        client = _Client([], [], [], delay=0.02)
+        client = _Client([], [], [], delay=1.0, clock=clock)
         subscription = _subscription(self._streams(client), ticks=True)
         ticks = await self._take(subscription, 3)
         assert all(isinstance(tick, StreamTick) for tick in ticks)
         assert len(client.calls) == 3  # one read each
-        assert 0 < ticks[0].quiet_for < ticks[1].quiet_for < ticks[2].quiet_for
+        assert [tick.quiet_for for tick in ticks] == [1.0, 2.0, 3.0]
         await subscription.aclose()
 
-    async def test_an_entry_resets_quiet_for(self, settings_env: Any) -> None:
+    async def test_an_entry_resets_quiet_for(
+        self, settings_env: Any, clock: _Clock
+    ) -> None:
         settings_env()
-        client = _Client([], [], _entries("1-0"), [], delay=0.03)
+        client = _Client([], [], _entries("1-0"), [], delay=1.0, clock=clock)
         subscription = _subscription(self._streams(client), ticks=True)
         first, second, entry, after = await self._take(subscription, 4)
         assert isinstance(entry, StreamEntry)
-        assert second.quiet_for >= 0.05
-        assert after.quiet_for < second.quiet_for
+        assert (first.quiet_for, second.quiet_for) == (1.0, 2.0)
+        assert after.quiet_for == 1.0  # one read since the entry
         await subscription.aclose()
 
     async def test_a_failed_read_resets_quiet_for_and_yields_no_tick(
-        self, settings_env: Any, no_backoff: None
+        self, settings_env: Any, no_backoff: None, clock: _Clock
     ) -> None:
         settings_env()
-        client = _Client([], [], RedisConnectionError("blip"), [], delay=0.03)
+        client = _Client(
+            [], [], RedisConnectionError("blip"), [], delay=1.0, clock=clock
+        )
         subscription = _subscription(self._streams(client), ticks=True)
         first, second, after = await self._take(subscription, 3)
         assert len(client.calls) == 4  # four reads, three ticks
-        assert second.quiet_for >= 0.05
-        assert after.quiet_for < second.quiet_for  # the outage was not quiet
+        assert (first.quiet_for, second.quiet_for) == (1.0, 2.0)
+        assert after.quiet_for == 1.0  # the outage was not quiet
         await subscription.aclose()
 
     async def test_no_tick_during_an_outage(
