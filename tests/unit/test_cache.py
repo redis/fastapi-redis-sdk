@@ -233,10 +233,10 @@ class TestRedisErrors:
 
 @pytest.mark.unit
 class TestCachePrefixOverride:
-    """cache(prefix=...) injects a custom prefix into the key."""
+    """``REDIS_PREFIX`` sets the prefix of the key."""
 
     def test_custom_prefix_used_in_key(
-        self, fake_async_redis: fakeredis.aioredis.FakeRedis
+        self, fake_async_redis: fakeredis.aioredis.FakeRedis, app_prefix: str
     ) -> None:
         captured: list[str] = []
         app = FastAPI()
@@ -247,12 +247,7 @@ class TestCachePrefixOverride:
             captured.append(key)
             return key
 
-        @app.get(
-            "/items",
-            dependencies=[
-                Depends(cache(ttl=300, cache_prefix="myapp:custom", key_builder=spy_kb))
-            ],
-        )
+        @app.get("/items", dependencies=[Depends(cache(ttl=300, key_builder=spy_kb))])
         async def ep() -> dict:
             return {"ok": True}
 
@@ -263,7 +258,7 @@ class TestCachePrefixOverride:
         with TestClient(app) as c:
             c.get("/items")
         assert len(captured) == 1
-        assert captured[0].startswith("myapp:custom:")
+        assert captured[0].startswith("app:c:")
 
     def test_default_prefix_from_settings(
         self, fake_async_redis: fakeredis.aioredis.FakeRedis

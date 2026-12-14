@@ -17,11 +17,12 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 
 import pytest
 import redis.asyncio as async_redis
 
+from redis_fastapi.config import get_settings
 from redis_fastapi.exceptions import SessionSearchTimeoutError
 from redis_fastapi.session_backend import (
     RedisSessionStore,
@@ -75,9 +76,21 @@ class _Reversing:
 
 
 def _store(redis, prefix: str, **kwargs) -> RedisSessionStore:
+    # The keys start with REDIS_PREFIX, which the _redis_prefix fixture sets.
+    assert get_settings().prefix == prefix
     kwargs.setdefault("idle_ttl", IDLE)
     kwargs.setdefault("absolute_ttl", ABSOLUTE)
-    return RedisSessionStore(redis, key_prefix=prefix, **kwargs)
+    return RedisSessionStore(redis, **kwargs)
+
+
+@pytest.fixture(autouse=True)
+def _redis_prefix(test_prefix: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Keep the keys of each test apart through REDIS_PREFIX, the supported way."""
+    get_settings.cache_clear()
+    monkeypatch.setenv("REDIS_PREFIX", test_prefix)
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 async def _ready(redis, prefix: str, **kwargs) -> RedisSessionStore:

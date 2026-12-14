@@ -1487,14 +1487,12 @@ class RedisSessionStore(SessionStore):
         redis: AsyncRedis | AsyncRedisCluster,
         *,
         capabilities: _StoreCapabilities | None = None,
-        key_prefix: str | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
         self._redis = redis
         self._caps = capabilities if capabilities is not None else _StoreCapabilities()
-        settings = get_settings()
-        base = key_prefix if key_prefix is not None else settings.prefix
+        base = get_settings().prefix
         self._session_prefix = f"{base}:{KEY_SEGMENTS['session']}:"
         # Index names, not keys: the Query Engine keeps them in a namespace
         # of its own, so the built-in one needs no trailing separator.

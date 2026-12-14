@@ -74,13 +74,14 @@ cache operations happen **after** success.
 
 ### Options
 
+Every key starts with `REDIS_PREFIX` - see [Key Prefix](configuration.md#key-prefix).
+
 **cache()** - read-path caching:
 
 ```python
 Depends(cache(
     ttl=120,                    # seconds (default: 0 = no expiry)
     eviction_group="v2",             # extra segment in the cache key
-    prefix="custom:prefix",     # override the default key prefix
     key_builder=my_key_builder, # custom key function (sync or async)
     private=True,               # emit Cache-Control: private (see below)
     vary_on_session=True,       # the body depends on the session (see the sessions guide)
@@ -94,7 +95,6 @@ Depends(cache(
 Depends(cache_evict(
     eviction_group="products",               # eviction group to evict from
     key_builder=default_key_builder,    # evict the matching key (omit to clear entire eviction group)
-    prefix="custom:prefix",             # override the default key prefix
 ))
 ```
 
@@ -104,7 +104,6 @@ Depends(cache_evict(
 Depends(cache_put(
     eviction_group="products",               # eviction group to write into
     key_builder=default_key_builder,    # key builder (default: default_key_builder)
-    prefix="custom:prefix",             # override the default key prefix
     ttl=300,                            # seconds (default: 0 = no expiry)
     private=True,                       # emit Cache-Control: private
 ))
@@ -794,54 +793,54 @@ async def checkout(cart: Cart, cache: CacheBackendDep):
 
 ✅ = built-in &nbsp; 🔧 = possible with manual code &nbsp; ❌ = not applicable
 
-| Feature                                                                                         |    `cache()`    | `cache_evict()` / `cache_put()` | CacheBackend |
-|-------------------------------------------------------------------------------------------------|:---------------:|:-------------------------------:|:------------:|
-| **HTTP compliance**                                                                             |                 |                                 |              |
-| [304 Not Modified](https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/304)                |        ✅        |                ✅                |      🔧      |
-| [ETag](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/ETag) generation               |        ✅        |                ✅                |      🔧      |
-| [Cache-Control](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control) header |        ✅        |                ✅                |      🔧      |
-| Client [`max-age`](#http-cache-headers) respected                                               |        ✅        |                ❌                |      ❌       |
-| Client [`no-cache`](#http-cache-headers) (force refresh)                                        |        ✅        |                ❌                |      ❌       |
-| Client [`no-store`](#http-cache-headers) (bypass cache)                                         |        ✅        |                ❌                |      ❌       |
-| [`private` / `public`](#http-cache-headers) directive                                           |        ✅        |                ✅                |      🔧      |
-| [`X-Redis-Cache`](#http-cache-headers) status header                                            |        ✅        |                ✅                |      🔧      |
-| **Caching control**                                                                             |                 |                                 |              |
-| Per-endpoint TTL                                                                                |        ✅        |                ✅                |      ✅       |
-| [Group](#cache-keys) support                                                                    |        ✅        |                ✅                |      ✅       |
-| [Group eviction](#cache-keys)                                                                   |        ❌        |       ✅ (no key_builder)        |      ✅       |
-| [Key-level invalidation](https://redis.io/glossary/cache-invalidation/)                         |        ❌        |          ✅ key_builder          |      ✅       |
-| [Write-through](#options)                                                                       |        ❌        |         ✅ `cache_put()`         |      🔧      |
-| [Conditional caching](#recipe-conditional-caching)                                                     |        ❌        |                ❌                |      ✅       |
-| Custom key builder                                                                              |        ✅        |                ✅                |      ❌       |
-| Custom key prefix                                                                               |        ✅        |                ✅                |      ❌       |
-| Custom coder                                                                                    |        ❌        |                ❌                |      ✅       |
-| **Testing**                                                                                     |                 |                                 |              |
-| `dependency_overrides`                                                                          |        ✅        |                ✅                |      ✅       |
-| No monkey-patching needed                                                                       |        ✅        |                ✅                |      ✅       |
-| **Data handling**                                                                               |                 |                                 |              |
-| Pydantic models                                                                                 |        ✅        |                ✅                |      ✅       |
-| Type safety                                                                                     |        ✅        |                ✅                |      ✅       |
-| **Error handling**                                                                              |                 |                                 |              |
-| Redis failure graceful degradation                                                              | ✅ auto-fallback |         ✅ auto-fallback         |      🔧      |
+| Feature                                                                                         |    `cache()`     | `cache_evict()` / `cache_put()` | CacheBackend |
+|-------------------------------------------------------------------------------------------------|:----------------:|:-------------------------------:|:------------:|
+| **HTTP compliance**                                                                             |                  |                                 |              |
+| [304 Not Modified](https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/304)                |        ✅        |               ✅                |      🔧      |
+| [ETag](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/ETag) generation               |        ✅        |               ✅                |      🔧      |
+| [Cache-Control](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control) header |        ✅        |               ✅                |      🔧      |
+| Client [`max-age`](#http-cache-headers) respected                                               |        ✅        |               ❌                |      ❌      |
+| Client [`no-cache`](#http-cache-headers) (force refresh)                                        |        ✅        |               ❌                |      ❌      |
+| Client [`no-store`](#http-cache-headers) (bypass cache)                                         |        ✅        |               ❌                |      ❌      |
+| [`private` / `public`](#http-cache-headers) directive                                           |        ✅        |               ✅                |      🔧      |
+| [`X-Redis-Cache`](#http-cache-headers) status header                                            |        ✅        |               ✅                |      🔧      |
+| **Caching control**                                                                             |                  |                                 |              |
+| Per-endpoint TTL                                                                                |        ✅        |               ✅                |      ✅      |
+| [Group](#cache-keys) support                                                                    |        ✅        |               ✅                |      ✅      |
+| [Group eviction](#cache-keys)                                                                   |        ❌        |       ✅ (no key_builder)       |      ✅      |
+| [Key-level invalidation](https://redis.io/glossary/cache-invalidation/)                         |        ❌        |         ✅ key_builder          |      ✅      |
+| [Write-through](#options)                                                                       |        ❌        |        ✅ `cache_put()`         |      🔧      |
+| [Conditional caching](#recipe-conditional-caching)                                              |        ❌        |               ❌                |      ✅      |
+| Custom key builder                                                                              |        ✅        |               ✅                |      ❌      |
+| Custom key prefix ([`REDIS_PREFIX`](configuration.md#key-prefix))                               |        ✅        |               ✅                |      ✅      |
+| Custom coder                                                                                    |        ❌        |               ❌                |      ✅      |
+| **Testing**                                                                                     |                  |                                 |              |
+| `dependency_overrides`                                                                          |        ✅        |               ✅                |      ✅      |
+| No monkey-patching needed                                                                       |        ✅        |               ✅                |      ✅      |
+| **Data handling**                                                                               |                  |                                 |              |
+| Pydantic models                                                                                 |        ✅        |               ✅                |      ✅      |
+| Type safety                                                                                     |        ✅        |               ✅                |      ✅      |
+| **Error handling**                                                                              |                  |                                 |              |
+| Redis failure graceful degradation                                                              | ✅ auto-fallback |        ✅ auto-fallback         |      🔧      |
 
 ---
 
 ## Quick reference
 
-| Scenario                                 | Recommended                                                           |
-|------------------------------------------|-----------------------------------------------------------------------|
-| Most GET endpoints                       | [`cache()`](#1-caching-factories)                                     |
-| User-specific / authenticated endpoints  | [`cache(private=True)`](#http-cache-headers)                          |
-| POST/PUT that invalidates a GET          | [`cache_evict()`](#basic-usage)                                       |
-| Write-through (update cache on write)    | [`cache_put()`](#basic-usage)                                         |
-| Public catalog, high traffic             | [`cache()`](#1-caching-factories)                                     |
-| Complex multi-step invalidation          | [`CacheBackend`](#recipe-cascade-invalidation-across-eviction-groups)  |
-| Conditional caching (business rules)     | [`CacheBackend`](#recipe-conditional-caching)                          |
-| Cache sub-computations independently     | [`CacheBackend`](#recipe-intermediate-result-caching)                  |
-| TTL that depends on the data             | [`CacheBackend`](#recipe-ttl-from-the-data)                            |
-| Typed values (Pydantic models)           | [`CacheBackend`](#recipe-typed-values-with-pydantic-models)            |
-| Background job / no `Request` available  | [`CacheBackend`](#recipe-caching-outside-http)                         |
-| Exact counters                           | `AsyncRedisDep` + `INCR` - [not a cache](#recipe-read-modify-write-a-cached-value) |
+| Scenario                                | Recommended                                                                        |
+|-----------------------------------------|------------------------------------------------------------------------------------|
+| Most GET endpoints                      | [`cache()`](#1-caching-factories)                                                  |
+| User-specific / authenticated endpoints | [`cache(private=True)`](#http-cache-headers)                                       |
+| POST/PUT that invalidates a GET         | [`cache_evict()`](#basic-usage)                                                    |
+| Write-through (update cache on write)   | [`cache_put()`](#basic-usage)                                                      |
+| Public catalog, high traffic            | [`cache()`](#1-caching-factories)                                                  |
+| Complex multi-step invalidation         | [`CacheBackend`](#recipe-cascade-invalidation-across-eviction-groups)              |
+| Conditional caching (business rules)    | [`CacheBackend`](#recipe-conditional-caching)                                      |
+| Cache sub-computations independently    | [`CacheBackend`](#recipe-intermediate-result-caching)                              |
+| TTL that depends on the data            | [`CacheBackend`](#recipe-ttl-from-the-data)                                        |
+| Typed values (Pydantic models)          | [`CacheBackend`](#recipe-typed-values-with-pydantic-models)                        |
+| Background job / no `Request` available | [`CacheBackend`](#recipe-caching-outside-http)                                     |
+| Exact counters                          | `AsyncRedisDep` + `INCR` - [not a cache](#recipe-read-modify-write-a-cached-value) |
 
 ---
 

@@ -1001,7 +1001,6 @@ def add_redis_sessions(
     coder: type[Coder] | None = None,
     encryptor: Encryptor | None = None,
     id_factory: Callable[[], str] | None = None,
-    key_prefix: str | None = None,
     idle_ttl: int | timedelta | None = None,
     absolute_ttl: int | timedelta | None = None,
     gc_ttl: int | timedelta | None = None,
@@ -1055,7 +1054,6 @@ def add_redis_sessions(
         id_factory: Generates session IDs.  Its output is validated on every
             call, because a seam supplying a security-critical value has to be
             checked rather than trusted.
-        key_prefix: Overrides the key namespace.
         idle_ttl: Idle clock, overriding ``session_idle_ttl``.  Accepts a
             ``timedelta``.
         absolute_ttl: Absolute clock, overriding ``session_absolute_ttl``.
@@ -1101,7 +1099,6 @@ def add_redis_sessions(
             ("coder", coder),
             ("encryptor", encryptor),
             ("id_factory", id_factory),
-            ("key_prefix", key_prefix),
             ("idle_ttl", idle_ttl),
             ("absolute_ttl", absolute_ttl),
             ("gc_ttl", gc_ttl),

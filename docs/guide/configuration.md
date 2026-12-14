@@ -303,13 +303,42 @@ export REDIS_PREFIX=myapp:redis
 # keys become: myapp:redis:c:...
 ```
 
-Individual DI factories can override their prefix:
+### Choosing the prefix
 
-```python
-@app.get("/items", dependencies=[Depends(cache(prefix="custom:prefix"))])
-async def my_endpoint():
-    ...
-```
+Set the prefix once for each service, with `REDIS_PREFIX`. The SDK reads it
+when the service starts and uses it for every key: cache entries, rate-limit
+counters, sessions and their search indexes. No function takes a prefix of its
+own, so a write and the eviction that clears it always agree on the key.
+
+* **Give each service its own prefix.** Services that share one Redis then
+  keep their keys apart, and you can limit ACL rules, memory reports and key
+  scans to one service with a key pattern such as `~api:*`:
+
+    ```bash
+    # the api service
+    REDIS_PREFIX=api
+    # the admin service
+    REDIS_PREFIX=admin
+    ```
+
+* **Give each environment its own prefix** when environments share a Redis,
+  as in `myapp:staging` and `myapp` in the
+  [examples below](#production-configuration-examples).
+* **Give services the same prefix only to share their keys.** Two services
+  with one prefix share sessions, so a user who signs in to one is signed in
+  to both. They also share cache entries for the same path and rate-limit
+  counters for the same scope.
+* **Divide the cache of one service with eviction groups.** Each group is a
+  part of the cache that you can clear by itself. To keep entries apart per
+  user or per tenant, use a key builder. See [Cache keys](caching.md#cache-keys).
+* **Keep the prefix at the start of a custom key.** A key builder receives the
+  prefix as its `prefix` argument. A key without it is never found by a group
+  eviction.
+
+A change to `REDIS_PREFIX` moves every key. The cache starts cold, the
+rate-limit counters start from zero, and every user is signed out, because the
+sessions stay under the old prefix. Cache entries that have no TTL stay in
+Redis until you delete them.
 
 ## Validation and Type Safety
 
@@ -504,7 +533,7 @@ print(f"Default TTL: {settings.default_ttl}")
 print(f"Prefix: {settings.prefix}")
 
 # Build pattern prefix
-cache_prefix = settings.pattern_prefix("cache")
+prefix = settings.pattern_prefix("cache")
 # → "rf:c"
 ```
 

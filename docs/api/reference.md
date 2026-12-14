@@ -124,7 +124,6 @@ An entry stores the response's own header fields and replays them on a hit, so `
 |-------------------|----------------------|------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `ttl`             | `int \| None`        | `settings.default_ttl`             | Cache TTL in seconds (`0` = no expiry)                                                                                                                                                            |
 | `eviction_group`  | `str`                | `""`                               | Namespace segment in the cache key                                                                                                                                                                |
-| `cache_prefix`    | `str \| None`        | `settings.pattern_prefix("cache")` | Key prefix override                                                                                                                                                                               |
 | `key_builder`     | `KeyBuilder \| None` | `default_key_builder`              | Custom key builder                                                                                                                                                                                |
 | `private`         | `bool`               | `False`                            | Emit `Cache-Control: private`. Added automatically when `valid_session()` gated the request                                                                                                       |
 | `vary_on_session` | `bool \| None`       | `None`                             | `True`: one entry per user, `private` and `Vary: Cookie` on the miss and the hit. `False`: one shared entry, no `Vary: Cookie`. `None`: a response that read the session is served but not stored |
@@ -146,7 +145,6 @@ Eviction runs **after** the endpoint succeeds. With a `key_builder`, deletes the
 |------------------|----------------------|------------------------------------|--------------------------------------------|
 | `eviction_group` | `str`                | `""`                               | Namespace to evict from                    |
 | `key_builder`    | `KeyBuilder \| None` | `None`                             | Specific key; omit to clear eviction group |
-| `prefix`         | `str \| None`        | `settings.pattern_prefix("cache")` | Key prefix override                        |
 
 ### `cache_put()`
 
@@ -165,7 +163,6 @@ Write-through: endpoint always executes, response is stored so the next `cache()
 | `ttl`            | `int \| None`        | `settings.default_ttl`             | Cache TTL in seconds          |
 | `eviction_group` | `str`                | `""`                               | Namespace to write into       |
 | `key_builder`    | `KeyBuilder \| None` | `default_key_builder`              | Custom key builder            |
-| `prefix`         | `str \| None`        | `settings.pattern_prefix("cache")` | Key prefix override           |
 | `private`        | `bool`               | `False`                            | Emit `Cache-Control: private` |
 
 ---
@@ -467,7 +464,7 @@ FastAPIRedis(app).lifespan().sessions(
     skip=lambda req: req.url.path.startswith("/health"),
     challenge=None,
     store=None, store_factory=None,
-    encryptor=None, id_factory=None, key_prefix=None,
+    encryptor=None, id_factory=None,
     idle_ttl=None, absolute_ttl=None, gc_ttl=None,
     searchable={"device_id": "tag", "cart.total": "numeric"},
 )
@@ -482,7 +479,7 @@ FastAPIRedis(app).lifespan().sessions(
 | `skip`                                                                        | Requests needing no session, at zero Redis cost.                                                                                                                                                                                                                                      |
 | `challenge`                                                                   | The `WWW-Authenticate` header on a `valid_session()` rejection: a FastAPI security scheme, a string, or a callable of the request and the reason. Omitted by default; `Basic` is refused.                                                                                             |
 | `store` / `store_factory`                                                     | Supply a whole store. Mutually exclusive.                                                                                                                                                                                                                                             |
-| `encryptor`, `id_factory`, `key_prefix`, `idle_ttl`, `absolute_ttl`, `gc_ttl` | Passed to the store constructor. TTLs accept `int` seconds or `timedelta`.                                                                                                                                                                                                            |
+| `encryptor`, `id_factory`, `idle_ttl`, `absolute_ttl`, `gc_ttl`               | Passed to the store constructor. TTLs accept `int` seconds or `timedelta`.                                                                                                                                                                                                            |
 | `searchable`                                                                  | The attributes `find()` and `count()` can search: `{path: type}`, with the type one of `"tag"`, `"numeric"`, `"text"` or `"geo"`. A path names a leaf, such as `"cart.total"`. Needs the Query Engine. Cannot be combined with `encryptor`: setup raises `SessionConfigurationError`. |
 | `coder`                                                                       | Accepted, and not used for sessions. Each value is stored as JSON text.                                                                                                                                                                                                               |
 

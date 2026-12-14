@@ -22,6 +22,7 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 from redis_fastapi.cache import cache
+from redis_fastapi.config import get_settings
 from redis_fastapi.deps import get_async_redis
 from redis_fastapi.setup import FastAPIRedis
 
@@ -171,6 +172,16 @@ async def real_async_redis(
 def test_prefix() -> str:
     """Unique prefix per test to avoid key collisions."""
     return f"test-{uuid.uuid4().hex[:8]}"
+
+
+@pytest.fixture()
+def app_prefix(monkeypatch: pytest.MonkeyPatch) -> Generator[str, None, None]:
+    """Set ``REDIS_PREFIX`` to ``app`` for one test."""
+    get_settings.cache_clear()
+    monkeypatch.setenv("REDIS_PREFIX", "app")
+    get_settings.cache_clear()
+    yield "app"
+    get_settings.cache_clear()
 
 
 # ---------------------------------------------------------------------------

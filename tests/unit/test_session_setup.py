@@ -380,6 +380,7 @@ class TestTheStoreIsInjectable:
     ) -> None:
         get_settings.cache_clear()
         monkeypatch.setenv("REDIS_SESSION_COOKIE_HTTPS_ONLY", "false")
+        monkeypatch.setenv("REDIS_PREFIX", "custom")
         get_settings.cache_clear()
 
         app = FastAPI()
@@ -387,7 +388,6 @@ class TestTheStoreIsInjectable:
             app,
             store_factory=None,
             idle_ttl=timedelta(minutes=5),
-            key_prefix="custom",
             id_factory=lambda: "z" * 40,
         )
         _get_pool_state(app).async_pool = fake_async_redis.connection_pool

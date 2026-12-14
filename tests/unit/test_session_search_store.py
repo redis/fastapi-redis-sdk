@@ -911,14 +911,11 @@ class TestEnsureIndexes:
             ["a:name", "TEXT"],
         ]
 
-    async def test_the_names_follow_the_key_prefix(
-        self, fake_async_redis, engine: StubQueryEngine
+    async def test_the_names_follow_redis_prefix(
+        self, fake_async_redis, engine: StubQueryEngine, app_prefix: str
     ) -> None:
         store = RedisSessionStore(
-            fake_async_redis,
-            capabilities=_caps(),
-            key_prefix="app",
-            searchable={"role": "tag"},
+            fake_async_redis, capabilities=_caps(), searchable={"role": "tag"}
         )
         await store.ensure_indexes()
         assert set(engine.indexes.values()) == {"app:s:"}
@@ -1421,10 +1418,10 @@ class TestTheLifespanEnsuresTheIndexes:
     search of a worker does not pay for it."""
 
     async def test_it_creates_the_indexes_of_the_declaration(
-        self, fake_async_redis, engine: StubQueryEngine
+        self, fake_async_redis, engine: StubQueryEngine, app_prefix: str
     ) -> None:
         app = FastAPI()
-        add_redis_sessions(app, searchable={"device": "tag"}, key_prefix="app")
+        add_redis_sessions(app, searchable={"device": "tag"})
         pool = _PoolState(fake_async_redis, _caps())
 
         await _ensure_session_indexes(app, pool)

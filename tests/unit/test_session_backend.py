@@ -66,10 +66,10 @@ class TestKeySchema:
         for name in (store._builtin_index, store._custom_index):
             assert not name.startswith(store._session_prefix)
 
-    def test_the_prefix_follows_key_prefix(self, fake_async_redis) -> None:
-        store = RedisSessionStore(
-            fake_async_redis, key_prefix="app", searchable={"role": "tag"}
-        )
+    def test_the_prefix_follows_redis_prefix(
+        self, fake_async_redis, app_prefix: str
+    ) -> None:
+        store = RedisSessionStore(fake_async_redis, searchable={"role": "tag"})
         assert store.session_key("abc") == "app:s:abc"
         assert store._builtin_index == "app:si"
         assert store._custom_index is not None

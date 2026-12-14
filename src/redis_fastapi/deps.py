@@ -274,7 +274,7 @@ async def get_session_store(request: Request) -> SessionStore:
        into ``app.user_middleware`` and rewrite a private kwarg.
     2. A ``store`` or ``store_factory`` passed to ``add_redis_sessions``.
     3. Otherwise a :class:`RedisSessionStore` built from the options given to
-       ``add_redis_sessions`` - coder, encryptor, id_factory, key_prefix and
+       ``add_redis_sessions`` - coder, encryptor, id_factory and
        the two clocks.
 
     Built per request in case 3, but its server-capability cache lives on the
