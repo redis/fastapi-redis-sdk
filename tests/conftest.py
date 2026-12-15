@@ -84,9 +84,19 @@ def about(actual: int, expected: int) -> bool:
     return expected - 1 <= actual <= expected
 
 
-# How long to wait for a 1 ms TTL to pass.  Long enough for a loaded CI
-# runner, short enough that a hundred calls cost a second.
-_EXPIRY_WAIT = 0.01
+# How long to wait between checks for a 1 ms TTL to pass, and how long to
+# wait in all before the test fails.
+#
+# A fixed sleep is not enough.  On Windows before Python 3.13, time.time()
+# ticks every 15.6 ms, and fakeredis reads it as the server clock.  asyncio
+# runs any timer due within its clock resolution (also 15.6 ms there) at
+# once, so asyncio.sleep(0.01) can return before the server clock moves, and
+# the key is still live.  Ask the server instead.
+#
+# Ask with a read, not with HPTTL.  Redis 8 replies -2 to HPTTL up to 1 ms
+# before HGETALL stops returning the field.
+_EXPIRY_POLL = 0.005
+_EXPIRY_TIMEOUT = 2.0
 
 
 def _expiry_command(key: str, fields: tuple[str, ...]) -> tuple[object, ...]:
@@ -95,20 +105,47 @@ def _expiry_command(key: str, fields: tuple[str, ...]) -> tuple[object, ...]:
     return ("PEXPIRE", key, 1)
 
 
+def _read_command(key: str, fields: tuple[str, ...]) -> tuple[object, ...]:
+    if fields:
+        return ("HMGET", key, *fields)
+    return ("EXISTS", key)
+
+
+def _expired(reply: object) -> bool:
+    """Whether an EXISTS or HMGET reply says the key or every field is gone."""
+    if isinstance(reply, list):
+        return all(value is None for value in reply)
+    return reply == 0
+
+
+def _still_live(key: str, fields: tuple[str, ...]) -> AssertionError:
+    target = f"fields {fields} of {key!r}" if fields else f"key {key!r}"
+    return AssertionError(f"{target} did not expire in {_EXPIRY_TIMEOUT} s")
+
+
 def expire_now(client: object, key: str, *fields: str) -> None:
     """End the TTL of *key*, or of *fields* of the hash at *key*, right away.
 
     A test that needs to see what happens after an expiry asserts the TTL the
-    SDK set, then calls this.  It never sleeps for the TTL itself.
+    SDK set, then calls this.  It never sleeps for the TTL itself.  It returns
+    once the server reports the key or fields gone.
     """
     client.execute_command(*_expiry_command(key, fields))  # type: ignore[attr-defined]
-    time.sleep(_EXPIRY_WAIT)
+    deadline = time.monotonic() + _EXPIRY_TIMEOUT
+    while not _expired(client.execute_command(*_read_command(key, fields))):  # type: ignore[attr-defined]
+        if time.monotonic() > deadline:
+            raise _still_live(key, fields)
+        time.sleep(_EXPIRY_POLL)
 
 
 async def aexpire_now(client: object, key: str, *fields: str) -> None:
     """:func:`expire_now` for an async client."""
     await client.execute_command(*_expiry_command(key, fields))  # type: ignore[attr-defined]
-    await asyncio.sleep(_EXPIRY_WAIT)
+    deadline = time.monotonic() + _EXPIRY_TIMEOUT
+    while not _expired(await client.execute_command(*_read_command(key, fields))):  # type: ignore[attr-defined]
+        if time.monotonic() > deadline:
+            raise _still_live(key, fields)
+        await asyncio.sleep(_EXPIRY_POLL)
 
 
 def has_query_engine(client: sync_redis.Redis) -> bool:
