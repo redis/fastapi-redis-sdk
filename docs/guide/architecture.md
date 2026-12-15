@@ -749,7 +749,7 @@ sequenceDiagram
         P->>R: XADD the event
     end
     loop each heartbeat
-        P->>R: read the status, renew the lease; XADD a hidden ping if quiet
+        P->>R: read the status and renew the lease, XADD a hidden ping if quiet
     end
     P->>R: transition: last status, shorten the lifetime
 ```
