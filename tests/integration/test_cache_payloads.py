@@ -355,8 +355,8 @@ def test_oversized_payload_refused(flushed: sync_redis.Redis) -> None:
     """A body over ``MAX_CACHEABLE_BODY_SIZE`` is delivered but not stored.
 
     The oversized path flushes the buffered start before it knows the final
-    size, so this is the one refusal whose ``BYPASS`` marker is added by
-    ``_flush_oversized_response`` rather than by the storage decision.
+    size, so its ``BYPASS`` marker is added by the flush rather than by the
+    storage decision.
     """
     from redis_fastapi.cache import MAX_CACHEABLE_BODY_SIZE
 

@@ -238,12 +238,14 @@ class TestBodylessExtensionsWhileBuffering:
         assert sent[1] == expected
 
     @pytest.mark.parametrize("kind", sorted(BODYLESS_EXTENSION_MESSAGES))
-    async def test_no_cache_headers_injected(self, ext_app: FastAPI, kind: str) -> None:
-        """Nothing was stored, so the response must not claim a MISS/ETag."""
+    async def test_marked_bypass_without_cache_headers(
+        self, ext_app: FastAPI, kind: str
+    ) -> None:
+        """Nothing was stored: marked BYPASS, and no MISS or ETag."""
         sent = await _call(ext_app, f"/cached/{kind}")
 
         headers = _headers(sent[0])
-        assert CACHE_STATUS_HEADER.lower().encode() not in headers
+        assert headers[CACHE_STATUS_HEADER.lower().encode()] == b"BYPASS"
         assert b"etag" not in headers
 
     @pytest.mark.parametrize("kind", sorted(BODYLESS_EXTENSION_MESSAGES))
@@ -268,7 +270,7 @@ class TestBodylessExtensionsWhileBuffering:
             "http.response.start",
             expected["type"],
         ]
-        assert CACHE_STATUS_HEADER.lower().encode() not in _headers(sent[0])
+        assert _headers(sent[0])[CACHE_STATUS_HEADER.lower().encode()] == b"BYPASS"
 
 
 @requires_redis
@@ -296,13 +298,6 @@ class TestBodylessExtensionsInPassthrough:
 class TestTrailersAfterBufferedBody:
     """Trailers arrive after body chunks the middleware already buffered."""
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "Trailers flush the buffered start but not the buffered body, "
-            "so body chunks received before the trailers are dropped."
-        ),
-    )
     async def test_buffered_body_is_flushed_before_trailers(
         self, ext_app: FastAPI
     ) -> None:

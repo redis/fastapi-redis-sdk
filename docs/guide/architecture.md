@@ -299,6 +299,12 @@ a representation it cannot reproduce:
 | Any `text/*`                                         | A response with no `Content-Type` at all                                                       |
 | `charset=utf-8`, `charset=us-ascii`, or no charset   | Any other charset — `iso-8859-1`, `utf-16`                                                     |
 
+`text/event-stream` is refused as well, because a stream has no final form a
+cache hit could replay. The cache also refuses any response that sends trailers
+(headers after the body, announced with `trailers=True` on the start), because
+a stored entry keeps only the body and headers, and a hit would replay it
+without the trailers.
+
 A refusal **never changes what the caller receives**. The response is served
 whole, with its own headers and status, and only the Redis write is skipped.
 You can see it two ways: the response carries `X-Redis-Cache: BYPASS`, and the
@@ -361,6 +367,9 @@ it takes both away.
 
 Bodies over `MAX_CACHEABLE_BODY_SIZE` (10 MiB) are passed through and marked
 `BYPASS`, so an oversized response is a refusal rather than a memory problem.
+
+A response refused by its status or headers is not buffered at all: it streams
+to the client as it is produced. See [Response states](#response-states).
 
 ### `Vary` is not honoured
 
@@ -447,22 +456,33 @@ response instead of being stored. That is the remedy for the cookie limitation
 below, and the right home for anything per-request — a request id, a trace
 header, a fresh signature.
 
-!!! note "Extension responses are not marked"
+### Response states
 
-    A response the middleware cannot buffer — `http.response.pathsend`,
-    `zerocopysend`, `trailers` — is forwarded whole and never stored, but it
-    carries **no** `X-Redis-Cache` header at all rather than `BYPASS`, since
-    nothing about it was cached and it must not claim a `MISS`. It is the one
-    served-but-not-stored case you cannot spot from the response alone.
+The capture middleware is in one of four states for each response, and handles
+every message by state first, then by type:
 
-    Two kinds of message are forwarded as they arrive and do not stop a
-    response being cached:
+| State | What the middleware does |
+|---|---|
+| `WAITING_FOR_RESPONSE_START` | Forwards everything until `http.response.start` arrives |
+| `BUFFERING` | Keeps the start and the body chunks, to store them when the body is complete |
+| `FORWARDING` | The start was sent; forwards every message as it arrives |
+| `FINISHED` | The final body was sent; forwards anything after it |
 
-    - `http.response.debug`, which carries test metadata, not content.
-      Starlette's `TemplateResponse` sends it before the start whenever the
-      server supports it, as `TestClient` does.
-    - Any message sent before `http.response.start`, since there is no start
-      yet to flush.
+When the start arrives on a route with a pending cache operation, the checks
+that need only the request and the start run at once: the session check
+(`vary_on_session`), then status, `Cache-Control`, content type, `Vary`,
+`Content-Encoding`, `Content-Range`, header size and trailers. If one refuses,
+the start is sent right away, marked `BYPASS`, and the response is forwarded
+as it is produced. Otherwise, it is buffered. The checks that need the whole body
+run on the final chunk: the size limit, UTF-8, and the session check again, for
+a body that read the session after the start.
+
+While buffering, `http.response.debug` and `http.response.push` are forwarded
+and buffering goes on. Any other message, such as `http.response.pathsend`,
+`zerocopysend` or `trailers`, ends buffering: the middleware sends the start
+and the body so far, marked `BYPASS`, then the message, and stores nothing.
+The start is always copied, never rebuilt, so every key on it reaches the
+server.
 
 !!! warning "A per-caller header leaks like a per-caller body"
 

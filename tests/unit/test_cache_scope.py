@@ -21,6 +21,7 @@ from starlette.responses import Response
 
 from redis_fastapi.cache import (
     _WARNED_REFUSALS,
+    MAX_CACHEABLE_BODY_SIZE,
     MAX_CACHEABLE_HEADER_SIZE,
     CachePending,
     _excluded_from_storage,
@@ -260,6 +261,16 @@ class TestStorageRefusal:
             [(b"content-type", b"text/plain; charset=iso-8859-1")],
         )
         assert reason is not None and "iso-8859-1" in reason
+
+    @pytest.mark.parametrize(
+        "content_type", [b"text/event-stream", b"text/event-stream; charset=utf-8"]
+    )
+    def test_event_stream_refused(self, content_type: bytes) -> None:
+        """A stream has no final form to replay, though it is ``text/*``."""
+        reason = _storage_refusal(
+            _request(), self._pending(), 200, [(b"content-type", content_type)]
+        )
+        assert reason is not None and "text/event-stream" in reason
 
 
 # ===================================================================
@@ -514,6 +525,29 @@ class TestWarnOnce:
             assert "/png" in refusals[0].getMessage()
         finally:
             get_settings.cache_clear()
+
+    def test_oversized_route_logs_once_across_requests(
+        self,
+        fake_async_redis: fakeredis.aioredis.FakeRedis,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        _WARNED_REFUSALS.clear()
+        app = FastAPI()
+        FastAPIRedis(app).caching()
+
+        @app.get("/big", dependencies=[Depends(cache(ttl=300))])
+        async def big() -> Response:
+            return Response(
+                b"x" * (MAX_CACHEABLE_BODY_SIZE + 1), media_type="text/plain"
+            )
+
+        app.dependency_overrides[get_async_redis] = _fake_dep(fake_async_redis)
+        with caplog.at_level(logging.WARNING, logger="redis_fastapi.cache"):
+            with TestClient(app) as c:
+                for _ in range(3):
+                    assert c.get("/big").headers["X-Redis-Cache"] == "BYPASS"
+        refusals = [r for r in caplog.records if "byte limit" in r.getMessage()]
+        assert len(refusals) == 1
 
 
 # ===================================================================
