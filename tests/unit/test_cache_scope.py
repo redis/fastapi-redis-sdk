@@ -801,6 +801,56 @@ class TestConditionalRequests:
         finally:
             get_settings.cache_clear()
 
+    @pytest.mark.parametrize(
+        ("stored_etag", "if_none_match", "expected"),
+        [
+            ('"v1"', 'W/"v1"', 304),  # weak request vs strong stored
+            ('W/"v1"', '"v1"', 304),  # strong request vs weak stored
+            ('W/"v1"', 'W/"v1"', 304),  # weak vs weak
+            ('"v1"', '"other", W/"v1", "third"', 304),  # comma-separated list
+            ('"a,b"', '"other", "a,b"', 304),  # comma inside quoted opaque-tag
+            ('"v1"', "*", 304),  # wildcard matches any current representation
+            ('"v1"', '"other", "third"', 200),  # non-matching list
+        ],
+    )
+    def test_if_none_match_rfc9110(
+        self,
+        stored_etag: str,
+        if_none_match: str,
+        expected: int,
+        fake_async_redis: fakeredis.aioredis.FakeRedis,
+    ) -> None:
+        """RFC 9110 §13.1.2: weak comparison, comma-separated lists, and '*'."""
+        get_settings.cache_clear()
+        try:
+            app = self._app(fake_async_redis, {"ETag": stored_etag})
+            with TestClient(app) as c:
+                c.get("/doc")
+                r = c.get("/doc", headers={"If-None-Match": if_none_match})
+            assert r.status_code == expected
+        finally:
+            get_settings.cache_clear()
+
+    def test_if_none_match_multiple_headers(
+        self, fake_async_redis: fakeredis.aioredis.FakeRedis
+    ) -> None:
+        """Multiple If-None-Match header lines are evaluated together."""
+        get_settings.cache_clear()
+        try:
+            app = self._app(fake_async_redis, {"ETag": '"v1"'})
+            with TestClient(app) as c:
+                c.get("/doc")
+                r = c.get(
+                    "/doc",
+                    headers=[
+                        ("If-None-Match", '"other"'),
+                        ("If-None-Match", 'W/"v1"'),
+                    ],
+                )
+            assert r.status_code == 304
+        finally:
+            get_settings.cache_clear()
+
 
 @pytest.mark.unit
 class TestHeaderBlockCap:
