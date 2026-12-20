@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import fakeredis.aioredis
 import pytest
-from fastapi import Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -410,6 +410,27 @@ class TestRateLimitDependency:
             assert client.get("/y").status_code == 200
             # Both routes drew from the same shared counter; the 3rd is over.
             assert client.get("/x").status_code == 429
+
+    def test_default_scope_includes_router_prefix(
+        self, fake: fakeredis.aioredis.FakeRedis
+    ) -> None:
+        from redis_fastapi.ratelimit import rate_limit
+
+        app = _build_app(fake)
+        router = APIRouter()
+
+        @router.get("/list", dependencies=[Depends(rate_limit("1/minute"))])
+        async def items() -> dict[str, str]:
+            return {"r": "list"}
+
+        # The same router mounted twice: the templates differ only by prefix.
+        app.include_router(router, prefix="/v1")
+        app.include_router(router, prefix="/v2")
+
+        with TestClient(app) as client:
+            assert client.get("/v1/list").status_code == 200
+            assert client.get("/v2/list").status_code == 200
+            assert client.get("/v1/list").status_code == 429
 
     def test_default_scope_counts_routes_independently(
         self, fake: fakeredis.aioredis.FakeRedis
