@@ -203,7 +203,7 @@ class FastAPIRedis:
         return self
 
     def streams(self) -> FastAPIRedis:
-        """Enable Redis Streams.
+        """Enable the stream reader of Resumable Streams.
 
         Creates the application's one :class:`~redis_fastapi.RedisStreams`,
         reachable through ``StreamsDep``, and registers the handler that
@@ -217,18 +217,18 @@ class FastAPIRedis:
         add_redis_streams(self._app)
         return self
 
-    def tasks(self) -> FastAPIRedis:
-        """Enable agent tasks, on the A2A data model.
+    def runs(self) -> FastAPIRedis:
+        """Enable Resumable Streams.
 
-        Creates the application's one :class:`~redis_fastapi.Tasks`,
-        reachable through ``TasksDep``.  Agent tasks read through
+        Creates the application's one :class:`~redis_fastapi.Runs`,
+        reachable through ``RunsDep``.  Runs read through
         :meth:`streams`, which this enables too.
 
         Calling this method more than once on the same app is a no-op.
         """
-        from redis_fastapi.tasks import add_redis_tasks
+        from redis_fastapi.runs import add_redis_runs
 
-        add_redis_tasks(self._app)
+        add_redis_runs(self._app)
         return self
 
     def otel(self) -> FastAPIRedis:

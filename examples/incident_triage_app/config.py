@@ -20,11 +20,11 @@ MODEL_SCOPE = "model-runs"
 # Keeps the app under the free database's 100 operations a second.
 GLOBAL_RATE = "1200/minute"
 
-# The stream and task clocks are REDIS_STREAM_* and REDIS_TASK_* settings, set
+# The stream and run clocks are REDIS_STREAM_* and REDIS_RUN_* settings, set
 # in main.py.
 
 # This app's sessions need Redis 8.0: "sign out everywhere" searches for a
 # user's sessions, and the Query Engine is part of Redis from 8.0.  The SDK's
-# sessions without search run on 7.4, as its streams and tasks do.
+# sessions without search run on 7.4, as its streams and runs do.
 SESSIONS_MIN_VERSION = (8, 0, 0)
 STREAMS_MIN_VERSION = (7, 4, 0)

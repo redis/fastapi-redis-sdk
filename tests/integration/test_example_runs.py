@@ -1,9 +1,9 @@
 """The incident triage example's current-run claim, against real Redis.
 
-The SDK keeps only each task; the example keeps a pointer to each engineer's
-current task.  These tests check that the claim refuses a second run, takes
-over one that ended or whose task is gone, and is not fooled by writes after
-a run's end; that the start route's look at the slot lets a retried start
+The SDK keeps only each run; the example keeps a pointer to each engineer's
+current run.  These tests check that the claim refuses a second run, takes
+over one that ended or is gone, and is not fooled by writes after a run's
+end; that the start route's look at the slot lets a retried start
 through; and that the producer claims the slot, names its planner, and
 refuses a run that lost the claim.
 """
@@ -23,84 +23,92 @@ from examples.incident_triage_app.runs import (
     _busy,
     _choose_planner,
     _claim,
-    _context,
     _current,
     _release,
     _run_over,
+    _thread,
     _triage,
 )
-from redis_fastapi import RateLimitBackend, RedisStreams, TaskRequest, Tasks, TaskWriter
-from redis_fastapi.a2a import Message, Part, TaskState
+from redis_fastapi import RateLimitBackend, RedisStreams, RunRequest, Runs, RunWriter
+from redis_fastapi.events import (
+    CustomEvent,
+    Message,
+    RunErrorEvent,
+    RunFinishedEvent,
+    TextMessageContentEvent,
+)
 from tests.conftest import requires_redis
-from tests.task_support import settled
+from tests.run_support import settled
 
 pytestmark = [pytest.mark.integration, requires_redis]
 
-Case = tuple[Tasks, Any]
+Case = tuple[Runs, Any]
 SUBJECT = "alex"
-CONTEXT = _context(SUBJECT)
-# Well-formed task IDs that name no task.
-GONE_A = f"{CONTEXT}-{'a' * 32}"
-GONE_B = f"{CONTEXT}-{'b' * 32}"
+THREAD = _thread(SUBJECT)
+# Well-formed run IDs that name no run.
+GONE_A = f"{THREAD}-{'a' * 32}"
+GONE_B = f"{THREAD}-{'b' * 32}"
 
 
 @pytest.fixture()
 async def case(stream_case: tuple[RedisStreams, Any, str]) -> AsyncIterator[Case]:
     streams, client, _ = stream_case
-    tasks = Tasks(streams, lambda: client)
+    agent_runs = Runs(streams, lambda: client)
     try:
-        yield tasks, client
+        yield agent_runs, client
     finally:
-        await tasks.aclose()
+        await agent_runs.aclose()
 
 
-async def start(tasks: Tasks, message_id: str, *, hold: bool) -> str:
-    """Start a run and return its task ID.
+async def start(agent_runs: Runs, message_id: str, *, hold: bool) -> str:
+    """Start a run and return its ID.
 
     With *hold* the producer works until it is cancelled.  Without it the
     producer returns at once, and the run is over when this returns.
     """
 
-    async def produce(task: TaskWriter, request: TaskRequest) -> None:
+    async def produce(run: RunWriter, request: RunRequest) -> None:
         if hold:
             await asyncio.Event().wait()
 
-    message = Message(message_id=message_id, parts=[Part(text="Why?")])
-    sent = await tasks.send(produce, message, context_id=CONTEXT)
+    message = Message(id=message_id, content="Why?")
+    sent = await agent_runs.send(produce, message, thread_id=THREAD)
     if not hold:
-        async for _ in await tasks.events(sent.task_id):
+        async for _ in await agent_runs.events(sent.run_id):
             pass
-    return sent.task_id
+    return sent.run_id
 
 
 async def test_a_retried_claim_finds_its_own(case: Case) -> None:
-    tasks, client = case
-    assert await _claim(client, tasks, SUBJECT, GONE_A, "m1")
-    assert await _claim(client, tasks, SUBJECT, GONE_A, "m1")
+    agent_runs, client = case
+    assert await _claim(client, agent_runs, SUBJECT, GONE_A, "m1")
+    assert await _claim(client, agent_runs, SUBJECT, GONE_A, "m1")
     assert await client.get(_current(SUBJECT)) == f"{GONE_A} m1"
 
 
 async def test_a_running_run_keeps_its_claim(case: Case) -> None:
-    tasks, client = case
-    running = await start(tasks, "m1", hold=True)
-    assert await _claim(client, tasks, SUBJECT, running, "m1")
-    second = await start(tasks, "m2", hold=True)
-    assert not await _claim(client, tasks, SUBJECT, second, "m2")
+    agent_runs, client = case
+    running = await start(agent_runs, "m1", hold=True)
+    assert await _claim(client, agent_runs, SUBJECT, running, "m1")
+    second = await start(agent_runs, "m2", hold=True)
+    assert not await _claim(client, agent_runs, SUBJECT, second, "m2")
     assert await client.get(_current(SUBJECT)) == f"{running} m1"
 
 
 async def test_a_claim_whose_run_is_gone_is_taken_over(case: Case) -> None:
-    tasks, client = case
-    assert await _claim(client, tasks, SUBJECT, GONE_A, "m1")  # expired, or never was
-    assert await _claim(client, tasks, SUBJECT, GONE_B, "m2")
+    agent_runs, client = case
+    assert await _claim(
+        client, agent_runs, SUBJECT, GONE_A, "m1"
+    )  # expired, or never was
+    assert await _claim(client, agent_runs, SUBJECT, GONE_B, "m2")
     assert await client.get(_current(SUBJECT)) == f"{GONE_B} m2"
 
 
 async def test_an_ended_run_hands_over_its_claim(case: Case) -> None:
-    tasks, client = case
-    ended = await start(tasks, "m1", hold=False)
-    assert await _claim(client, tasks, SUBJECT, ended, "m1")  # its process died
-    assert await _claim(client, tasks, SUBJECT, GONE_B, "m2")
+    agent_runs, client = case
+    ended = await start(agent_runs, "m1", hold=False)
+    assert await _claim(client, agent_runs, SUBJECT, ended, "m1")  # its process died
+    assert await _claim(client, agent_runs, SUBJECT, GONE_B, "m2")
     assert await client.get(_current(SUBJECT)) == f"{GONE_B} m2"
 
 
@@ -110,29 +118,29 @@ async def test_an_ended_run_hands_over_its_claim(case: Case) -> None:
 
 
 async def test_a_free_slot_is_not_busy(case: Case) -> None:
-    tasks, client = case
-    assert not await _busy(client, tasks, SUBJECT, "m1")
+    agent_runs, client = case
+    assert not await _busy(client, agent_runs, SUBJECT, "m1")
 
 
 async def test_a_running_run_makes_the_slot_busy_for_another_message(
     case: Case,
 ) -> None:
-    tasks, client = case
-    running = await start(tasks, "m1", hold=True)
-    await _claim(client, tasks, SUBJECT, running, "m1")
+    agent_runs, client = case
+    running = await start(agent_runs, "m1", hold=True)
+    await _claim(client, agent_runs, SUBJECT, running, "m1")
 
-    assert await _busy(client, tasks, SUBJECT, "m2")
+    assert await _busy(client, agent_runs, SUBJECT, "m2")
     # A retried start names the message that started the run: send() will
-    # find its task, so the route must let it through.
-    assert not await _busy(client, tasks, SUBJECT, "m1")
+    # find its run, so the route must let it through.
+    assert not await _busy(client, agent_runs, SUBJECT, "m1")
 
 
 async def test_a_slot_whose_run_is_over_is_not_busy(case: Case) -> None:
-    tasks, client = case
-    ended = await start(tasks, "m1", hold=False)
-    await _claim(client, tasks, SUBJECT, ended, "m1")  # its process died
+    agent_runs, client = case
+    ended = await start(agent_runs, "m1", hold=False)
+    await _claim(client, agent_runs, SUBJECT, ended, "m1")  # its process died
 
-    assert not await _busy(client, tasks, SUBJECT, "m2")
+    assert not await _busy(client, agent_runs, SUBJECT, "m2")
 
 
 # ---------------------------------------------------------------------------
@@ -141,46 +149,42 @@ async def test_a_slot_whose_run_is_over_is_not_busy(case: Case) -> None:
 
 
 async def run_triage(case: Case, message_id: str) -> str:
-    """Start a run with the app's own producer, and return its task ID."""
-    tasks, client = case
+    """Start a run with the app's own producer, and return its ID."""
+    agent_runs, client = case
     produce = partial(
         _triage,
         body=TriageRequest(),
         subject=SUBJECT,
         redis=client,
-        tasks=tasks,
+        runs=agent_runs,
         limits=RateLimitBackend(client),
     )
-    message = Message(message_id=message_id, parts=[Part(text="Why?")])
-    return (await tasks.send(produce, message, context_id=CONTEXT)).task_id
+    message = Message(id=message_id, content="Why?")
+    return (await agent_runs.send(produce, message, thread_id=THREAD)).run_id
 
 
 async def test_the_producer_claims_names_the_planner_and_frees_the_slot(
     case: Case, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    tasks, client = case
+    agent_runs, client = case
     held: list[str | None] = []
 
-    async def planner_ran(planner: Any, body: Any, task: TaskWriter, note: Any) -> None:
+    async def planner_ran(planner: Any, body: Any, run: RunWriter, note: Any) -> None:
         held.append(await client.get(_current(SUBJECT)))  # while the run goes on
 
     monkeypatch.setattr(runs, "run_planner", planner_ran)
 
-    task_id = await run_triage(case, "m1")
-    events = [event async for event in await tasks.events(task_id)]
+    run_id = await run_triage(case, "m1")
+    events = [event async for event in await agent_runs.events(run_id)]
 
-    assert held == [f"{task_id} m1"]
+    assert held == [f"{run_id} m1"]
     named = [
-        part.data
-        for event in events
-        if event.status_update and event.status_update.status.message
-        for part in event.status_update.status.message.parts
-        if part.data
+        (event.name, event.value) for event in events if isinstance(event, CustomEvent)
     ]
-    assert named == [{"type": "planner", "name": "scripted"}]
-    assert events[-1].status_update is not None
-    assert events[-1].status_update.status.state is TaskState.COMPLETED
-    await settled(tasks)
+    assert named == [("planner", {"name": "scripted"})]
+    assert isinstance(events[-1], RunFinishedEvent)
+    assert events[-1].outcome.type == "success"
+    await settled(agent_runs)
     assert await client.get(_current(SUBJECT)) is None
 
 
@@ -188,11 +192,11 @@ async def test_the_producer_of_a_second_run_rejects_it(
     case: Case, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Two starts at the same instant both pass the route's look at the slot.
-    # The producers' claims let one through, and the other refuses its task.
-    tasks, client = case
+    # The producers' claims let one through, and the other refuses its run.
+    agent_runs, client = case
     going = asyncio.Event()
 
-    async def planner_holds(planner: Any, body: Any, task: Any, note: Any) -> None:
+    async def planner_holds(planner: Any, body: Any, run: Any, note: Any) -> None:
         going.set()
         await asyncio.Event().wait()
 
@@ -201,26 +205,25 @@ async def test_the_producer_of_a_second_run_rejects_it(
     await going.wait()
 
     second = await run_triage(case, "m2")
-    events = [event async for event in await tasks.events(second)]
+    events = [event async for event in await agent_runs.events(second)]
 
-    last = events[-1].status_update
-    assert last is not None and last.status.state is TaskState.REJECTED
-    assert last.status.message is not None
-    assert last.status.message.text() == "A triage run is already active"
-    assert all(event.artifact_update is None for event in events)
+    last = events[-1]
+    assert isinstance(last, RunErrorEvent) and last.code == "rejected"
+    assert last.message == "A triage run is already active"
+    assert not any(isinstance(event, TextMessageContentEvent) for event in events)
     # The first run is untouched, and still holds the slot.
     assert await client.get(_current(SUBJECT)) == f"{first} m1"
-    assert not await _run_over(tasks, SUBJECT, first)
+    assert not await _run_over(agent_runs, SUBJECT, first)
 
 
 async def test_a_retried_start_runs_the_producer_once(
     case: Case, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    tasks, _ = case
+    agent_runs, _ = case
     ran: list[str] = []
 
-    async def planner_ran(planner: Any, body: Any, task: TaskWriter, note: Any) -> None:
-        ran.append(task.task_id)
+    async def planner_ran(planner: Any, body: Any, run: RunWriter, note: Any) -> None:
+        ran.append(run.run_id)
         await asyncio.Event().wait()
 
     monkeypatch.setattr(runs, "run_planner", planner_ran)
@@ -279,32 +282,32 @@ async def test_without_a_model_the_script_runs_and_no_budget_is_spent() -> None:
 
 
 async def test_writes_after_the_end_do_not_revive_a_run(case: Case) -> None:
-    tasks, client = case
+    agent_runs, client = case
     cancelled = asyncio.Event()
     written = asyncio.Event()
 
-    async def produce(task: TaskWriter, request: TaskRequest) -> None:
+    async def produce(run: RunWriter, request: RunRequest) -> None:
         await cancelled.wait()
-        await task.artifact("answer", [Part(text="late")])
+        await run.text("late")
         written.set()
 
-    message = Message(message_id="m1", parts=[Part(text="Why?")])
-    sent = await tasks.send(produce, message, context_id=CONTEXT)
+    message = Message(id="m1", content="Why?")
+    sent = await agent_runs.send(produce, message, thread_id=THREAD)
     # Another process cancels: this one's producer is not told at once, and
-    # its next write lands after the terminal state.
-    await Tasks(RedisStreams(lambda: client), lambda: client).cancel(sent.task_id)
+    # its next write lands after the run's end.
+    await Runs(RedisStreams(lambda: client), lambda: client).cancel(sent.run_id)
     cancelled.set()
     await asyncio.wait_for(written.wait(), 5)
-    assert await _run_over(tasks, SUBJECT, sent.task_id)
-    events = [event async for event in await tasks.events(sent.task_id)]
-    assert events[-1].status_update is not None
-    assert events[-1].status_update.status.state is TaskState.CANCELED
-    assert all(event.artifact_update is None for event in events)
+    assert await _run_over(agent_runs, SUBJECT, sent.run_id)
+    events = [event async for event in await agent_runs.events(sent.run_id)]
+    assert isinstance(events[-1], RunFinishedEvent)
+    assert events[-1].outcome.type == "cancelled"
+    assert not any(isinstance(event, TextMessageContentEvent) for event in events)
 
 
 async def test_release_frees_only_its_own_claim(case: Case) -> None:
-    tasks, client = case
-    await _claim(client, tasks, SUBJECT, GONE_A, "m1")
+    agent_runs, client = case
+    await _claim(client, agent_runs, SUBJECT, GONE_A, "m1")
     await _release(client, SUBJECT, GONE_B)
     assert await client.get(_current(SUBJECT)) == f"{GONE_A} m1"
     await _release(client, SUBJECT, GONE_A)

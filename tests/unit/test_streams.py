@@ -1,4 +1,4 @@
-"""Unit tests for Redis Streams: the parts that need no Redis server.
+"""Unit tests for the stream reader: the parts that need no Redis server.
 
 Cursor parsing and selection, key validation, the default format, SSE
 framing, ``frames()``, the send timeout, ``respond()`` over an application's
@@ -56,7 +56,7 @@ from redis_fastapi import (
     stream_backend,
 )
 from redis_fastapi.config import get_settings
-from redis_fastapi.exceptions import TaskError
+from redis_fastapi.exceptions import RunError
 from redis_fastapi.lifespan import _start_streams
 from redis_fastapi.session_backend import SessionState
 from redis_fastapi.stream_backend import (
@@ -1377,7 +1377,7 @@ class TestErrorHandler:
             for value in vars(exceptions).values()
             if isinstance(value, type)
             and issubclass(value, StreamError)
-            and not issubclass(value, TaskError)
+            and not issubclass(value, RunError)
         }
         assert defined == {cls for cls, _, _ in _ERRORS}
 
@@ -2136,15 +2136,15 @@ class TestLifespan:
     def test_nothing_to_start_without_the_feature(self) -> None:
         assert _start_streams(FastAPI()) == []
 
-    def test_tasks_close_before_streams(self, settings_env: Any) -> None:
+    def test_runs_close_before_streams(self, settings_env: Any) -> None:
         settings_env()
         app = FastAPI()
         streams = add_redis_streams(app)
         started: list[str] = []
-        tasks = SimpleNamespace(_start=lambda: started.append("tasks"))
-        app.state._redis_tasks = tasks
-        assert _start_streams(app) == [tasks, streams]
-        assert started == ["tasks"]
+        runs = SimpleNamespace(_start=lambda: started.append("runs"))
+        app.state._redis_runs = runs
+        assert _start_streams(app) == [runs, streams]
+        assert started == ["runs"]
 
     async def test_aclose_then_start_accepts_readers_again(
         self, settings_env: Any
