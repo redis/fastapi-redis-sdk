@@ -1073,7 +1073,7 @@ kept in Redis, and every miss and hit says `no-store`.
 
 ## Ending a stream with the session
 
-An [SSE response over a Redis Stream](streams.md) is a long response, and the
+An [SSE response over a Redis Stream](resumable-streams.md) is a long response, and the
 session is checked once, when it opens. Guard the stream routes with the same
 dependency as any other route, and pass the session's absolute deadline to
 `sse()`, so an open response ends when the session does:
@@ -1100,8 +1100,8 @@ has none. At the deadline the response closes with no event, and the client's
 reconnect meets the dependency. A session that ends earlier, by sign-out or
 revocation, is caught when the client reconnects, which happens at least
 every `stream_max_connection_duration`: the dependency then answers `401`.
-See [Ending a connection with the credential](streams.md#ending-a-connection-with-the-credential)
-in the streams guide. [Agent runs](runs.md) take the same `deadline` on
+See [Ending a connection with the credential](resumable-streams.md#ending-a-connection-with-the-credential)
+in the Resumable Streams guide. Runs take the same `deadline` on
 `runs.sse()`.
 
 ---

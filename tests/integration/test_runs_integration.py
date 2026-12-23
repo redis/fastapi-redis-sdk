@@ -1,4 +1,4 @@
-"""Integration tests for agent runs against a real Redis server.
+"""Integration tests for runs against a real Redis server.
 
 Most tests drive a ``Runs`` object on a real async client, with no HTTP
 server between: a second ``Runs`` on its own client stands for a second

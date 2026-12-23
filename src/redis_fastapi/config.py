@@ -364,7 +364,7 @@ class RedisSettings(BaseSettings):
         ),
     )
 
-    # -- Redis Streams ---------------------------------------------------------
+    # -- Resumable Streams: the stream reader ----------------------------------
     stream_heartbeat_interval: int = Field(
         default=15,
         gt=0,
@@ -414,7 +414,7 @@ class RedisSettings(BaseSettings):
         ),
     )
 
-    # -- Agent runs ------------------------------------------------------------
+    # -- Resumable Streams: runs -----------------------------------------------
     run_max_lifetime: int = Field(
         default=3600,
         gt=0,

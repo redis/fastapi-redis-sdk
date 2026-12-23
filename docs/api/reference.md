@@ -11,8 +11,8 @@ FastAPIRedis(app).lifespan()                    # connection pools only
 FastAPIRedis(app).lifespan().caching()          # + DI caching support
 FastAPIRedis(app).lifespan().rate_limiting()    # + DI rate limiting support
 FastAPIRedis(app).lifespan().sessions()         # + server-side sessions
-FastAPIRedis(app).lifespan().streams()          # + Redis Streams
-FastAPIRedis(app).lifespan().streams().runs()   # + agent runs
+FastAPIRedis(app).lifespan().streams()          # + Resumable Streams: the stream reader
+FastAPIRedis(app).lifespan().streams().runs()   # + Resumable Streams: runs
 ```
 
 Or compose the lifespan directly:
@@ -682,7 +682,9 @@ stops its producers at shutdown. Raises `StreamConfigurationError` when
 
 ## `RedisStreams`
 
-Guide: [Redis Streams](../guide/streams.md).
+Guide: [Other streams](../guide/resumable-streams.md#other-streams). The
+cursor, the client side and the limits of
+[Resumable Streams](../guide/resumable-streams.md#the-cursor) apply.
 
 `RedisStreams` is `StreamBackend` plus the HTTP methods. `StreamBackend`, in
 `redis_fastapi.stream_backend`, has `key()` and `read()` and imports no HTTP
@@ -745,7 +747,7 @@ other entry sends all its fields as one JSON object.
 
 ## `Runs`
 
-Guide: [Agent runs](../guide/runs.md).
+Guide: [Resumable Streams](../guide/resumable-streams.md).
 
 `Runs` is `RunBackend` plus `sse()`. `RunBackend`, in
 `redis_fastapi.run_backend`, has every other method and imports no HTTP
@@ -835,7 +837,7 @@ epoch.
 
 ## A2A adapter
 
-Guide: [A2A](../guide/runs.md#a2a).
+Guide: [A2A](../guide/resumable-streams.md#a2a).
 
 `redis_fastapi.a2a` holds the A2A v1.0 models (`Message`, `Part`,
 `Artifact`, `Task`, `TaskStatus`, `TaskStatusUpdateEvent`,

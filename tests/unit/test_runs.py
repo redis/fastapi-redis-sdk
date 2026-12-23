@@ -1,4 +1,4 @@
-"""Unit tests for agent runs: the parts that need no Redis server.
+"""Unit tests for runs: the parts that need no Redis server.
 
 IDs and keys, the checks that answer before any Redis call, the settings
 check, setup, the dependency, the error handler, the event limits, the

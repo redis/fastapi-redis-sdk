@@ -28,7 +28,7 @@ src/redis_fastapi/       # Library source (single flat package)
   stream_backend.py      # StreamBackend: read any Redis Stream, resume from a cursor (Redis only)
   streams.py             # RedisStreams(StreamBackend): cursor, SSE framing, the response, setup
   events.py              # The run model: Message, Run, RunStatus, the run events; import them from here, not the root
-  run_backend.py         # RunBackend, RunWriter, the watched transactions: agent runs (Redis only)
+  run_backend.py         # RunBackend, RunWriter, the watched transactions: runs (Redis only)
   runs.py                # Runs(RunBackend): the SSE response and its transform, setup
   a2a.py                 # A2A v1.0 models and the thin adapter (pure functions); import them from here
   telemetry.py           # Optional OpenTelemetry instrumentation
@@ -143,7 +143,7 @@ Namespace deletion uses `SCAN` + `DEL`. Hash-based storage (faster
 eviction-group deletion via single `DEL`) is a future opt-in gated on
 Redis ≥ 8.0. See `docs/guide/architecture.md` § Storage model.
 
-### Redis Streams
+### Resumable Streams: the stream reader
 
 `FastAPIRedis(app).lifespan().streams()` creates one `RedisStreams` per
 process (`StreamsDep`). It serves any Redis Stream the application names as
@@ -185,7 +185,7 @@ await redis.xadd(streams.key("notify", "42"),
 - Errors derive from `StreamError`; each class has a `status_code` and a
   stable `code`.
 
-### Agent runs
+### Resumable Streams: runs
 
 `.streams().runs()` creates one `Runs` per process (`RunsDep`). A run is one
 execution of an agent on a thread: one Redis Stream of run events plus a
@@ -238,7 +238,7 @@ async def events(chat_id: str, run_id: str, request: Request, runs: RunsDep):
   `runs.sse(..., transform=a2a.frame)` sends A2A frames with the same entry
   IDs. Keep the conversion stateless: one entry to one frame.
 
-See `docs/guide/streams.md` and `docs/guide/runs.md`.
+See `docs/guide/resumable-streams.md`.
 
 ### Lua scripts are a last resort
 
@@ -254,7 +254,7 @@ replace a script with something equivalent:
 - **Look for one Redis command that does it.** Many have the condition
   built in: `SET ... NX`, `XADD ... NOMKSTREAM`, `PEXPIRE ... LT`, an expiry
   on a hash field (`HPEXPIRE`).
-- **Change the design so the check is not needed.** Agent runs did this
+- **Change the design so the check is not needed.** Runs did this
   twice. Events are written with no check, because the keepalive already
   stops a producer whose run ended. And a lease that Redis expires
   replaced a comparison of clocks in `get_run()`.
@@ -400,7 +400,7 @@ Each key carries its fixed parts, so each byte in them is paid once per key.
 - One segment follows the prefix and names the kind of key. All segments
   live in `KEY_SEGMENTS` in `config.py`: `c` cache, `r` rate limit,
   `s` session, `si` the name of the built-in session index, `sa` the prefix
-  of the name of the custom session index, `x` stream, `a` agent runs and their threads. Build keys and index names from
+  of the name of the custom session index, `x` stream, `a` runs and their threads. Build keys and index names from
   that table, through `settings.pattern_prefix(name)` or `KEY_SEGMENTS`;
   NEVER write a segment as a literal.
 - A new kind of key gets a new entry of one or two characters. It must

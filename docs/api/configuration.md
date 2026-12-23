@@ -59,8 +59,7 @@ Automatically reads from:
 fields, and `.runs()` checks `run_silence_timeout`
 against the heartbeat. The model itself does not, so an application without
 these features never sees those checks. See
-[Redis Streams](../guide/streams.md#settings) and
-[Agent runs](../guide/runs.md#settings).
+[Resumable Streams](../guide/resumable-streams.md#settings).
 
 ### Methods
 

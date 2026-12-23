@@ -2,7 +2,7 @@
 
 Provides spans and metrics for cache(), cache_evict(), cache_put() and
 CacheBackend operations, for rate-limit checks, for the session store, and for
-Redis Streams and agent runs.
+Resumable Streams.
 All OTel imports are guarded - when the ``opentelemetry`` packages are not
 installed every helper is a silent no-op.
 

@@ -26,15 +26,15 @@ export REDIS_URL=redis://localhost:6379/0
 | Sessions                         | [`sessions/csrf.py`](sessions/csrf.py)                       | CSRF protection with a token kept in the session, replaced at sign-in                                                                                                                       | `uv run --with "fastapi[standard]" --with python-multipart fastapi dev examples/sessions/csrf.py`   |
 | Sessions                         | [`sessions/encryption.py`](sessions/encryption.py)           | The session payload encrypted at rest with AES-GCM                                                                                                                                          | `uv run --with "fastapi[standard]" --with cryptography fastapi dev examples/sessions/encryption.py` |
 | Observability                    | [`observability/`](observability/)                           | Traces and metrics in Grafana, with Docker Compose                                                                                                                                          | see its [README](observability/README.md)                                                           |
-| All of the above, and agent runs | [`incident_triage_app/`](incident_triage_app/)               | An on-call agent that streams its answer through Redis: resume after a dropped connection, a second device, a shared tool cache and per-engineer quotas. Needs Redis 8.0+, for its sessions | see its [README](incident_triage_app/README.md)                                                     |
+| All of the above, and Resumable Streams | [`incident_triage_app/`](incident_triage_app/)               | An on-call agent that streams its answer through Redis: resume after a dropped connection, a second device, a shared tool cache and per-engineer quotas. Needs Redis 8.0+, for its sessions | see its [README](incident_triage_app/README.md)                                                     |
 
-## Agent SDKs on agent runs
+## Agent SDKs on Resumable Streams
 
-Each app hosts one agent SDK and runs each question as an agent run, streamed
+Each app hosts one agent SDK and answers each question in a run, streamed
 through Redis, so a client that drops its connection reconnects with
 `Last-Event-ID` and gets the rest. All four have the same send, events and
 cancel routes, and map the SDK's events to the same run events, by the rules
-in the [agent runs guide](../docs/guide/runs.md#agent-sdk-recipes):
+in the [Resumable Streams guide](../docs/guide/resumable-streams.md#agent-sdk-recipes):
 
 | The SDK's event       | The run's event                                                                                                                                              |
 |-----------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|

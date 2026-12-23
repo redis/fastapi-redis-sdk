@@ -664,7 +664,7 @@ async function show(device) {
 const CONTROLS = [
   { step: "1", label: "Send", run: onLaptop((p) => p.send()),
     does: "Sends the question on Alex's laptop. The agent calls its two tools, then streams a report for about 20 seconds.",
-    shows: "An agent run. The agent writes the answer to a Redis Stream, and the laptop reads it over SSE. On a first run, both tool calls are a cache MISS.",
+    shows: "A run of Resumable Streams. The agent writes the answer to a Redis Stream, and the laptop reads it over SSE. On a first run, both tool calls are a cache MISS.",
     next: "While the report streams, press 2 Drop VPN." },
   { step: "2", label: "Drop VPN", run: onLaptop((p) => p.drop()),
     does: "Cuts the laptop's connection to the run, as a lost network does. The agent goes on working.",

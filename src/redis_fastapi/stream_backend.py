@@ -1,4 +1,4 @@
-"""Redis Streams, read with resume: the storage side.
+"""Resumable Streams, the stream reader: the storage side.
 
 The application names a Redis Stream key, and the SDK follows it.  Each entry
 ID is a cursor: a reader that comes back with one gets the entries after it
@@ -13,8 +13,8 @@ field layout, knows no end of a stream unless the application names one
 This module talks to Redis only.  The HTTP side - cursor selection, SSE
 framing, the response, and :class:`~redis_fastapi.streams.RedisStreams`,
 which adds them to :class:`StreamBackend` - lives in
-:mod:`redis_fastapi.streams`.  Agent runs, a helper built on this module,
-live in :mod:`redis_fastapi.run_backend`.
+:mod:`redis_fastapi.streams`.  Runs, built on this module, live in
+:mod:`redis_fastapi.run_backend`.
 """
 
 from __future__ import annotations
@@ -355,7 +355,7 @@ class StreamSubscription:
 
 
 class StreamBackend:
-    """Redis Streams read with resume, without HTTP.
+    """The stream reader of Resumable Streams, without HTTP.
 
     The Redis side of :class:`~redis_fastapi.streams.RedisStreams`, which an
     application gets from :data:`~redis_fastapi.deps.StreamsDep`.  It holds

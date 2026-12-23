@@ -1,4 +1,4 @@
-"""A thin adapter between agent runs and A2A v1.0.
+"""A thin adapter between Resumable Streams and A2A v1.0.
 
 The models of the `Agent2Agent protocol
 <https://a2a-protocol.org/latest/specification/>`_ that the adapter needs:

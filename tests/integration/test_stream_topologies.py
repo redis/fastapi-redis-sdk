@@ -1,4 +1,4 @@
-"""Reads and resumes of Redis Streams, and run writes, on every topology.
+"""Stream reads and resumes, and run writes, on every topology.
 
 Each test runs once per endpoint ``stream_case`` was given: standalone always,
 and an OSS Cluster, Redis Enterprise and a Sentinel-managed primary when their
@@ -540,7 +540,7 @@ async def test_a_live_read_stops_at_the_size_cap_from_redis_8_10(
 
 
 # ---------------------------------------------------------------------------
-# Agent runs, on every topology
+# Runs, on every topology
 # ---------------------------------------------------------------------------
 
 

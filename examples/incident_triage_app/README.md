@@ -3,15 +3,15 @@
 An on-call agent that finds out why a service is slow and streams its answer
 through Redis. One story uses four features of `fastapi-redis-sdk`:
 
-| Feature       | Where the story needs it                                                                                                                                                                                                                   |
-|---------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Sessions      | Alex signs in on a laptop, follows the run on a phone, and signs out everywhere after leaving the phone behind.                                                                                                                            |
-| Caching       | The agent's tools query slow observability APIs. Sam asks about the same service, and every tool call is a cache hit.                                                                                                                      |
-| Rate limiting | Five runs a minute per engineer, 500 model runs a day for everyone, and one global limit for the free database.                                                                                                                            |
-| Agent runs    | The VPN drops and the answer resumes from the last entry. A reload or a second device never loses the answer, and a redeploy never loses a finished one; an answer still running ends as cancelled or failed, and the engineer asks again. |
+| Feature           | Where the story needs it                                                                                                                                                                                                                   |
+| ----------------- |--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Sessions          | Alex signs in on a laptop, follows the run on a phone, and signs out everywhere after leaving the phone behind.                                                                                                                            |
+| Caching           | The agent's tools query slow observability APIs. Sam asks about the same service, and every tool call is a cache hit.                                                                                                                      |
+| Rate limiting     | Five runs a minute per engineer, 500 model runs a day for everyone, and one global limit for the free database.                                                                                                                            |
+| Resumable Streams | The VPN drops and the answer resumes from the last entry. A reload or a second device never loses the answer, and a redeploy never loses a finished one; an answer still running ends as cancelled or failed, and the engineer asks again. |
 
-Each triage is one agent run (`FastAPIRedis(app).streams().runs()`; see the
-[agent runs guide](../../docs/guide/runs.md)). A run is a Redis Stream of
+Each triage is one run (`FastAPIRedis(app).streams().runs()`; see the
+[Resumable Streams guide](../../docs/guide/resumable-streams.md)). A run is a Redis Stream of
 events, which the SDK sends over SSE. Runs live in Redis, so a device can
 follow a run from any replica. A planner runs on the replica that started it.
 If that replica shuts down, the run ends as cancelled. If it dies, the run's
@@ -45,7 +45,7 @@ pauses as interrupted.
 
 You need Redis 8.0 or later. Sign out everywhere finds a user's sessions by
 search, which needs the Redis Query Engine, and that is part of Redis from
-8.0. The SDK's sessions without search, and agent runs, run on Redis 7.4.
+8.0. The SDK's sessions without search, and Resumable Streams, run on Redis 7.4.
 From Redis 8.4 the claim on an engineer's run uses `SET ... IFEQ`
 and `DELEX ... IFEQ`; before that it uses two Lua scripts.
 

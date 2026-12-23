@@ -1,7 +1,7 @@
 """The incident triage demo: an agent that streams its answer through Redis.
 
 One app shows the SDK's features in one story: sessions, caching, rate
-limiting and agent runs, which stream over SSE and resume.
+limiting and Resumable Streams, which stream over SSE and resume.
 
 Run locally (Redis 8.0 or later; sign out everywhere needs its Query Engine)::
 
@@ -114,7 +114,7 @@ def _no_session(request: Request) -> bool:
 app = FastAPI(
     title="Incident triage demo",
     description="An on-call agent on fastapi-redis-sdk: sessions, caching, "
-    "rate limiting and agent runs.",
+    "rate limiting and Resumable Streams.",
     lifespan=lifespan,
 )
 FastAPIRedis(app).lifespan().caching().rate_limiting(

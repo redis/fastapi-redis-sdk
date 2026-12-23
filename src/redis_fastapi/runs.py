@@ -1,4 +1,4 @@
-"""Agent runs: one execution of an agent, streamed, resumable and cancellable.
+"""Runs of Resumable Streams: an agent's work, streamed, resumable, cancellable.
 
 :class:`Runs` is what an application uses: it adds the SSE response to
 :class:`~redis_fastapi.run_backend.RunBackend`, which stores the runs and
@@ -46,7 +46,7 @@ class Transform(Protocol):
 
 
 class Runs(RunBackend):
-    """Agent runs, stored in Redis and served over SSE.
+    """Runs of Resumable Streams, stored in Redis and served over SSE.
 
     There is one instance per process.  ``FastAPIRedis(app).streams().runs()``
     creates it, and :data:`~redis_fastapi.deps.RunsDep` returns it.  It holds
@@ -169,7 +169,7 @@ class Runs(RunBackend):
 
 
 def check_run_settings() -> None:
-    """Reject settings agent runs cannot work with.
+    """Reject settings runs cannot work with.
 
     Raises:
         StreamConfigurationError: If a setting cannot work.
@@ -183,7 +183,7 @@ def check_run_settings() -> None:
 
 
 def add_redis_runs(app: FastAPI) -> Runs:
-    """Enable agent runs on *app*, and Redis Streams with them.
+    """Enable Resumable Streams on *app*: runs, and the stream reader.
 
     Creates the application's one :class:`Runs`.  The lifespan stops its
     producers at shutdown.  Calling it twice returns the same instance.

@@ -1,4 +1,4 @@
-"""The data model of agent runs: messages, runs and run events.
+"""The data model of Resumable Streams: messages, runs and run events.
 
 A run is one execution of an agent on a thread, the conversation it belongs
 to.

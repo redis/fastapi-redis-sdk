@@ -289,7 +289,7 @@ A short segment after the prefix names the kind of key:
 | `si`    | Built-in session index               |
 | `sa`    | Custom session index                 |
 | `x`     | Stream key built by `streams.key()`  |
-| `a`     | Agent run, and its thread            |
+| `a`     | Run, and its thread                  |
 
 `si` and `sa` name search indexes, not keys: `rf:si`, and `rf:sa:` followed by
 a hash of the `searchable` declaration. See
@@ -435,7 +435,7 @@ REDIS_SOCKET_TIMEOUT=5.0
 REDIS_SOCKET_CONNECT_TIMEOUT=2.0
 ```
 
-### Production with Redis Streams
+### Production with Resumable Streams
 
 Two of the values above do not suit `.streams()`. Each live reader holds a
 pool connection for a blocking read of up to `REDIS_STREAM_HEARTBEAT_INTERVAL`
@@ -454,7 +454,7 @@ REDIS_MAX_CONNECTIONS=100
 REDIS_STREAM_MAX_READERS=64
 ```
 
-See the [streams guide](streams.md#limits) for the sizing rule.
+See [Resumable Streams](resumable-streams.md#limits) for the sizing rule.
 
 ### Production with Redis Cluster
 

@@ -1,4 +1,4 @@
-"""Redis Streams over HTTP: cursor rules, SSE framing, the response, handlers.
+"""The stream reader of Resumable Streams over HTTP: cursor, SSE, handlers.
 
 Setup::
 
@@ -317,7 +317,7 @@ class _SSEResponse(StreamingResponse):
 
 
 class RedisStreams(StreamBackend):
-    """Redis Streams served to clients over SSE, with resume.
+    """The stream reader: any Redis Stream served over SSE, with resume.
 
     There is one instance per process.  ``FastAPIRedis(app).streams()``
     creates it, and :data:`~redis_fastapi.deps.StreamsDep` returns it.  It
@@ -501,7 +501,7 @@ def check_stream_settings() -> None:
 
 
 def add_redis_streams(app: FastAPI) -> RedisStreams:
-    """Enable Redis Streams on *app*.
+    """Enable the stream reader of Resumable Streams on *app*.
 
     Creates the application's one :class:`RedisStreams` and registers the
     handler that turns stream errors into status codes.  Calling it twice

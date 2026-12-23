@@ -1,4 +1,4 @@
-"""Agent runs: the storage side.
+"""Runs of Resumable Streams: the storage side.
 
 A helper on top of :mod:`redis_fastapi.stream_backend`.  A run is one
 execution of an agent on a thread.  It is one Redis Stream of run events
@@ -850,7 +850,7 @@ class RunWriter:
 
 
 class RunBackend:
-    """Agent runs, stored in Redis, without HTTP.
+    """Runs of Resumable Streams, stored in Redis, without HTTP.
 
     The Redis side of :class:`~redis_fastapi.runs.Runs`, which an
     application gets from :data:`~redis_fastapi.deps.RunsDep`.  It holds the

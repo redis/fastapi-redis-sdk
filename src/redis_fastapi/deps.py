@@ -357,7 +357,7 @@ async def get_streams(request: HTTPConnection) -> RedisStreams:
         from redis_fastapi.exceptions import StreamConfigurationError
 
         raise StreamConfigurationError(
-            "Redis Streams are not set up.  Call "
+            "Resumable Streams are not set up.  Call "
             "FastAPIRedis(app).lifespan().streams(), or add_redis_streams(app)."
         )
     return streams
@@ -369,14 +369,14 @@ async def get_runs(request: HTTPConnection) -> Runs:
     It holds the producers this process runs.
 
     Raises:
-        StreamConfigurationError: If agent runs were not set up on the app.
+        StreamConfigurationError: If runs were not set up on the app.
     """
     runs: Runs | None = getattr(request.app.state, "_redis_runs", None)
     if runs is None:
         from redis_fastapi.exceptions import StreamConfigurationError
 
         raise StreamConfigurationError(
-            "Agent runs are not set up.  Call "
+            "Runs are not set up.  Call "
             "FastAPIRedis(app).lifespan().streams().runs(), or add_redis_runs(app)."
         )
     return runs

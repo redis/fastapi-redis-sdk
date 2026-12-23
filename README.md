@@ -24,8 +24,7 @@ Idiomatic Redis integration for FastAPI - connection management and DI-based cac
 - **Dependency injection** — `cache()`, `cache_evict()`, `cache_put()` as `Depends()` factories, plus `CacheBackend` for complex invalidation and conditional logic
 - **HTTP-native caching** — [`ETag`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/ETag), [`304 Not Modified`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/304), [`Cache-Control`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control) directives out of the box
 - **Rate limiting** — `rate_limit()` dependency with a fluent rate language (`"10/second"`), `X-RateLimit-*` / `Retry-After` headers, and distributed per-client counters
-- **Redis Streams** — serve any Redis Stream as Server-Sent Events: a client that reconnects resumes after the last entry it saw
-- **Agent runs** — agent runs streamed through Redis: a run survives a disconnect, can be cancelled from any process, and can stop for input; a thin adapter serves A2A clients
+- **Resumable Streams** — stream an agent's output through Redis. A client that reconnects resumes with no gap and no repeat. A run survives a disconnect, any process can cancel it, and it can stop for input. The same reader serves any Redis Stream as Server-Sent Events, and a thin adapter serves A2A clients
 - **Testable** — full `dependency_overrides` support; no need for monkey-patching
 - **Pydantic-validated configuration** — fully configurable via environment variables or via an `.env` file
 
@@ -121,29 +120,7 @@ Listing, counting and revoking sessions by user, and searching them by an attrib
 
 See the [Sessions Guide](docs/guide/sessions.md) for timeouts, attribute TTL, session search, sign-out everywhere, CSRF, encryption and migration.
 
-## Redis Streams
-
-Serve any Redis Stream as Server-Sent Events. Anything that runs `XADD` is a producer, and a client that loses its connection resumes after the last entry it saw.
-
-```python
-from fastapi import FastAPI, Request
-from redis_fastapi import FastAPIRedis, StreamsDep
-
-app = FastAPI()
-FastAPIRedis(app).lifespan().streams()
-
-@app.get("/users/{user_id}/notifications")
-async def notifications(user_id: str, request: Request, streams: StreamsDep):
-    # Authorize first: the key is not a credential.
-    return await streams.sse(streams.key("notify", user_id), request=request,
-                             start="last", if_missing="wait")
-```
-
-An `EventSource` on the route reconnects with `Last-Event-ID` and gets exactly the entries after it. Readers only read, so the stream can come from a worker in any language.
-
-See the [Redis Streams Guide](docs/guide/streams.md) for cursors, custom events, access control, error handling, the client side and the settings.
-
-## Agent runs
+## Resumable Streams
 
 Run an agent outside the request and stream its output through Redis. A disconnect never stops the run.
 
@@ -172,7 +149,29 @@ async def events(chat_id: str, run_id: str, request: Request, runs: RunsDep):
 
 A second tab or device follows the same run, `cancel()` stops its producer in any process, a run can stop for the user's input and continue on the same stream when the user answers, and a producer that dies is reported to its readers. A2A clients get A2A frames from `runs.sse(..., transform=a2a.frame)`.
 
-See the [Agent Runs Guide](docs/guide/runs.md) for the producer, the events, cancelling, expiry, access control, A2A and the settings.
+See the [Resumable Streams Guide](docs/guide/resumable-streams.md) for the producer, the events, cancelling, expiry, access control, A2A and the settings.
+
+### Any Redis Stream
+
+The same reader serves any Redis Stream as Server-Sent Events. Anything that runs `XADD` is a producer, and a client that loses its connection resumes after the last entry it saw.
+
+```python
+from fastapi import FastAPI, Request
+from redis_fastapi import FastAPIRedis, StreamsDep
+
+app = FastAPI()
+FastAPIRedis(app).lifespan().streams()
+
+@app.get("/users/{user_id}/notifications")
+async def notifications(user_id: str, request: Request, streams: StreamsDep):
+    # Authorize first: the key is not a credential.
+    return await streams.sse(streams.key("notify", user_id), request=request,
+                             start="last", if_missing="wait")
+```
+
+An `EventSource` on the route reconnects with `Last-Event-ID` and gets exactly the entries after it. Readers only read, so the stream can come from a worker in any language.
+
+See the [Resumable Streams Guide](docs/guide/resumable-streams.md) for the cursor, the client side and the limits, and the [API reference](docs/api/reference.md#redisstreams) for custom events and the other parameters.
 
 ## Configuration
 
