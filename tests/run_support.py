@@ -1,12 +1,12 @@
-"""Helpers for the agent-task tests.
+"""Helpers for the agent-run tests.
 
-A message builder, a reader for ``Tasks.sse()`` that needs no HTTP server,
-and wrappers that hold or lose the reply of a task's transaction or write on
+A message builder, a reader for ``Runs.sse()`` that needs no HTTP server,
+and wrappers that hold or lose the reply of a run's transaction or write on
 one client.
 
 The last section, "Inside the SDK", holds every helper that reads or drives
-private state of ``redis_fastapi.task_backend``.  A test calls the helper, and never
-touches a private name itself.
+private state of ``redis_fastapi.run_backend``.  A test calls the helper, and
+never touches a private name itself.
 """
 
 from __future__ import annotations
@@ -24,20 +24,20 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from starlette.requests import Request
 
-from redis_fastapi import Tasks, TaskWriter, task_backend
-from redis_fastapi.a2a import Message, Part, StreamResponse, TaskState
-from redis_fastapi.task_backend import EVENT_PING, context_of
+from redis_fastapi import Runs, RunWriter, run_backend
+from redis_fastapi.events import Interrupt, Message, RunEvent, RunOutcome, parse_event
+from redis_fastapi.run_backend import EVENT_PING, thread_of
 from tests.stream_support import drop_connection, parse_sse
 
 
 def user_message(text: str = "hello", **fields: Any) -> Message:
-    """A user's message with a fresh ``message_id``, unless one is given."""
-    fields.setdefault("message_id", uuid.uuid4().hex)
-    return Message(parts=[Part(text=text)], **fields)
+    """A user's message with a fresh ``id``, unless one is given."""
+    fields.setdefault("id", uuid.uuid4().hex)
+    return Message(content=text, **fields)
 
 
 def http_request(headers: dict[str, str] | None = None, query: str = "") -> Request:
-    """A GET request with *headers* and a query string, for ``Tasks.sse()``."""
+    """A GET request with *headers* and a query string, for ``Runs.sse()``."""
     return Request(
         {
             "type": "http",
@@ -57,14 +57,14 @@ def http_request(headers: dict[str, str] | None = None, query: str = "") -> Requ
 # ---------------------------------------------------------------------------
 
 
-def response_of(frame: dict[str, str]) -> StreamResponse:
-    """The A2A ``StreamResponse`` in the ``data`` of an SSE frame."""
+def event_of(frame: dict[str, str]) -> RunEvent:
+    """The run event in the ``data`` of an SSE frame."""
     assert "data" in frame, frame
-    return StreamResponse.model_validate_json(frame["data"])
+    return parse_event(frame["data"])
 
 
 class SSEReader:
-    """Runs one ``Tasks.sse()`` response and collects what it sends.
+    """Runs one ``Runs.sse()`` response and collects what it sends.
 
     The response runs as an ASGI application on the test's own loop, with a
     client that never disconnects, so a test can act while it is open.
@@ -81,20 +81,20 @@ class SSEReader:
     @classmethod
     async def open(
         cls,
-        tasks: Tasks,
-        task_id: str,
+        runs: Runs,
+        run_id: str,
         *,
         last_event_id: str | None = None,
         query: str = "",
         **options: Any,
     ) -> SSEReader:
-        """Call ``tasks.sse()`` and start sending its response.
+        """Call ``runs.sse()`` and start sending its response.
 
         Raises what ``sse()`` raises before the first byte.
         """
         headers = {"Last-Event-ID": last_event_id} if last_event_id else {}
         request = http_request(headers, query)
-        response = await tasks.sse(task_id, request=request, **options)
+        response = await runs.sse(run_id, request=request, **options)
         reader = cls()
         reader._runner = asyncio.create_task(reader._run(response, request.scope))
         await asyncio.sleep(0)
@@ -128,24 +128,24 @@ class SSEReader:
         return parse_sse(self.text)
 
     @property
-    def events(self) -> list[StreamResponse]:
-        """The frames that carry data, parsed."""
-        return [response_of(frame) for frame in self.frames if "data" in frame]
+    def events(self) -> list[RunEvent]:
+        """The frames that carry data, parsed as run events.
 
-    def states(self) -> list[str]:
-        """The states of the status updates received, in order."""
-        return [
-            event.status_update.status.state.name
-            for event in self.events
-            if event.status_update is not None
-        ]
+        Only for a response with no ``transform``: parse the frames of one
+        with a transform from :attr:`frames`.
+        """
+        return [event_of(frame) for frame in self.frames if "data" in frame]
 
-    async def until(self, state: str, timeout: float = 5.0) -> None:
-        """Wait for a status update with the state named *state*."""
+    def types(self) -> list[str]:
+        """The ``type`` of each event received, in order."""
+        return [event.type for event in self.events]
+
+    async def until(self, event_type: str, timeout: float = 5.0) -> None:
+        """Wait for an event of the type *event_type*, such as ``RUN_FINISHED``."""
 
         async def wait() -> None:
-            while state not in self.states():
-                assert not self.done, f"the response ended before {state}"
+            while event_type not in self.types():
+                assert not self.done, f"the response ended before {event_type}"
                 self._changed.clear()
                 await self._changed.wait()
 
@@ -204,7 +204,7 @@ def tap_change(
     Args:
         client: The client whose changes to wrap.  Other clients, and other
             changes on this one, are untouched.
-        change: ``send_new``, ``send_continue`` or ``transition`` for a
+        change: ``send_new``, ``send_resume`` or ``transition`` for a
             transaction, or ``write`` for a producer's ``XADD``.
         lose: Run this many calls in Redis, then raise a timeout in place of
             the reply: the SDK cannot tell whether the change was made.
@@ -251,19 +251,19 @@ def tap_change(
 
     # Reaches into the SDK: a transaction is known only by its private name.
     name = f"_{change}"
-    function = getattr(task_backend, name)
+    function = getattr(run_backend, name)
 
     async def transaction(pipe: Any, keys: list[str], **kwargs: Any) -> Any:
         if not _made_by(pipe, client):
             return await function(pipe, keys, **kwargs)
         return await disturbed(lambda: function(pipe, keys, **kwargs), kwargs)
 
-    setattr(task_backend, name, transaction)
+    setattr(run_backend, name, transaction)
     try:
         yield tap
     finally:
         tap.release.set()
-        setattr(task_backend, name, function)
+        setattr(run_backend, name, function)
 
 
 def data_of(entry: tuple[str, dict[str, str]]) -> dict[str, Any]:
@@ -277,73 +277,90 @@ def data_of(entry: tuple[str, dict[str, str]]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def keys_of(task_id: str) -> tuple[str, str]:
-    """The task's stream key and status key."""
+def keys_of(run_id: str) -> tuple[str, str]:
+    """The run's stream key and status key."""
     # Reaches into the SDK: the key layout has no public name.
-    return task_backend._task_keys(context_of(task_id), task_id)
+    return run_backend._run_keys(thread_of(run_id), run_id)
 
 
-def message_key(context_id: str, message_id: str) -> str:
-    """The key that records which task a ``messageId`` started."""
+def message_key(thread_id: str, message_id: str) -> str:
+    """The key that records which run a message ``id`` started."""
     # Reaches into the SDK: the key layout has no public name.
-    return task_backend._message_key(context_id, message_id)
+    return run_backend._message_key(thread_id, message_id)
 
 
-async def settled(tasks: Tasks, timeout: float = 5.0) -> None:
-    """Wait until no producer of *tasks* runs."""
+async def settled(runs: Runs, timeout: float = 5.0) -> None:
+    """Wait until no producer of *runs* runs."""
 
     # Reaches into the SDK: nothing public tells when a producer's task ends.
     async def wait() -> None:
-        while tasks._producers:
+        while runs._producers:
             await asyncio.sleep(0.01)
 
     await asyncio.wait_for(wait(), timeout)
 
 
-async def producer_ended(writer: TaskWriter, timeout: float = 3.0) -> None:
+async def producer_ended(writer: RunWriter, timeout: float = 3.0) -> None:
     """Wait until the producer that holds *writer* has ended."""
     # Reaches into the SDK: a writer has no public handle on its producer.
     assert writer._task is not None
     await asyncio.wait_for(asyncio.shield(writer._task), timeout)
 
 
+def ending(run_id: str, status: str) -> Any:
+    """The end, or the pause, of the run *run_id* with *status*, as the SDK
+    builds it.
+
+    *status* is ``success``, ``cancelled``, ``interrupted`` or ``error``.
+    """
+    # Reaches into the SDK: an end has no public name.
+    thread_id = thread_of(run_id)
+    if status == "error":
+        return run_backend._failed(run_id, thread_id, "failed", "producer_error")
+    if status == "interrupted":
+        interrupt = Interrupt(id="i1", reason="input", message="Which one?")
+        return run_backend._interrupted(run_id, thread_id, interrupt)
+    kind = {"success": "success", "cancelled": "cancelled"}[status]
+    return run_backend._finished(run_id, thread_id, RunOutcome(type=kind))
+
+
 async def change_state(
-    tasks: Tasks, task_id: str, state: TaskState, *, owner: str, retry: bool = False
+    runs: Runs, run_id: str, status: str, *, owner: str, retry: bool = False
 ) -> Any:
-    """Ask Redis for a state change as the attempt *owner*.
+    """Ask Redis to end or pause the run with *status*, as the attempt *owner*.
 
     Returns the SDK's reply: ``result`` and the ``state`` Redis holds.
     """
     # Reaches into the SDK: only a producer's end and cancel() change a
-    # state, and neither can name another attempt as the owner.
-    return await tasks._change(
-        task_id, context_of(task_id), state, owner=owner, retry=retry
+    # status, and neither can name another attempt as the owner.
+    return await runs._change(
+        run_id, thread_of(run_id), ending(run_id, status), owner=owner, retry=retry
     )
 
 
-async def write_ping(writer: TaskWriter) -> str:
+async def write_ping(writer: RunWriter) -> str:
     """Write a ping as *writer*, as its keepalive does."""
     # Reaches into the SDK: no public method writes a ping.
     return await writer._write(EVENT_PING, "")
 
 
-def cut_off(tasks: Tasks) -> None:
-    """Fail every Redis call of *tasks* from now on: its process is gone."""
+def cut_off(runs: Runs) -> None:
+    """Fail every Redis call of *runs* from now on: its process is gone."""
 
     def down() -> Any:
         raise RedisConnectionError("this process is gone")
 
-    # Reaches into the SDK: nothing public takes a Tasks off its client.
-    tasks._client = down
+    # Reaches into the SDK: nothing public takes a Runs off its client.
+    runs._client = down
 
 
-def start_again(tasks: Tasks) -> None:
+def start_again(runs: Runs) -> None:
     """Do what the lifespan does at a new startup, after ``aclose()``."""
     # Reaches into the SDK: only the lifespan calls this.
-    tasks._start()
+    runs._start()
 
 
 def shutdown_grace(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
     """Cut how long ``aclose()`` waits for producers, for one test."""
     # Reaches into the SDK: the grace period is a private constant.
-    monkeypatch.setattr(task_backend, "_SHUTDOWN_GRACE_SECONDS", seconds)
+    monkeypatch.setattr(run_backend, "_SHUTDOWN_GRACE_SECONDS", seconds)

@@ -53,9 +53,10 @@ get OpenTelemetry instrumentation out of the box. Install with
 - [**Redis Streams**](guide/streams.md) - serve any Redis Stream as
   Server-Sent Events: a client that reconnects resumes after the last entry it
   saw, and anything that runs `XADD` is a producer.
-- [**Agent Tasks**](guide/tasks.md) - one unit of agent work on the A2A data
-  model, streamed through Redis: it survives a disconnect, can be cancelled
-  from any process, and can pause for the user's input.
+- [**Agent Runs**](guide/runs.md) - one execution of an agent, streamed
+  through Redis: it survives a disconnect, can be
+  cancelled from any process, and can stop for the user's input. A thin
+  adapter serves A2A clients.
 - [**Observability**](guide/observability.md) - OpenTelemetry spans and metrics
   for cache and rate-limit operations, and how to enable each layer.
 - [**Configuration**](guide/configuration.md) - Pydantic-Settings configuration

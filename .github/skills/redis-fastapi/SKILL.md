@@ -27,9 +27,10 @@ src/redis_fastapi/       # Library source (single flat package)
   cache_backend.py       # CacheBackend (async) + SyncCacheBackend
   stream_backend.py      # StreamBackend: read any Redis Stream, resume from a cursor (Redis only)
   streams.py             # RedisStreams(StreamBackend): cursor, SSE framing, the response, setup
-  task_backend.py        # TaskBackend, TaskWriter, the watched transactions: agent tasks (Redis only)
-  tasks.py               # Tasks(TaskBackend): the SSE response, setup
-  a2a.py                 # A2A v1.0 Pydantic models used by tasks; import them from here, not the root
+  events.py              # The run model: Message, Run, RunStatus, the run events; import them from here, not the root
+  run_backend.py         # RunBackend, RunWriter, the watched transactions: agent runs (Redis only)
+  runs.py                # Runs(RunBackend): the SSE response and its transform, setup
+  a2a.py                 # A2A v1.0 models and the thin adapter (pure functions); import them from here
   telemetry.py           # Optional OpenTelemetry instrumentation
   types.py               # Coder, KeyBuilder protocols
 tests/
@@ -150,13 +151,13 @@ an SSE response. The entry ID is the SSE `id:`, and a client that reconnects
 with `Last-Event-ID` resumes after it. Readers only read; anything that runs
 `XADD` is a producer. Works on Redis 7.4+.
 
-Streams and tasks use `HGETEX` (Redis 8.0), `XADD ... IDMP` (8.6) and
+Streams and runs use `HGETEX` (Redis 8.0), `XADD ... IDMP` (8.6) and
 `XREAD ... MAXSIZE` (8.10) with no probe: send the command, and when
 `refused(exc)` in `_errors.py` is true, set the flag and take the path for
 Redis 7.4 from then on. Keep both paths, and test both. Never try a newer
 command inside `MULTI`: Redis runs the rest of the transaction when it
 refuses one command. So a transaction uses `IDMP` only once a producer's
-plain write has (`TaskBackend._idmp is True`).
+plain write has (`RunBackend._idmp is True`).
 
 ```python
 from redis_fastapi import FastAPIRedis, StreamsDep
@@ -184,55 +185,60 @@ await redis.xadd(streams.key("notify", "42"),
 - Errors derive from `StreamError`; each class has a `status_code` and a
   stable `code`.
 
-### Agent tasks
+### Agent runs
 
-`.streams().tasks()` creates one `Tasks` per process (`TasksDep`). A task is
-one Redis Stream of A2A v1.0 events plus a status hash. The SDK implements
-A2A's data model only: no endpoints, no Agent Card, no push notifications.
+`.streams().runs()` creates one `Runs` per process (`RunsDep`). A run is one
+execution of an agent on a thread: one Redis Stream of run events plus a
+status hash. The event types are `RUN_STARTED`, `TEXT_MESSAGE_*`,
+`TOOL_CALL_*`, `CUSTOM`, `RUN_INTERRUPTED`, `RUN_RESUMED`, `RUN_FINISHED`
+and `RUN_ERROR`. Import the models
+from `redis_fastapi.events`, not the root.
 
 ```python
-from redis_fastapi import FastAPIRedis, TaskRequest, TasksDep, TaskWriter
-from redis_fastapi.a2a import Message, Part
+from redis_fastapi import FastAPIRedis, RunRequest, RunsDep, RunWriter
+from redis_fastapi.events import Message
 
-FastAPIRedis(app).lifespan().streams().tasks()
+FastAPIRedis(app).lifespan().streams().runs()
 
-async def answer(task: TaskWriter, request: TaskRequest) -> None:
-    first = True
+async def answer(run: RunWriter, request: RunRequest) -> None:
     async for chunk in model.stream(request.message.text()):
-        await task.artifact("answer", [Part(text=chunk)], append=not first)
-        first = False
+        await run.text(chunk)
 
-@app.post("/contexts/{context_id}/messages")
-async def send(context_id: str, body: Message, tasks: TasksDep):
-    result = await tasks.send(answer, body, context_id=context_id,
-                              task_id=body.task_id)
-    return {"taskId": result.task_id}
+@app.post("/chats/{chat_id}/messages")
+async def send(chat_id: str, body: Message, runs: RunsDep):
+    result = await runs.send(answer, body, thread_id=chat_id)
+    return {"runId": result.run_id}
 
-@app.get("/contexts/{context_id}/tasks/{task_id}/events")
-async def events(context_id: str, task_id: str, request: Request, tasks: TasksDep):
-    return await tasks.sse(task_id, context_id=context_id, request=request)
+@app.get("/chats/{chat_id}/runs/{run_id}/events")
+async def events(chat_id: str, run_id: str, request: Request, runs: RunsDep):
+    return await runs.sse(run_id, thread_id=chat_id, request=request)
 ```
 
-- `send()` creates the task and runs the producer outside the request. A
-  retried send with the same `message_id` starts nothing
-  (`SendResult.created` is `False`). With `task_id` it continues a task that
-  waits for input.
-- How the producer finishes sets the state: return is `COMPLETED`, an
-  exception `FAILED`, a cancel `CANCELED`; `require_input()`,
-  `require_auth()` and `reject()` choose another state for a producer that
-  then returns.
-- Watched transactions in `task_backend.py` make every status change. Do not
-  write a task's state any other way. An event is a plain `XADD`; the
-  keepalive stops a producer whose task ended and renews its lease.
-- Before Redis 8.6, `artifact()`, `message()` and `status()` are not
-  retried: a second `XADD` could store the event twice. From 8.6 every task
-  `XADD` carries `IDMP`, and a failed write is sent again.
+- `send()` creates the run and runs the producer outside the request. A
+  retried send with the same message `id` starts nothing
+  (`SendResult.created` is `False`). With `resume=run_id` it continues an
+  interrupted run: same run ID, same stream, `RUN_RESUMED`, a new producer
+  with `request.resumed` set; only one resume succeeds.
+- How the producer finishes sets the end: a return is `RUN_FINISHED`
+  `success`, an exception `RUN_ERROR` `producer_error`, a cancel
+  `RUN_FINISHED` `cancelled`; `reject()` chooses another end for a
+  producer that then returns. `interrupt()` pauses the run instead:
+  `RUN_INTERRUPTED`, status `interrupted`, and the stream stays open.
+- Watched transactions in `run_backend.py` make every status change. Do not
+  write a run's status any other way. An event is a plain `XADD`; the
+  keepalive stops a producer whose run ended and renews its lease.
+- Before Redis 8.6, a producer's writes are not retried: a second `XADD`
+  could store the event twice. From 8.6 every run `XADD` carries `IDMP`,
+  and a failed write is sent again.
 - Readers never write. A lost producer is reported by each reader and stored
   nowhere.
-- The task ID is `<contextId>-<32 hex>`. Every call but a new `send()` finds
-  the keys from the task ID alone.
+- The run ID is `<threadId>-<32 hex>`. Every call but a new `send()` finds
+  the keys from the run ID alone.
+- A2A is a thin adapter in `a2a.py`: pure functions, no Redis, no routes.
+  `runs.sse(..., transform=a2a.frame)` sends A2A frames with the same entry
+  IDs. Keep the conversion stateless: one entry to one frame.
 
-See `docs/guide/streams.md` and `docs/guide/tasks.md`.
+See `docs/guide/streams.md` and `docs/guide/runs.md`.
 
 ### Lua scripts are a last resort
 
@@ -248,13 +254,13 @@ replace a script with something equivalent:
 - **Look for one Redis command that does it.** Many have the condition
   built in: `SET ... NX`, `XADD ... NOMKSTREAM`, `PEXPIRE ... LT`, an expiry
   on a hash field (`HPEXPIRE`).
-- **Change the design so the check is not needed.** Agent tasks did this
+- **Change the design so the check is not needed.** Agent runs did this
   twice. Events are written with no check, because the keepalive already
-  stops a producer whose task ended. And a lease that Redis expires
-  replaced a comparison of clocks in `get_task()`.
+  stops a producer whose run ended. And a lease that Redis expires
+  replaced a comparison of clocks in `get_run()`.
 
-Where a write still depends on a read, tasks use a watched transaction
-(`TaskBackend._watched()` in `task_backend.py`). That is a tool for what is
+Where a write still depends on a read, runs use a watched transaction
+(`RunBackend._watched()` in `run_backend.py`). That is a tool for what is
 left, not a recipe for turning scripts into transactions.
 
 When you do add a script, say in a comment beside it which of the two
@@ -304,8 +310,8 @@ See `docs/guide/architecture.md` § Telemetry for span names and metrics.
 ## Testing conventions
 
 - **Unit tests** (`tests/unit/`): no real Redis. They use `fakeredis.aioredis`
-  where it supports the commands. The stream and task unit tests make no
-  Redis call: every Redis behaviour of streams and tasks is proven in the
+  where it supports the commands. The stream and run unit tests make no
+  Redis call: every Redis behaviour of streams and runs is proven in the
   integration suite.
 - **Integration tests** (`tests/integration/`): real Redis, decorated with
   `@requires_redis` (auto-skip if server unreachable).
@@ -315,13 +321,13 @@ See `docs/guide/architecture.md` § Telemetry for span names and metrics.
   83 integration tests alone cover ~78% of `src/`.
 - CI runs the two suites in **separate jobs**: `unit-tests` runs
   `tests_unit` across 3 OSes x 5 Pythons, `integration-tests` runs
-  `tests_integration` against Redis 8.10 and 7.4. The stream and task tests
+  `tests_integration` against Redis 8.10 and 7.4. The stream and run tests
   run on both: 8.10 takes the newer commands, and 7.4 refuses them and
   takes the paths without. See
   `docs/guide/compatibility.md` § 4.
 - CI installs one redis-py version: the one pinned in `uv.lock`. When you
-  change the stream or task code (`src/redis_fastapi/stream_backend.py`,
-  `streams.py`, `task_backend.py`, `tasks.py`), run the
+  change the stream or run code (`src/redis_fastapi/stream_backend.py`,
+  `streams.py`, `run_backend.py`, `runs.py`), run the
   response-mode test once by hand against the newest redis-py release
   before you open the PR, because redis-py versions differ in how they
   shape XREAD, HGETALL and RESP3 replies (see #97). The `legacy_responses`
@@ -394,15 +400,15 @@ Each key carries its fixed parts, so each byte in them is paid once per key.
 - One segment follows the prefix and names the kind of key. All segments
   live in `KEY_SEGMENTS` in `config.py`: `c` cache, `r` rate limit,
   `s` session, `si` the name of the built-in session index, `sa` the prefix
-  of the name of the custom session index, `x` stream, `t` agent task. Build keys and index names from
+  of the name of the custom session index, `x` stream, `a` agent runs and their threads. Build keys and index names from
   that table, through `settings.pattern_prefix(name)` or `KEY_SEGMENTS`;
   NEVER write a segment as a literal.
 - A new kind of key gets a new entry of one or two characters. It must
   differ from every other entry as a whole segment.
 - A fixed marker inside a key is one character, like the `u` in
-  `...:u:{subject}` for a per-user cache entry, or the `t`, `m` and `s` in a
-  task's keys: `rf:t:{context}:t:{task}`, `rf:t:{context}:t:{task}:s` and
-  `rf:t:{context}:m:{message}`.
+  `...:u:{subject}` for a per-user cache entry, or the `r`, `m` and `s` in a
+  run's keys: `rf:a:{thread}:r:{run}`, `rf:a:{thread}:r:{run}:s` and
+  `rf:a:{thread}:m:{message}`.
 - Do NOT shorten a part the caller supplies (path, scope, identifier,
   eviction group, session ID): two different inputs must never share a key.
 - A change to the prefix or a segment orphans every stored key. Treat it as

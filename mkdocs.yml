@@ -85,7 +85,7 @@ nav:
     - Rate Limiting: guide/rate-limiting.md
     - Sessions: guide/sessions.md
     - Redis Streams: guide/streams.md
-    - Agent Tasks: guide/tasks.md
+    - Agent Runs: guide/runs.md
     - Observability: guide/observability.md
     - Configuration: guide/configuration.md
     - Benchmarks: guide/benchmarks.md

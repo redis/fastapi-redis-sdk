@@ -697,8 +697,8 @@ Six rules hold this together:
 `sse()` is two public steps. `read()` yields the entries, and a tick for
 each read that found nothing; `respond()` frames what it is given as SSE.
 The stream backend has no idea of a stream that ended or went quiet: an
-application that needs one puts its own step between the two. Agent tasks
-do so, and that is all they need from this layer: a tick tells a task's
+application that needs one puts its own step between the two. Agent runs
+do so, and that is all they need from this layer: a tick tells a run's
 reader how long the stream was quiet, and the reader decides from it that
 a producer is gone.
 
@@ -711,10 +711,11 @@ data on more characters than SSE does. The docstring of `encode_frame` has
 the details.
 
 The code has the two layers the other features have. `stream_backend.py` and
-`task_backend.py` talk to Redis and import no HTTP code. `streams.py` and
-`tasks.py` add the SSE response on top: `RedisStreams` extends
-`StreamBackend`, and `Tasks` extends `TaskBackend`. Imports run one way, and
-agent tasks use only the public API of the stream backend.
+`run_backend.py` talk to Redis and import no HTTP code. `streams.py` and
+`runs.py` add the SSE response on top: `RedisStreams` extends
+`StreamBackend`, and `Runs` extends `RunBackend`. Imports run one way, and
+agent runs use only the public API of the stream backend. `events.py` holds
+the run model, and `a2a.py` the A2A adapter; neither makes a Redis call.
 
 `RedisStreams` is one object per process, created by `.streams()`. Unlike the
 cache backend, which the dependency builds per request, it holds state for the
@@ -726,72 +727,85 @@ of the rules: see [Redis 7.4 and newer versions](#redis-74-and-newer-versions).
 
 See [Redis Streams](streams.md) for the API and the client side.
 
-### Agent tasks
+### Agent runs
 
-Agent tasks separate the work from the connection. A task is one Redis Stream
-of A2A events plus a status hash. The send request creates both in one
-transaction and returns at once; a producer task writes events; and the events route, on
-any API process, reads the stream through `RedisStreams`.
+Agent runs separate the work from the connection. A run is one Redis Stream
+of run events plus a status hash. The send request creates both in one
+transaction and returns at once; a producer writes events; and the events
+route, on any API process, reads the stream through `RedisStreams`.
 
 ```mermaid
 sequenceDiagram
     participant B as Client
     participant A as API process
-    participant P as Producer task
+    participant P as Producer
     participant R as Redis
 
-    B->>A: POST /messages (messageId)
-    A->>R: send transaction: create the stream and status, claim the messageId
+    B->>A: POST /messages (message id)
+    A->>R: send transaction: create the stream and status, claim the message id
     A->>P: start the producer
-    A-->>B: taskId
+    A-->>B: runId
 
     loop each event
         P->>R: XADD the event
     end
     loop each heartbeat
-        P->>R: read the status, renew the lease; XADD a hidden ping if quiet
+        P->>R: read the status, renew the lease, and XADD a hidden ping if quiet
     end
-    P->>R: transition: last status, shorten the lifetime
+    P->>R: transition: the last event and status, shorten the lifetime
 ```
 
 1. **A watched transaction makes every status change.** It reads the status
    under `WATCH` and writes in `MULTI`, so a change by someone else in
-   between makes it look again. A terminal state never changes, and the
-   first one wins. The status hash names the producer that owns the task,
-   so a producer from an earlier attempt cannot change the state of the one
-   that continued it. An event is one plain `XADD`, with no check: the
+   between makes it look again. A run that has ended never changes, and the
+   first end wins. The status hash names the producer that owns the run,
+   so no other attempt can end it. A resume checks that the run waits for
+   input and hands it to a new producer in one transaction, so only one
+   resume succeeds. An event is one plain `XADD`, with no check: the
    producer's writes are the hot path, and the next point covers what a
    check would. From Redis 8.6 an `XADD` carries `IDMP`, so one that is
    sent twice is stored once. A transaction uses `IDMP` only after a
    producer's plain write has: Redis runs the rest of a transaction when it
    refuses one command in it.
+
+    !!! warning "A pause keeps the run"
+        Unlike LangGraph, AG-UI or the OpenAI Agents SDK, which end a run at
+        an interrupt and resume with a new one, a paused run here keeps its
+        ID and its stream, so readers get the continuation on the same
+        connection.
+
 2. **Cancel reaches any process.** Each producer checks the status hash once
-   per `stream_heartbeat_interval`, and stops when the task ended or changed
-   owner. From Redis 8.0 the check is one `HGETEX`, which reads the lease
+   per `stream_heartbeat_interval`, and stops when the run ended. From Redis 8.0 the check is one `HGETEX`, which reads the lease
    and renews it; before that it is a watched transaction.
 3. **Readers decide for themselves that a producer is gone.** A reader that
-   sees a working task add no entry for `task_silence_timeout` reports it
+   sees a running run add no entry for `run_silence_timeout` reports it
    lost, and stores nothing. A quiet producer writes hidden pings, so that
-   never happens to a live one. `get_task()` blocks on no read, so it uses
+   never happens to a live one. `get_run()` blocks on no read, so it uses
    a lease instead: the producer's keepalive renews a field of the status
-   hash each heartbeat, Redis expires it after `task_silence_timeout`, and
-   a working task without it is lost.
-4. **One lifetime.** The keys' TTL is set when the task is created and only
-   ever shortened, so a producer killed mid-task leaves keys that expire by
-   themselves.
+   hash each heartbeat, Redis expires it after `run_silence_timeout`, and
+   a running run without it is lost.
+4. **One lifetime.** The keys' TTL is set when the run is created, set
+   again when it is resumed, and otherwise only ever shortened, so a
+   producer killed mid-run leaves keys that expire by themselves.
 
-  **A task ID starts with its context ID.** The ID is the context ID, `-`
-  and 32 hex digits, so every call but `send()` finds a task's keys from
-  the task ID alone. The context ID is also the keys' Cluster hash tag,
-  which puts a task's stream, its status and the `messageId` record in one
-  slot, where one transaction can cover them. The price: all tasks of one
-  conversation are on one node, and the context ID shows in every task ID.
+  **A run ID starts with its thread ID.** The ID is the thread ID, `-`
+  and 32 hex digits, so every call but a new `send()` finds a run's keys
+  from the run ID alone. The thread ID is also the keys' Cluster hash tag,
+  which puts a thread's streams, statuses and message id records in one
+  slot, where one transaction can cover them: a send writes the run and
+  its message id record at once. The price: all runs of one conversation
+  are on one node, and the thread ID shows in every run ID.
 
-`Tasks` is also one object per process: it holds the producers that process
+!!! note "A2A clients"
+    An A2A client gets A2A frames from a transform that `Runs.sse()`
+    applies to each event as it is sent. The transform needs no state, and
+    it keeps each entry's ID, so resume stays exact.
+
+`Runs` is also one object per process: it holds the producers that process
 runs. At shutdown the lifespan closes it first, so the producers write
-`CANCELED`, then closes `RedisStreams` and the pool.
+their `cancelled` end, then closes `RedisStreams` and the pool.
 
-See [Agent tasks](tasks.md) for the API.
+See [Agent runs](runs.md) for the API.
 
 ### Redis 7.4 and newer versions
 
@@ -801,17 +815,16 @@ A newer Redis replaces three commands with a cheaper or a safer one:
 | From | Command         | On Redis 7.4                                                                                                             | With the command                                                         |
 |------|-----------------|--------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------|
 | 8.0  | `HGETEX`        | Each heartbeat, a producer's keepalive reads the status and renews its lease in a watched transaction.                   | One command reads the lease and renews it.                               |
-| 8.6  | `XADD ... IDMP` | A failed event write is not sent again, because a second `XADD` could store the event twice. The task fails.             | Redis stores a write once, so the SDK sends a failed one again.          |
+| 8.6  | `XADD ... IDMP` | A failed event write is not sent again, because a second `XADD` could store the event twice. The run fails.              | Redis stores a write once, so the SDK sends a failed one again.          |
 | 8.10 | `XREAD MAXSIZE` | A live read is bounded only by its count of entries, `stream_replay_page`.                                               | A live read also stops at about 1 MiB, so large entries cannot fill it.  |
 
 Only the middle row changes what an application sees: before Redis 8.6 a
-network fault during `artifact()`, `message()` or `status()` ends the task
-as `FAILED`, unless the producer catches the error. Sends, continuations,
-ends and cancels are transactions that apply once, so they are retried on
-every version.
+network fault during a producer's write ends the run with an error, unless
+the producer catches it. Sends, resumes, ends and cancels are transactions
+that apply once, so they are retried on every version.
 
-The keys, the entries and the states are the same on both paths. Processes
-on different paths can therefore share a task, as happens while Redis is
+The keys, the entries and the statuses are the same on both paths. Processes
+on different paths can therefore share a run, as happens while Redis is
 upgraded.
 
 The SDK does not ask the server which path to take. It sends the newer

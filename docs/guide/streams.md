@@ -40,10 +40,10 @@ entries after the cursor and then waits for new ones, in one `XREAD` loop.
 Readers only read. The SDK assumes no field layout, never trims a stream, and
 knows no end of a stream unless you name one.
 
-!!! info "Agent tasks"
+!!! info "Agent runs"
 
-    To stream an agent's output with states, a cancel and a pause for input,
-    see [Agent tasks](tasks.md), which builds on this feature.
+    To stream an agent's output with a status, a cancel and a pause for
+    input, see [Agent runs](runs.md), which builds on this feature.
 
 ---
 
@@ -422,8 +422,8 @@ Two things to know when you write:
   may or may not hold the entry. redis-py's Cluster client sends the command
   again by itself, so one `XADD` can store two entries. Set
   `REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS=0` in the process that writes. The
-  setting covers every feature in that process; the agent tasks guide shows
-  how to [deploy the writers as a service of their own](tasks.md#deploying-as-separate-services).
+  setting covers every feature in that process; the agent runs guide shows
+  how to [deploy the writers as a service of their own](runs.md#deploying-as-separate-services).
 
 ### Keys
 
@@ -600,7 +600,7 @@ serves readers is:
 A process that also writes needs the commands it writes with, such as
 `+xadd`. On Redis Cluster the client asks the server for its layout and its
 command table, so add `+cluster|slots +command`. Readers of
-[agent tasks](tasks.md#redis-permissions) need a few more.
+[agent runs](runs.md#redis-permissions) need a few more.
 
 ---
 
@@ -682,7 +682,7 @@ events.onmessage = (e) => show(JSON.parse(e.data));   // entries with no event n
   else. To choose the size yourself, set `REDIS_MAX_CONNECTIONS` above
   `stream_max_readers`. On Cluster the pool size is per node. To give readers
   a pool of their own, see
-  [Deploying as separate services](tasks.md#deploying-as-separate-services).
+  [Deploying as separate services](runs.md#deploying-as-separate-services).
 - **Connecting.** Each connect reads `XINFO STREAM`, which returns the
   stream's first and last entries in full. With large entries, that is the
   main cost when many clients reconnect at once.
@@ -736,5 +736,5 @@ With [telemetry](observability.md) enabled, the feature emits
 `redis_fastapi.streams.operations` (by operation and result),
 `redis_fastapi.streams.latency` and the `redis_fastapi.streams.readers` gauge.
 The operations are `read` and `slow_consumer`;
-[agent tasks](tasks.md) add `send`, `cancel` and `lost`. No key, cursor or
+[agent runs](runs.md) add `send`, `cancel` and `lost`. No key, cursor or
 entry data becomes a label.

@@ -25,6 +25,7 @@ from redis.asyncio.sentinel import SentinelConnectionPool as AsyncSentinelPool
 from starlette.requests import HTTPConnection
 
 from redis_fastapi.config import get_settings
+from redis_fastapi.runs import Runs
 
 # Imported at runtime, not under TYPE_CHECKING, and that is load-bearing.
 # FastAPI resolves an endpoint's annotations with ``get_type_hints``, which
@@ -45,10 +46,9 @@ from redis_fastapi.session_backend import (
 from redis_fastapi.sessions import Session, session_of, session_state_of
 
 # Imported at runtime for the same reason as the session names above: FastAPI
-# resolves ``StreamsDep`` and ``TasksDep`` against this module.  No cycle:
+# resolves ``StreamsDep`` and ``RunsDep`` against this module.  No cycle:
 # neither module imports deps at import time.
 from redis_fastapi.streams import RedisStreams
-from redis_fastapi.tasks import Tasks
 
 logger = logging.getLogger(__name__)
 
@@ -81,8 +81,8 @@ class _PoolState:
     # The same idea for the session store: HSETEX support is a property of the
     # server, so it is discovered once per pool rather than on every request.
     session_capabilities: _StoreCapabilities | None = None
-    # Streams and tasks keep their state on the one RedisStreams and the one
-    # Tasks the app holds: unlike these two backends, they are not built per
+    # Streams and runs keep their state on the one RedisStreams and the one
+    # Runs the app holds: unlike these two backends, they are not built per
     # request.
 
     # -- pool / cluster builders (static) -----------------------------------
@@ -363,23 +363,23 @@ async def get_streams(request: HTTPConnection) -> RedisStreams:
     return streams
 
 
-async def get_tasks(request: HTTPConnection) -> Tasks:
-    """Return the application's one :class:`Tasks`.
+async def get_runs(request: HTTPConnection) -> Runs:
+    """Return the application's one :class:`Runs`.
 
     It holds the producers this process runs.
 
     Raises:
-        StreamConfigurationError: If agent tasks were not set up on the app.
+        StreamConfigurationError: If agent runs were not set up on the app.
     """
-    tasks: Tasks | None = getattr(request.app.state, "_redis_tasks", None)
-    if tasks is None:
+    runs: Runs | None = getattr(request.app.state, "_redis_runs", None)
+    if runs is None:
         from redis_fastapi.exceptions import StreamConfigurationError
 
         raise StreamConfigurationError(
-            "Agent tasks are not set up.  Call "
-            "FastAPIRedis(app).lifespan().streams().tasks(), or add_redis_tasks(app)."
+            "Agent runs are not set up.  Call "
+            "FastAPIRedis(app).lifespan().streams().runs(), or add_redis_runs(app)."
         )
-    return tasks
+    return runs
 
 
 async def get_session(request: Request) -> Session:
@@ -403,4 +403,4 @@ SyncSessionStoreDep = Annotated[SyncSessionStore, Depends(get_sync_session_store
 SessionDep = Annotated[Session, Depends(get_session)]
 SessionStateDep = Annotated[SessionState, Depends(get_session_state)]
 StreamsDep = Annotated[RedisStreams, Depends(get_streams)]
-TasksDep = Annotated[Tasks, Depends(get_tasks)]
+RunsDep = Annotated[Runs, Depends(get_runs)]

@@ -1101,8 +1101,8 @@ reconnect meets the dependency. A session that ends earlier, by sign-out or
 revocation, is caught when the client reconnects, which happens at least
 every `stream_max_connection_duration`: the dependency then answers `401`.
 See [Ending a connection with the credential](streams.md#ending-a-connection-with-the-credential)
-in the streams guide. [Agent tasks](tasks.md) take the same `deadline` on
-`tasks.sse()`.
+in the streams guide. [Agent runs](runs.md) take the same `deadline` on
+`runs.sse()`.
 
 ---
 

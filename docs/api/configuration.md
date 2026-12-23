@@ -49,18 +49,18 @@ Automatically reads from:
 | `stream_max_connection_duration` | `int`               | `300`         | > 0                                          | Longest SSE connection                                                      |
 | `stream_read_retry_window`       | `int`               | `30`          | >= 0                                         | How long a reader retries a failing read                                    |
 | `stream_send_timeout`            | `int`               | `10`          | > 0                                          | Longest wait for one send to a client                                       |
-| `task_max_lifetime`              | `int`               | `3600`        | > 0                                          | Lifetime of a task from its creation; no write extends it                   |
-| `task_done_ttl`                  | `int`               | `120`         | > 0                                          | How long a task stays readable after a terminal state                       |
-| `task_max_events`                | `int`               | `10000`       | > 0                                          | Most events one producer may write to a task                                |
-| `task_max_event_bytes`           | `int`               | `65536`       | > 0                                          | Largest task event, in bytes of JSON                                        |
-| `task_silence_timeout`           | `int`               | `60`          | >= 3 × heartbeat                             | Silence after which a reader reports a task's producer as lost              |
+| `run_max_lifetime`               | `int`               | `3600`        | > 0                                          | Lifetime of a run from its creation; no write extends it                    |
+| `run_done_ttl`                   | `int`               | `120`         | > 0                                          | How long a run stays readable after it ends                                 |
+| `run_max_events`                 | `int`               | `10000`       | > 0                                          | Most events one producer may write to a run                                 |
+| `run_max_event_bytes`            | `int`               | `65536`       | > 0                                          | Largest run event, in bytes of JSON                                         |
+| `run_silence_timeout`            | `int`               | `60`          | >= 3 × heartbeat                             | Silence after which a reader reports a run's producer as lost               |
 
 `.streams()` also checks `prefix` and `socket_timeout` against the `stream_*`
-fields, and `.tasks()` checks `task_silence_timeout`
+fields, and `.runs()` checks `run_silence_timeout`
 against the heartbeat. The model itself does not, so an application without
 these features never sees those checks. See
 [Redis Streams](../guide/streams.md#settings) and
-[Agent tasks](../guide/tasks.md#settings).
+[Agent runs](../guide/runs.md#settings).
 
 ### Methods
 

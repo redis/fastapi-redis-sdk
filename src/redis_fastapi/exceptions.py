@@ -88,7 +88,7 @@ class SessionRejected(Exception):
 
 
 class StreamError(Exception):
-    """Base for every error the stream and task features raise.
+    """Base for every error the stream and run features raise.
 
     Catching this catches both features.  Each class carries the HTTP status
     and the stable ``code`` that the handler ``FastAPIRedis.streams()``
@@ -176,63 +176,64 @@ class StreamConfigurationError(StreamError):
     code = "stream_configuration_error"
 
 
-class TaskError(StreamError):
-    """Base for every error the agent-task helper raises."""
+class RunError(StreamError):
+    """Base for every error the agent-run helper raises."""
 
-    code = "task_error"
+    code = "run_error"
 
 
-class TaskNotFound(TaskError):
-    """No such task: unknown, expired, or another context's.  404."""
+class RunNotFound(RunError):
+    """No such run: unknown, expired, or another thread's.  404."""
 
     status_code = 404
-    code = "task_not_found"
+    code = "run_not_found"
 
 
-class TaskNotCancelable(TaskError):
-    """The task already reached a terminal state.  Answered with 409."""
+class RunNotCancelable(RunError):
+    """The run already ended.  Answered with 409."""
 
     status_code = 409
-    code = "task_not_cancelable"
+    code = "run_not_cancelable"
 
 
-class TaskNotInterrupted(TaskError):
-    """A message for a task that is not waiting for input.  409.
+class RunNotInterrupted(RunError):
+    """A resume of a run that is not waiting for input.  409.
 
-    The task is working, or it has ended.
+    The run is running, or has ended.  A second resume of one interrupt
+    finds the run running again.
     """
 
     status_code = 409
-    code = "task_not_interrupted"
+    code = "run_not_interrupted"
 
 
-class TaskMessageConflict(TaskError):
-    """The ``messageId`` already belongs to another task in this context.  409."""
+class RunMessageConflict(RunError):
+    """The message ``id`` already belongs to another run in this thread.  409."""
 
     status_code = 409
-    code = "task_message_conflict"
+    code = "run_message_conflict"
 
 
-class TaskMessageTooLarge(TaskError, ValueError):
-    """The message does not fit in one task event.  Answered with 413.
+class RunMessageTooLarge(RunError, ValueError):
+    """The message does not fit in one run event.  Answered with 413.
 
-    Raised by ``send()`` for a message whose event is larger than
-    ``task_max_event_bytes``.  Nothing is stored.
+    Raised by ``send()`` for a message whose ``RUN_STARTED`` event is larger
+    than ``run_max_event_bytes``.  Nothing is stored.
     """
 
     status_code = 413
-    code = "task_message_too_large"
+    code = "run_message_too_large"
 
 
-class TaskInvalidId(TaskError, ValueError):
-    """A malformed task, context or message ID, or IDs that disagree.  422."""
+class RunInvalidId(RunError, ValueError):
+    """A malformed run, thread or message ID.  Answered with 422."""
 
     status_code = 422
-    code = "invalid_task_id"
+    code = "invalid_run_id"
 
 
-class TaskExpired(TaskError):
-    """Raised inside a producer whose task outlived ``task_max_lifetime``."""
+class RunExpired(RunError):
+    """Raised inside a producer whose run outlived ``run_max_lifetime``."""
 
     status_code = 404
-    code = "task_expired"
+    code = "run_expired"

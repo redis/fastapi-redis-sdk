@@ -13,8 +13,8 @@ field layout, knows no end of a stream unless the application names one
 This module talks to Redis only.  The HTTP side - cursor selection, SSE
 framing, the response, and :class:`~redis_fastapi.streams.RedisStreams`,
 which adds them to :class:`StreamBackend` - lives in
-:mod:`redis_fastapi.streams`.  Agent tasks, a helper built on this module,
-live in :mod:`redis_fastapi.task_backend`.
+:mod:`redis_fastapi.streams`.  Agent runs, a helper built on this module,
+live in :mod:`redis_fastapi.run_backend`.
 """
 
 from __future__ import annotations
@@ -625,7 +625,7 @@ class StreamBackend:
 # ---------------------------------------------------------------------------
 
 # The share of the pool that live readers may hold.  The rest is for the
-# application's other Redis calls: a task's producer, the cache, sessions.
+# application's other Redis calls: a run's producer, the cache, sessions.
 # It is the default reader cap, 64, against redis-py's default pool of 100.
 READER_SHARE = 0.64
 

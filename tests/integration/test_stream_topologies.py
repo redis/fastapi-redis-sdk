@@ -1,4 +1,4 @@
-"""Reads and resumes of Redis Streams, and task writes, on every topology.
+"""Reads and resumes of Redis Streams, and run writes, on every topology.
 
 Each test runs once per endpoint ``stream_case`` was given: standalone always,
 and an OSS Cluster, Redis Enterprise and a Sentinel-managed primary when their
@@ -24,6 +24,11 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 
 from redis_fastapi import (
     RedisStreams,
+    RunNotCancelable,
+    RunNotFound,
+    RunRequest,
+    Runs,
+    RunWriter,
     StreamCapacityExceeded,
     StreamCursorAhead,
     StreamEntry,
@@ -31,17 +36,13 @@ from redis_fastapi import (
     StreamStoreError,
     StreamTick,
     StreamWrongType,
-    TaskNotCancelable,
-    TaskNotFound,
-    TaskRequest,
-    Tasks,
-    TaskWriter,
 )
-from redis_fastapi.a2a import Part, TaskState
 from redis_fastapi.deps import _PoolState
+from redis_fastapi.events import RunFinishedEvent, RunInterruptedEvent
+from redis_fastapi.run_backend import _run_keys, thread_of
 from redis_fastapi.stream_backend import READ_MAX_BYTES
-from redis_fastapi.task_backend import _task_keys, context_of
 from tests.conftest import REDIS_URL, requires_redis
+from tests.run_support import user_message
 from tests.stream_support import (
     add,
     collect,
@@ -50,7 +51,6 @@ from tests.stream_support import (
     redis_version,
     stream_client,
 )
-from tests.task_support import user_message
 
 pytestmark = [pytest.mark.integration, requires_redis]
 
@@ -348,7 +348,7 @@ async def test_a_stream_through_either_protocol(
 # ---------------------------------------------------------------------------
 #
 # Design A8 and B4: after a timeout Redis may or may not have stored the
-# entry, and a second write could store it twice, so a task write sends its
+# entry, and a second write could store it twice, so a run write sends its
 # error to the caller.  ``lose_reply`` drops the reply below redis-py's own
 # retry loop.
 #
@@ -386,8 +386,8 @@ LoseReply = Callable[[bytes], dict[str, int]]
 
 
 @pytest.mark.parametrize("idmp", [False, True], ids=["redis 7.4", "redis 8.6"])
-@pytest.mark.parametrize("write", ["artifact", "message", "status"])
-async def test_a_task_write_whose_reply_is_lost_stores_one_entry(
+@pytest.mark.parametrize("write", ["text", "custom", "tool_result"])
+async def test_a_run_write_whose_reply_is_lost_stores_one_entry(
     stream_case: Case,
     writing: tuple[Any, Any],
     lose_reply: LoseReply,
@@ -395,40 +395,41 @@ async def test_a_task_write_whose_reply_is_lost_stores_one_entry(
     idmp: bool,
 ) -> None:
     writer, client = writing
-    tasks = Tasks(RedisStreams(lambda: writer), lambda: writer)
+    runs = Runs(RedisStreams(lambda: writer), lambda: writer)
     if idmp and await redis_version(client) < (8, 6):
         pytest.skip("the server has no XADD IDMP: Redis before 8.6")
     if not idmp:
         # Reaches into the SDK: as after a server refused IDMP.
-        tasks._idmp = False
+        runs._idmp = False
     outcome: list[str] = []
     sends: list[int] = []
     done = asyncio.Event()
 
-    async def produce(task: TaskWriter, _: TaskRequest) -> None:
-        once = [Part(text="written-once")]
+    async def produce(run: RunWriter, _: RunRequest) -> None:
+        if write == "text":
+            await run.text("open")  # so the next piece is one XADD
         wire = lose_reply(b"XADD")
         try:
-            if write == "artifact":
-                await task.artifact("answer", once)
-            elif write == "message":
-                await task.message(once)
+            if write == "text":
+                await run.text("written-once")
+            elif write == "custom":
+                await run.custom("note", "written-once")
             else:
-                await task.status(once)
+                await run.tool_result("call-1", "written-once")
             outcome.append("confirmed")
         except StreamStoreError:
             outcome.append("error")
         finally:
-            sends.append(wire["count"])  # before the task's last status change
+            sends.append(wire["count"])  # before the run's end
             done.set()
 
     try:
-        sent = await tasks.send(produce, user_message(), context_id="chat-1")
+        sent = await runs.send(produce, user_message(), thread_id="chat-1")
         await asyncio.wait_for(done.wait(), 5)
     finally:
-        await tasks.aclose()
+        await runs.aclose()
 
-    stream, _ = _task_keys(context_of(sent.task_id), sent.task_id)
+    stream, _ = _run_keys(thread_of(sent.run_id), sent.run_id)
     written = [
         fields
         for _, fields in await client.xrange(stream)
@@ -473,7 +474,7 @@ async def test_from_redis_8_6_a_cluster_transaction_sent_twice_stores_one_event(
         pytest.skip("only the Cluster client sends a transaction again")
     if await redis_version(client) < (8, 6):
         pytest.skip("the server has no XADD IDMP: Redis before 8.6")
-    tasks = Tasks(streams, lambda: client)
+    runs = Runs(streams, lambda: client)
     started = asyncio.Event()
     execs = 0
     send = AbstractConnection.send_packed_command
@@ -491,30 +492,30 @@ async def test_from_redis_8_6_a_cluster_transaction_sent_twice_stores_one_event(
                 await self.disconnect()
                 raise RedisConnectionError("the connection dropped")
 
-    async def produce(task: TaskWriter, _: TaskRequest) -> None:
+    async def produce(run: RunWriter, _: RunRequest) -> None:
         # A transaction uses IDMP only after a plain write has.
-        await task.status()
+        await run.custom("step")
         started.set()
         await asyncio.Event().wait()
 
     armed = False
     monkeypatch.setattr(AbstractConnection, "send_packed_command", drop_after_exec)
     try:
-        sent = await tasks.send(produce, user_message(), context_id="chat-1")
+        sent = await runs.send(produce, user_message(), thread_id="chat-1")
         await asyncio.wait_for(started.wait(), 5)
         armed = True
-        await tasks.cancel(sent.task_id)
+        await runs.cancel(sent.run_id)
         armed = False
     finally:
-        await tasks.aclose()
+        await runs.aclose()
 
-    stream, _ = _task_keys(context_of(sent.task_id), sent.task_id)
-    canceled = [
+    stream, _ = _run_keys(thread_of(sent.run_id), sent.run_id)
+    cancelled = [
         fields
         for _, fields in await client.xrange(stream)
-        if fields.get("state") == TaskState.CANCELED.value
+        if fields.get("state") == "cancelled"
     ]
-    assert (len(canceled), execs) == (1, 2)
+    assert (len(cancelled), execs) == (1, 2)
 
 
 async def test_a_live_read_stops_at_the_size_cap_from_redis_8_10(
@@ -539,80 +540,86 @@ async def test_a_live_read_stops_at_the_size_cap_from_redis_8_10(
 
 
 # ---------------------------------------------------------------------------
-# Agent tasks, on every topology
+# Agent runs, on every topology
 # ---------------------------------------------------------------------------
 
 
-async def test_a_task_runs_its_whole_life(stream_case: Case) -> None:
-    # Every task transaction, write and status read, and the keepalive's
+async def test_a_run_and_its_resume_live_their_whole_life(stream_case: Case) -> None:
+    # Every run transaction, write and status read, and the keepalive's
     # lease renewal, on the topology's own client.
     streams, client, _ = stream_case
-    tasks = Tasks(streams, lambda: client)
+    runs = Runs(streams, lambda: client)
 
-    async def agent(task: TaskWriter, request: TaskRequest) -> None:
-        if request.continuation:
-            await task.artifact("answer", [Part(text="eu-1")])
+    async def agent(run: RunWriter, request: RunRequest) -> None:
+        if request.resumed:
+            await run.text("eu-1")
             return
-        await task.status([Part(text="Looking it up")])
-        await task.message([Part(text="One question first.")])
-        task.require_input([Part(text="Which region?")])
+        await run.custom("step", "Looking it up")
+        await run.message("One question first.")
+        run.interrupt("Which region?")
 
     waiting = asyncio.Event()
 
-    async def waits(task: TaskWriter, request: TaskRequest) -> None:
+    async def waits(run: RunWriter, request: RunRequest) -> None:
         waiting.set()
         await asyncio.sleep(3600)
 
     try:
         question = user_message("Where is it slow?")
-        sent = await tasks.send(agent, question, context_id="chat-1")
+        sent = await runs.send(agent, question, thread_id="chat-1")
         asked = [
-            e async for e in await tasks.events(sent.task_id, stop_at_interrupt=True)
+            e async for e in await runs.events(sent.run_id, stop_at_interrupt=True)
         ]
-        assert asked[-1].status_update is not None
-        assert asked[-1].status_update.status.state is TaskState.INPUT_REQUIRED
+        assert isinstance(asked[-1], RunInterruptedEvent)
+        paused = await runs.get_run(sent.run_id, include_messages=True)
+        assert paused is not None and paused.status.value == "interrupted"
+        assert paused.messages is not None
+        assert [m.text() for m in paused.messages] == [
+            "Where is it slow?",
+            "One question first.",
+        ]
 
-        # A retried send finds the task; the answer continues it.
-        again = await tasks.send(agent, question, context_id="chat-1")
-        assert (again.task_id, again.created) == (sent.task_id, False)
-        await tasks.send(agent, user_message("Europe"), task_id=sent.task_id)
-        events = [e async for e in await tasks.events(sent.task_id)]
-        assert events[-1].status_update is not None
-        assert events[-1].status_update.status.state is TaskState.COMPLETED
+        # A retried send finds the run; the answer continues it.
+        again = await runs.send(agent, question, thread_id="chat-1")
+        assert (again.run_id, again.created) == (sent.run_id, False)
+        resumed = await runs.send(agent, user_message("Europe"), resume=sent.run_id)
+        assert (resumed.run_id, resumed.created) == (sent.run_id, True)
+        events = [e async for e in await runs.events(sent.run_id)]
+        assert [e.type for e in events].count("RUN_RESUMED") == 1
+        assert isinstance(events[-1], RunFinishedEvent)
+        assert events[-1].outcome.type == "success"
 
-        task = await tasks.get_task(
-            sent.task_id, include_artifacts=True, history_length=None
-        )
-        assert task is not None and task.status.state is TaskState.COMPLETED
-        assert task.artifacts is not None and task.history is not None
-        assert task.artifacts[0].parts[0].text == "eu-1"
-        assert [m.text() for m in task.history] == [
+        run = await runs.get_run(sent.run_id, include_messages=True)
+        assert run is not None and run.status.value == "success"
+        assert run.messages is not None
+        assert [m.text() for m in run.messages] == [
             "Where is it slow?",
             "One question first.",
             "Europe",
+            "eu-1",
         ]
-        with pytest.raises(TaskNotCancelable):
-            await tasks.cancel(sent.task_id)
+        with pytest.raises(RunNotCancelable):
+            await runs.cancel(sent.run_id)
 
-        # A cancel ends a working task, and stops its producer.
-        running = await tasks.send(waits, user_message(), context_id="chat-1")
+        # A cancel ends a running run, and stops its producer.
+        running = await runs.send(waits, user_message(), thread_id="chat-1")
         await waiting.wait()
-        cancelled = await tasks.cancel(running.task_id)
-        assert cancelled.status.state is TaskState.CANCELED
-        status = await tasks.get_task(running.task_id)
-        assert status is not None and status.status.state is TaskState.CANCELED
+        cancelled = await runs.cancel(running.run_id)
+        assert cancelled.status.value == "cancelled"
+        status = await runs.get_run(running.run_id)
+        assert status is not None and status.status.value == "cancelled"
 
-        # A state change finds a task whose stream is gone, on every client.
-        orphan = await tasks.send(waits, user_message(), context_id="chat-1")
-        await client.delete(_task_keys("chat-1", orphan.task_id)[0])
-        with pytest.raises(TaskNotFound):
-            await tasks.cancel(orphan.task_id)
+        # A status change finds a run whose stream is gone, on every client.
+        orphan = await runs.send(waits, user_message(), thread_id="chat-1")
+        await client.delete(_run_keys("chat-1", orphan.run_id)[0])
+        with pytest.raises(RunNotFound):
+            await runs.cancel(orphan.run_id)
 
-        # A context's keys share one slot, so the transactions run on Cluster.
-        keys = [k async for k in client.scan_iter(match="*:t:{chat-1}:*")]
-        assert len({key_slot(k.encode()) for k in keys}) == 1 and len(keys) >= 6
+        # A thread's keys share one slot, so the transactions run on Cluster.
+        keys = [k async for k in client.scan_iter(match="*:a:{chat-1}:*")]
+        assert len({key_slot(k.encode()) for k in keys}) == 1 and len(keys) >= 8
     finally:
-        await tasks.aclose()
+        await runs.aclose()
 
 
 # ---------------------------------------------------------------------------

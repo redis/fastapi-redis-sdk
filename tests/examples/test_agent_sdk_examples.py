@@ -2,8 +2,8 @@
 
 Each test loads one app from ``examples/agent_sdks/``, puts a scripted model
 in place of the provider's, and uses the app's own routes: it sends a
-question, reads the task's events, and checks the tool call, the tool result,
-the answer and the last state.  No test needs an API key or the network.
+question, reads the run's events, and checks the tool call, the tool result,
+the answer and how the run ended.  No test needs an API key or the network.
 
 The SDKs are not dependencies of this project, so a test whose SDK is missing
 is skipped.  ``nox -s examples`` installs them and fails if one
@@ -12,7 +12,9 @@ cannot be imported, so a skip there cannot pass for a run.
 
 from __future__ import annotations
 
+import json
 import sys
+import time
 from collections.abc import AsyncIterator, Iterator
 from types import ModuleType
 from typing import Any
@@ -22,11 +24,11 @@ import pytest
 import redis as sync_redis
 from fastapi.testclient import TestClient
 
-from redis_fastapi.a2a import StreamResponse, TaskState
+from redis_fastapi.events import RunEvent
 from tests.conftest import REDIS_URL, requires_redis
 from tests.examples.support import load_example
+from tests.run_support import event_of, keys_of
 from tests.stream_support import parse_sse
-from tests.task_support import response_of
 
 pytestmark = [pytest.mark.integration, requires_redis]
 
@@ -58,72 +60,112 @@ def load(name: str, *sdk_modules: str) -> ModuleType:
     return load_example(f"agent_sdks.{name}", *sdk_modules)
 
 
-def send(client: TestClient, chat: str, message: dict[str, Any]) -> str:
-    """Send *message* to the chat and return the task's ID."""
-    reply = client.post(f"/chats/{chat}/messages", json=message)
+def send(
+    client: TestClient, chat: str, message: dict[str, Any], resume: str | None = None
+) -> str:
+    """Send *message* to the chat and return the run's ID."""
+    params = {"resume": resume} if resume else None
+    reply = client.post(f"/chats/{chat}/messages", json=message, params=params)
     assert reply.status_code == 202, reply.text
-    assert reply.json()["contextId"] == chat
-    return str(reply.json()["taskId"])
+    assert reply.json()["threadId"] == chat
+    return str(reply.json()["runId"])
 
 
-def read(client: TestClient, chat: str, task_id: str) -> list[StreamResponse]:
-    """Read the task's events to its end, through the example's SSE route."""
-    reply = client.get(f"/chats/{chat}/tasks/{task_id}/events")
+def read(client: TestClient, chat: str, run_id: str) -> list[RunEvent]:
+    """Read the run's events to its end, through the example's SSE route."""
+    reply = client.get(f"/chats/{chat}/runs/{run_id}/events")
     assert reply.status_code == 200, reply.text
     assert reply.headers["content-type"].startswith("text/event-stream")
     frames = [frame for frame in parse_sse(reply.text) if "data" in frame]
     assert all("id" in frame for frame in frames)
-    return [response_of(frame) for frame in frames]
+    return [event_of(frame) for frame in frames]
 
 
-def states(events: list[StreamResponse]) -> list[TaskState]:
-    return [
-        event.status_update.status.state
-        for event in events
-        if event.status_update is not None
-    ]
+def wait_for_interrupt(run_id: str, timeout: float = 10.0) -> None:
+    """Wait until the run pauses for input.
+
+    The run's stream stays open at an interrupt, and a test client reads an
+    SSE response whole, so the test reads the status from Redis instead.
+    """
+    status = keys_of(run_id)[1]
+    client = sync_redis.Redis.from_url(REDIS_URL)
+    try:
+        deadline = time.monotonic() + timeout
+        while client.hget(status, "state") != b"interrupted":
+            assert time.monotonic() < deadline, "the run never paused"
+            time.sleep(0.02)
+    finally:
+        client.close()
 
 
-def tool_events(events: list[StreamResponse]) -> list[dict[str, Any]]:
-    """The data parts of the status updates: the tool calls and results."""
-    found = []
+def types(events: list[RunEvent]) -> list[str]:
+    return [event.type for event in events]
+
+
+def end(events: list[RunEvent]) -> str:
+    """How the run ended: the outcome of RUN_FINISHED, or the error code."""
+    last = events[-1]
+    if last.type == "RUN_FINISHED":
+        return last.outcome.type
+    assert last.type == "RUN_ERROR", last
+    return f"error:{last.code}"
+
+
+def tool_calls(events: list[RunEvent]) -> list[dict[str, Any]]:
+    """Each tool call, joined from its START, ARGS and END events."""
+    calls: dict[str, dict[str, Any]] = {}
     for event in events:
-        update = event.status_update
-        if update is None or update.status.message is None:
-            continue
-        found += [part.data for part in update.status.message.parts if part.data]
+        if event.type == "TOOL_CALL_START":
+            calls[event.tool_call_id] = {"name": event.tool_call_name, "args": ""}
+        elif event.type == "TOOL_CALL_ARGS":
+            calls[event.tool_call_id]["args"] += event.delta
+        elif event.type == "TOOL_CALL_END":
+            calls[event.tool_call_id]["ended"] = True
+    found = []
+    for call_id, call in calls.items():
+        assert call.pop("ended", False), f"tool call {call_id} has no end"
+        found.append({"id": call_id, **call, "args": json.loads(call["args"])})
     return found
 
 
-def answer(events: list[StreamResponse]) -> list[str]:
-    """The chunks of the ``answer`` artifact that hold text, in order."""
-    chunks = [e.artifact_update for e in events if e.artifact_update is not None]
-    assert chunks, "the task wrote no artifact"
-    assert all(chunk.artifact.artifact_id == "answer" for chunk in chunks)
-    assert not chunks[0].append
-    assert all(chunk.append for chunk in chunks[1:])
-    assert [chunk.last_chunk for chunk in chunks[:-1]] == [False] * (len(chunks) - 1)
-    assert chunks[-1].last_chunk
-    return [part.text for c in chunks for part in c.artifact.parts if part.text]
+def tool_results(events: list[RunEvent]) -> list[dict[str, Any]]:
+    return [
+        {"id": event.tool_call_id, "content": event.content}
+        for event in events
+        if event.type == "TOOL_CALL_RESULT"
+    ]
 
 
-def check_turn(events: list[StreamResponse], *, output: Any = None) -> None:
-    """One tool call, its result, the scripted answer, and a completed task."""
-    call, result = tool_events(events)
-    assert call["type"] == "tool_call"
+def answer(events: list[RunEvent]) -> list[str]:
+    """The deltas of the one assistant message, in order."""
+    starts = [e for e in events if e.type == "TEXT_MESSAGE_START"]
+    assert len(starts) == 1, "the run wrote one message"
+    message_id = starts[0].message_id
+    text = [e for e in events if e.type.startswith("TEXT_MESSAGE")]
+    assert text[0].type == "TEXT_MESSAGE_START"
+    assert text[-1].type == "TEXT_MESSAGE_END"
+    assert all(e.message_id == message_id for e in text)
+    return [e.delta for e in text if e.type == "TEXT_MESSAGE_CONTENT"]
+
+
+def check_turn(events: list[RunEvent], *, output: Any = None) -> None:
+    """One tool call, its result, the scripted answer, and a run that ended well."""
+    assert types(events)[0] == "RUN_STARTED"
+    [call] = tool_calls(events)
     assert call["name"] == "latency"
     assert call["args"] == TOOL_ARGS
-    assert result["type"] == "tool_result"
+    [result] = tool_results(events)
     assert result["id"] == call["id"]
     if output is not None:
-        assert result["output"] == output
-    # One chunk for each delta: the answer was streamed, not sent whole.
+        content = result["content"]
+        assert (content if isinstance(output, str) else json.loads(content)) == output
+    # One delta for each chunk: the answer was streamed, not sent whole.
     assert answer(events) == ANSWER
-    assert states(events)[-1] == TaskState.COMPLETED
+    assert end(events) == "success"
 
 
 def question(message_id: str = "m1") -> dict[str, Any]:
-    return {"messageId": message_id, "parts": [{"text": QUESTION}]}
+    return {"id": message_id, "content": QUESTION}
 
 
 # ---------------------------------------------------------------------------
@@ -268,11 +310,12 @@ def test_pydantic_ai_example_with_the_test_model(
     example = load("pydantic_ai_chat", "pydantic_ai")
     with TestClient(example.app) as client:
         events = read(client, chat_id, send(client, chat_id, question()))
-    call, result = tool_events(events)
-    assert (call["type"], call["name"]) == ("tool_call", "latency")
-    assert (result["type"], result["id"]) == ("tool_result", call["id"])
+    [call] = tool_calls(events)
+    [result] = tool_results(events)
+    assert call["name"] == "latency"
+    assert result["id"] == call["id"]
     assert answer(events)
-    assert states(events)[-1] == TaskState.COMPLETED
+    assert end(events) == "success"
 
 
 # ---------------------------------------------------------------------------
@@ -371,34 +414,40 @@ def test_langgraph_example(chat_id: str, approve: bool) -> None:
     example = load("langgraph_chat", "langgraph", "langchain_openai")
     example.model = langgraph_model()
     with TestClient(example.app) as client:
-        task_id = send(client, chat_id, question())
-
-        # The events route stays open while the task waits for the engineer,
-        # so read up to the interrupt with events(), on the app's own loop.
-        async def to_the_interrupt() -> list[StreamResponse]:
-            tasks = example.app.state._redis_tasks
-            found = await tasks.events(task_id, stop_at_interrupt=True)
-            return [event async for event in found]
-
-        paused = client.portal.call(to_the_interrupt)
-        assert states(paused)[-1] == TaskState.INPUT_REQUIRED
-        asked = paused[-1].status_update.status.message.parts[0].data
-        assert asked["question"] == "Run these lookups?"
-        assert asked["tool_calls"][0]["args"] == TOOL_ARGS
+        run_id = send(client, chat_id, question())
+        wait_for_interrupt(run_id)
 
         approval = {
-            "messageId": "m2",
-            "taskId": task_id,
-            "parts": [{"data": {"approve": approve}}],
+            "id": "m2",
+            "content": [{"type": "data", "data": {"approve": approve}}],
         }
-        assert send(client, chat_id, approval) == task_id
-        events = read(client, chat_id, task_id)
+        # The answer continues the same run.  A retried answer finds it, and
+        # a second answer is refused.
+        assert send(client, chat_id, approval, resume=run_id) == run_id
+        assert send(client, chat_id, approval, resume=run_id) == run_id
+        again = client.post(
+            f"/chats/{chat_id}/messages",
+            json={**approval, "id": "m3"},
+            params={"resume": run_id},
+        )
+        assert again.status_code == 409
+        # One stream holds the whole run: the pause, the answer, the rest.
+        events = read(client, chat_id, run_id)
 
-    assert TaskState.INPUT_REQUIRED in states(events)
-    assert states(events)[-1] == TaskState.COMPLETED
-    assert answer(events) == ANSWER
-    results = [e for e in tool_events(events) if e.get("type") == "tool_result"]
+    paused_at = types(events).index("RUN_INTERRUPTED")
+    paused, resumed = events[: paused_at + 1], events[paused_at + 1 :]
+    [interrupt] = paused[-1].interrupts
+    assert (interrupt.reason, interrupt.message) == ("input", "Run these lookups?")
+    [call] = tool_calls(paused)
+    assert call["args"] == TOOL_ARGS
+    assert not tool_results(paused)
+
+    assert resumed[0].type == "RUN_RESUMED"
+    assert resumed[0].message.id == "m2"
+    assert end(events) == "success"
+    assert answer(resumed) == ANSWER
+    results = [r["content"] for r in tool_results(resumed)]
     if approve:
-        assert [r["output"] for r in results] == ["checkout: p99 2.3 s"]
+        assert results == ["checkout: p99 2.3 s"]
     else:
-        assert [r["output"] for r in results] == ["The engineer declined this lookup."]
+        assert results == ["The engineer declined this lookup."]

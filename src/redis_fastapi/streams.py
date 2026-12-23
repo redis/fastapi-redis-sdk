@@ -464,7 +464,7 @@ class RedisStreams(StreamBackend):
 
 
 async def stream_error_handler(request: Request, exc: Exception) -> Response:
-    """Answer a stream or task error raised before the first byte.
+    """Answer a stream or run error raised before the first byte.
 
     The status and the stable ``code`` come from the exception's class:
     ``{"detail": ..., "code": ...}``, with ``Retry-After`` on a 503.

@@ -205,13 +205,13 @@ def _stream_pool_size(app: FastAPI) -> int | None:
 
 
 def _start_streams(app: FastAPI) -> list[Any]:
-    """Bind the stream and task objects to the new pool.
+    """Bind the stream and run objects to the new pool.
 
-    Returns them in the order to close them at shutdown: tasks first, so
-    their producers write their last states, then streams.
+    Returns them in the order to close them at shutdown: runs first, so
+    their producers write their ends, then streams.
     """
     started = []
-    for name in ("_redis_tasks", "_redis_streams"):
+    for name in ("_redis_runs", "_redis_streams"):
         feature = getattr(app.state, name, None)
         if feature is not None:
             feature._start()
@@ -279,8 +279,8 @@ async def redis_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         yield
     finally:
         try:
-            # Before the pool closes: cancelled task producers write their
-            # last states.  It can wait several seconds, so the pool close
+            # Before the pool closes: cancelled run producers write their
+            # ends.  It can wait several seconds, so the pool close
             # below runs even if the server cancels the shutdown here.
             for feature in streams:
                 await feature.aclose()

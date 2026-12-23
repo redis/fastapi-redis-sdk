@@ -1,15 +1,15 @@
 // The demo page: three devices, the controls, the wire log and the Redis lens.
 //
 // Each device is a Pane with its own session (the server keys the cookie by
-// ?device=...). A run is one task. A pane follows it with EventSource, which
-// reconnects by itself and sends Last-Event-ID; "Drop VPN" closes it and
-// "Reconnect" opens a new one with ?after=<last entry ID>.
+// ?device=...). A pane follows a run with EventSource, which reconnects by
+// itself and sends Last-Event-ID; "Drop VPN" closes it and "Reconnect" opens
+// a new one with ?after=<last entry ID>.
 //
-// Each SSE frame is an A2A StreamResponse with no "event:" line. The page
-// looks at which key the JSON has: artifactUpdate carries the report, and
-// statusUpdate carries progress, tool calls and the task's end.
+// Each SSE frame is one run event with no "event:" line. The page reads its
+// type: TEXT_MESSAGE_CONTENT carries the report, TOOL_CALL_* and CUSTOM carry
+// the steps, and RUN_FINISHED or RUN_ERROR ends the run.
 //
-// The chat shows the run's steps in the order the task holds them: each line
+// The chat shows the run's steps in the order the run holds them: each line
 // of progress, and each tool call with what the cache did.  The planner's
 // name is in the header chip, so the chat leaves that event out.
 "use strict";
@@ -52,7 +52,7 @@ async function api(pane, method, path, body, { log = true } = {}) {
 
 const wire = {
   items: [],
-  tools: new Set(), // tool calls already shown; each device reads the same task
+  tools: new Set(), // tool calls already shown; each device reads the same run
   add(item) {
     item.at = new Date().toTimeString().slice(0, 8);
     this.items.unshift(item);
@@ -108,9 +108,7 @@ const cmpId = (a, b) => {
   return am - bm || as - bs;
 };
 
-const TERMINAL = new Set(["TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED"]);
-
-// The engineer's message ID. A retried start with the same one finds the same task.
+// The engineer's message ID. A retried start with the same one finds the same run.
 const newMessageId = () =>
   "msg_" + [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -138,7 +136,7 @@ class Pane {
   resetDevice() {
     this.closeStream();
     clearInterval(this.countdown);
-    Object.assign(this, { signedIn: false, taskId: null, conn: "idle",
+    Object.assign(this, { signedIn: false, runId: null, conn: "idle",
       countdown: null, mode: null, spamCodes: null,
       ended: null }); // ended: { code, title, text } after a 401 or a sign-out
     this.resetRun();
@@ -155,10 +153,10 @@ class Pane {
   // Resets the flow that opened this window: the run this device started
   // ends, the device signs out, and the window opens fresh next time.
   async close() {
-    const run = this.composer && this.running ? this.taskId : null;
+    const run = this.composer && this.running ? this.runId : null;
     this.closeStream();
     this.el.classList.add("hidden");
-    if (run) await api(this, "POST", `/api/tasks/${run}/cancel`);
+    if (run) await api(this, "POST", `/api/runs/${run}/cancel`);
     if (this.signedIn) await api(this, "DELETE", "/api/session");
     this.resetDevice();
     this.render();
@@ -212,10 +210,10 @@ class Pane {
     if (r.status !== 200) return;
     const wasSignedIn = this.signedIn;
     this.signedIn = true;
-    const id = r.data?.task_id;
-    if (id && id !== this.taskId) {
+    const id = r.data?.run_id;
+    if (id && id !== this.runId) {
       this.resetRun("(following the active run)");
-      Object.assign(this, { taskId: id, running: true });
+      Object.assign(this, { runId: id, running: true });
       this.follow(null);
     } else if (!wasSignedIn) {
       this.render();
@@ -226,14 +224,14 @@ class Pane {
   // Redis keeps for 2 minutes after it ends.  With none, it says what to do.
   async showLast() {
     const r = await api(this, "GET", "/api/triage/runs/active", null, { log: false });
-    const last = r.status === 200 && !r.data.task_id ? r.data.last_task_id : null;
-    if (this.taskId || this.closed) return; // a run started meanwhile
+    const last = r.status === 200 && !r.data.run_id ? r.data.last_run_id : null;
+    if (this.runId || this.closed) return; // a run started meanwhile
     if (!last) {
       return this.say("warning", "No run to show",
         "Press 1 Send on the laptop. This device then picks up the run within 4 seconds.");
     }
     this.resetRun("(your last run)");
-    Object.assign(this, { taskId: last, running: true });
+    Object.assign(this, { runId: last, running: true });
     this.banner = { kind: "good", title: "No run in progress",
       text: "This is your last answer, read again from Redis, where it stays for 2 minutes. Press 1 Send on the laptop, and this device follows the new run." };
     this.follow(null);
@@ -247,7 +245,7 @@ class Pane {
     if (r.status === 202) {
       this.closeStream();
       this.resetRun(prompt);
-      Object.assign(this, { taskId: r.data.task_id, running: true });
+      Object.assign(this, { runId: r.data.run_id, running: true });
       this.follow(null);
     } else if (r.status === 429) {
       this.startCountdown(Number(r.headers.get("retry-after") || 60));
@@ -273,7 +271,7 @@ class Pane {
 
   follow(after) {
     this.closeStream();
-    const path = `/api/tasks/${this.taskId}/events${after ? `?after=${after}` : ""}`;
+    const path = `/api/runs/${this.runId}/events${after ? `?after=${after}` : ""}`;
     const url = withDevice(path, this.device);
     const es = new EventSource(url);
     const log = wire.add({ who: this.device, method: "SSE", path, status: "open", code: 200,
@@ -291,32 +289,27 @@ class Pane {
 
   onEvent(e, log) {
     const ev = JSON.parse(e.data);
-    const update = ev.statusUpdate;
-    const lost = Boolean(update?.metadata?.redisFastapi?.lost);
+    const lost = ev.type === "RUN_ERROR" && ev.code === "lost";
     // A reader reports a lost producer itself. Redis does not store that
-    // update, so it has no ID, and EventSource repeats the last one.
+    // event, so it has no ID, and EventSource repeats the last one.
     const id = lost ? null : e.lastEventId || null;
     if (id && this.lastId && cmpId(id, this.lastId) <= 0) { this.repeats++; return; }
     if (id) this.lastId = id;
     this.received++;
     log.frames.push(`${id ? `id: ${id}\n` : ""}data: ${e.data}`);
     wire.draw();
-    if (ev.artifactUpdate) {
-      // A chunk with append adds to the report; one without it starts it.
-      const chunk = ev.artifactUpdate.artifact.parts.map((p) => p.text ?? "").join("");
-      this.text = ev.artifactUpdate.append ? this.text + chunk : chunk;
-    } else if (update) {
-      const state = update.status.state;
-      const parts = update.status.message?.parts ?? [];
-      if (TERMINAL.has(state)) {
-        const said = parts.map((p) => p.text ?? "").join(" ").trim();
-        this.finish(state, update.metadata?.redisFastapi ?? {}, said);
-      } else for (const part of parts) {
-        const data = part.data;
-        if (data?.type === "tool_call") this.steps.push({ tool: { ...data } });
-        else if (data?.type === "tool_result") this.toolResult(data);
-        else if (part.text) this.steps.push({ status: part.text });
-      }
+    const step = (id) => this.steps.find((s) => s.tool && s.tool.id === id);
+    switch (ev.type) {
+      case "TEXT_MESSAGE_CONTENT": this.text += ev.delta; break;
+      case "TOOL_CALL_START": this.steps.push({ tool: { id: ev.toolCallId, name: ev.toolCallName } }); break;
+      case "TOOL_CALL_ARGS": { const s = step(ev.toolCallId); if (s) s.tool.args = JSON.parse(ev.delta); break; }
+      case "TOOL_CALL_RESULT": this.toolResult({ id: ev.toolCallId, ...JSON.parse(ev.content) }); break;
+      case "CUSTOM": if (ev.name === "progress") this.steps.push({ status: ev.value }); break;
+      // A pause, not an end: the stream stays open for the rest of the run.
+      case "RUN_INTERRUPTED": this.say("warning", "Waiting for input", ev.interrupts[0]?.message ?? "The agent stopped to wait for input."); break;
+      case "RUN_RESUMED": this.banner = null; break;
+      case "RUN_FINISHED": this.finish(ev.outcome.type); break;
+      case "RUN_ERROR": this.finish("error", ev); break;
     }
     if (this.banner?.resume) this.banner.text = `${this.received} entries since then, ${this.repeats} repeated.`;
     this.render();
@@ -324,32 +317,35 @@ class Pane {
 
   // A result completes the step its call opened; the two share an ID.  The
   // agent makes the call inside the server, so the browser never sees the
-  // request: the wire log shows it once, from the task's events.
+  // request: the wire log shows it once, from the run's events.
   toolResult(result) {
     const step = this.steps.find((s) => s.tool && s.tool.id === result.id);
     if (step) Object.assign(step.tool, result);
     else this.steps.push({ tool: { ...result } });
-    if (wire.tools.has(result.id)) return;
+    const tool = step ? step.tool : result;
+    if (!tool.name || wire.tools.has(result.id)) return;
     wire.tools.add(result.id);
-    wire.add({ who: "agent", method: "GET", path: toolPath(result), status: "200 OK", code: 200,
+    wire.add({ who: "agent", method: "GET", path: toolPath(tool), status: "200 OK", code: 200,
       blocks: [`x-redis-cache: ${result.cache}\n\n${result.ms.toLocaleString("en-US")} ms`] });
   }
 
-  // A terminal state ends the task; why it failed is in the SDK's metadata.
-  // A refused run says why in its last message: two starts at the same
-  // instant both pass the route, and the producer of one refuses.  The next
+  // RUN_FINISHED or RUN_ERROR ends the run; an error's code says why.  A
+  // refused run says why in its message: two starts at the same instant
+  // both pass the route, and the producer of one refuses.  The next
   // discover() brings the pane back to the run that goes on.
-  finish(state, facts, said = "") {
+  finish(outcome, error = {}) {
     this.closeStream();
     this.running = false;
+    const said = (error.message ?? "").trim();
     this.terminal = {
-      TASK_STATE_COMPLETED: { kind: "good", text: "Done" },
-      TASK_STATE_CANCELED: { kind: "warning", text: "Stopped. The answer above is incomplete." },
-      TASK_STATE_FAILED: facts.lost
+      success: { kind: "good", text: "Done" },
+      cancelled: { kind: "warning", text: "Stopped. The answer above is incomplete." },
+      error: error.code === "lost"
         ? { kind: "critical", text: "The agent stopped unexpectedly. Ask again to start a new run." }
-        : { kind: "critical", text: `The run failed (${facts.code}).` },
-      TASK_STATE_REJECTED: { kind: "warning", text: said ? `Refused: ${said}.` : "The agent refused the run." },
-    }[state];
+        : error.code === "rejected"
+          ? { kind: "warning", text: said ? `Refused: ${said}.` : "The agent refused the run." }
+          : { kind: "critical", text: `The run failed (${error.code}).` },
+    }[outcome];
   }
 
   // EventSource hides the status of a refused connection, so ask for it.
@@ -366,7 +362,7 @@ class Pane {
     if (status === 204) return this.say("good", "The run has ended", "Nothing more to read.");
     if (status === 401) return this.signedOut("Your session ended", "This device got a 401. Sign in again to follow your runs.");
     if (status === 404) return this.say("critical", "Run not found (404)", "It has expired, or it is not yours. Finished answers stay for 2 minutes. Ask again to start a new run.");
-    if (status === 409) return this.say("critical", "Cursor ahead of the task (409)", "The saved position is past anything this run holds, for example after a Redis failover. Ask again to start a new run.");
+    if (status === 409) return this.say("critical", "Cursor ahead of the run (409)", "The saved position is past anything this run holds, for example after a Redis failover. Ask again to start a new run.");
     if (status === 422) return this.say("critical", "Invalid cursor (422)", "The saved position is not a valid entry ID.");
     if (status === 503) return this.say("serious", "Too many live readers (503)", "Press Reconnect in a few seconds.");
     this.conn = "down";
@@ -382,7 +378,7 @@ class Pane {
   }
 
   reconnect() {
-    if (!this.taskId) return this.say("warning", "Nothing to resume", "Start a run first.");
+    if (!this.runId) return this.say("warning", "Nothing to resume", "Start a run first.");
     if (this.es) return this.say("warning", "Already connected", "Drop the VPN first.");
     Object.assign(this, { resumeAt: this.text.length, received: 0, repeats: 0, running: true });
     this.banner = { kind: "good", resume: true, title: `Resumed after ${this.lastId}`, text: "Waiting for entries…" };
@@ -547,10 +543,15 @@ function showLens(text) {
   $("#lens").innerHTML = `<p class="obs-empty">${esc(text)}</p>`;
 }
 
-// XLEN per task, one sample per refresh, for the sparkline.
+// XLEN per run, one sample per refresh, for the sparkline.
 const xlenHistory = {};
+// The style and icon of each value of the status hash's "state" field.
 const RUN_STATUS = {
-  running: ["running", "●"], finished: ["good", ICONS.good],
+  running: ["running", "●"],
+  success: ["good", ICONS.good],
+  interrupted: ["warning", ICONS.warning],
+  cancelled: ["warning", ICONS.warning],
+  error: ["critical", ICONS.critical],
 };
 
 function spark(values) {
@@ -575,7 +576,7 @@ function stat(name, v, history) {
   }
   else [value, text] = [v, true];
   let icon = "";
-  if (name === "status" && RUN_STATUS[v]) [kind, icon] = RUN_STATUS[v];
+  if (name === "state" && RUN_STATUS[v]) [kind, icon] = RUN_STATUS[v];
   if (text && v.length > 10) kind += " wide";
   return `<div class="stat ${kind}"><div class="stat-label">${esc(name)}</div>
     <div class="stat-value${text ? " text" : ""}">${icon ? `<span class="status-icon">${icon}</span>` : ""}${esc(value)}${unit ? `<span class="stat-unit">${unit}</span>` : ""}</div>
@@ -611,7 +612,7 @@ const group = (name, panels, empty) =>
 async function refreshLens() {
   const pane = panes[focus];
   if (!pane || pane.closed) return;
-  const path = `/api/lens${pane.taskId ? `?task_id=${pane.taskId}` : ""}`;
+  const path = `/api/lens${pane.runId ? `?run_id=${pane.runId}` : ""}`;
   const r = await api(pane, "GET", path, null, { log: false }).catch(() => null);
   if (!r || pane.closed || focus !== pane.device) return;
   const dot = $("#lens-refresh");
@@ -622,7 +623,7 @@ async function refreshLens() {
   }
   $("#lens-subject").textContent = r.data.subject;
   let history = null;
-  const id = r.data.task_id;
+  const id = r.data.run_id;
   const xlen = r.data.run.find((k) => k.type === "Stream")?.fields?.XLEN;
   if (id && xlen != null) {
     history = xlenHistory[id] ??= [];
@@ -632,7 +633,7 @@ async function refreshLens() {
   const cache = r.data.cache;
   // One panel for each key, under its full name.
   $("#lens").innerHTML = [
-    group("SSE & A2A", r.data.run.map((k) => panel(k, history)), "No run yet. Press 1 Send to start one."),
+    group("SSE & runs", r.data.run.map((k) => panel(k, history)), "No run yet. Press 1 Send to start one."),
     group("Cache", cache.entries.map((e) => `<section class="panel">
       <div class="panel-head"><span class="panel-title">${title(e.key)}</span><span class="panel-type">String</span></div>
       <div class="stats">${stat("expires in", `${e.ttl} s of ${cache.ttl}`)}${stat("next call", "HIT")}</div></section>`),
@@ -663,7 +664,7 @@ async function show(device) {
 const CONTROLS = [
   { step: "1", label: "Send", run: onLaptop((p) => p.send()),
     does: "Sends the question on Alex's laptop. The agent calls its two tools, then streams a report for about 20 seconds.",
-    shows: "An agent task. The agent writes the answer to a Redis Stream, and the laptop reads it over SSE. On a first run, both tool calls are a cache MISS.",
+    shows: "An agent run. The agent writes the answer to a Redis Stream, and the laptop reads it over SSE. On a first run, both tool calls are a cache MISS.",
     next: "While the report streams, press 2 Drop VPN." },
   { step: "2", label: "Drop VPN", run: onLaptop((p) => p.drop()),
     does: "Cuts the laptop's connection to the run, as a lost network does. The agent goes on working.",
@@ -676,10 +677,10 @@ const CONTROLS = [
   { step: "3", label: "Open on phone", run: async () => {
     panes.phone.handle = laptop().handle;
     const phone = await show("phone");
-    if (!phone.taskId) await phone.showLast();
+    if (!phone.runId) await phone.showLast();
   },
     does: "Opens Alex's phone and signs it in as the same engineer. The phone finds the run in progress and reads it from the start.",
-    shows: "Sessions and tasks live in Redis, so a second device gets the whole answer, not only the part written after it joined.",
+    shows: "Sessions and runs live in Redis, so a second device gets the whole answer, not only the part written after it joined.",
     next: "Press 4 Be Sam." },
   { step: "4", label: "Be Sam", run: async () => (await show("sam")).send(laptop().service(), laptop().prompt()),
     does: "Opens a window for a second engineer, Sam, who asks the laptop's question about the same service.",

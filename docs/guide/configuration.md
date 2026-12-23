@@ -289,7 +289,7 @@ A short segment after the prefix names the kind of key:
 | `si`    | Built-in session index               |
 | `sa`    | Custom session index                 |
 | `x`     | Stream key built by `streams.key()`  |
-| `a2a`   | Agent task                           |
+| `a`     | Agent run, and its thread            |
 
 `si` and `sa` name search indexes, not keys: `rf:si`, and `rf:sa:` followed by
 a hash of the `searchable` declaration. See
@@ -370,34 +370,34 @@ password = settings.password.get_secret_value()  # → "actual_password"
 
 ## All Environment Variables
 
-| Variable                       | Type        | Default         | Validation                     | Description                                                          |
-|--------------------------------|-------------|-----------------|--------------------------------|----------------------------------------------------------------------|
-| `REDIS_URL`                    | `str`       | -               | -                              | Full Redis URL (takes precedence)                                    |
-| `REDIS_HOST`                   | `str`       | `localhost`     | -                              | Redis host                                                           |
-| `REDIS_PORT`                   | `int`       | `6379`          | 1-65535                        | Redis port                                                           |
-| `REDIS_DB`                     | `int`       | `0`             | 0-15                           | Database number                                                      |
-| `REDIS_USERNAME`               | `str`       | -               | -                              | Redis username                                                       |
-| `REDIS_PASSWORD`               | `SecretStr` | -               | -                              | Redis password (secure)                                              |
-| `REDIS_SSL`                    | `bool`      | `false`         | -                              | Enable TLS                                                           |
-| `REDIS_SSL_CERTFILE`           | `str`       | -               | -                              | Client certificate path                                              |
-| `REDIS_SSL_KEYFILE`            | `str`       | -               | -                              | Client key path                                                      |
-| `REDIS_SSL_CA_CERTS`           | `str`       | -               | -                              | CA bundle path                                                       |
-| `REDIS_SSL_CHECK_HOSTNAME`     | `bool`      | `false`         | -                              | Verify server hostname                                               |
-| `REDIS_MAX_CONNECTIONS`        | `int`       | -               | >= 1                           | Max pool connections; unset is redis-py's default, not unbounded     |
-| `REDIS_SOCKET_TIMEOUT`         | `float`     | -               | >= 0                           | Socket timeout (seconds)                                             |
-| `REDIS_SOCKET_CONNECT_TIMEOUT` | `float`     | -               | >= 0                           | Connect timeout (seconds)                                            |
-| `REDIS_CLUSTER`                | `bool`      | `false`         | -                              | Enable OSS Cluster mode                                              |
-| `REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS` | `int` | -               | >= 0                           | Times the Cluster client sends a command again after a timeout or a dropped connection; `0` in a process that writes stream or task events |
-| `REDIS_SENTINEL`               | `bool`      | `false`         | -                              | Enable Sentinel mode                                                 |
-| `REDIS_SENTINEL_NODES`         | `str`       | -               | `host[:port]`, comma-separated | Sentinel addresses (port defaults to `26379`)                        |
-| `REDIS_SENTINEL_MASTER_NAME`   | `str`       | `mymaster`      | not empty                      | Name of the primary that the Sentinels monitor                       |
-| `REDIS_SENTINEL_USERNAME`      | `str`       | -               | -                              | Sentinel username                                                    |
-| `REDIS_SENTINEL_PASSWORD`      | `SecretStr` | -               | -                              | Sentinel password (secure)                                           |
-| `REDIS_PREFIX`                 | `str`       | `rf`            | -                              | Integration-wide key prefix                                          |
-| `REDIS_DEFAULT_TTL`            | `int`       | `0`             | >= 0                           | Default cache TTL in seconds (0 = no expiry)                         |
-| `REDIS_WARN_UNBOUNDED_CACHE`   | `bool`      | `true`          | -                              | Warn at startup when no-TTL caching meets a server that cannot evict |
-| `REDIS_OTEL_ENABLED`           | `bool`      | `false`         | -                              | Enable OTel cache spans/metrics                                      |
-| `REDIS_OTEL_REDIS_ENABLED`     | `bool`      | `false`         | -                              | Enable redis-py native OTel                                          |
+| Variable                             | Type        | Default     | Validation                     | Description                                                                                                                               |
+|--------------------------------------|-------------|-------------|--------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|
+| `REDIS_URL`                          | `str`       | -           | -                              | Full Redis URL (takes precedence)                                                                                                         |
+| `REDIS_HOST`                         | `str`       | `localhost` | -                              | Redis host                                                                                                                                |
+| `REDIS_PORT`                         | `int`       | `6379`      | 1-65535                        | Redis port                                                                                                                                |
+| `REDIS_DB`                           | `int`       | `0`         | 0-15                           | Database number                                                                                                                           |
+| `REDIS_USERNAME`                     | `str`       | -           | -                              | Redis username                                                                                                                            |
+| `REDIS_PASSWORD`                     | `SecretStr` | -           | -                              | Redis password (secure)                                                                                                                   |
+| `REDIS_SSL`                          | `bool`      | `false`     | -                              | Enable TLS                                                                                                                                |
+| `REDIS_SSL_CERTFILE`                 | `str`       | -           | -                              | Client certificate path                                                                                                                   |
+| `REDIS_SSL_KEYFILE`                  | `str`       | -           | -                              | Client key path                                                                                                                           |
+| `REDIS_SSL_CA_CERTS`                 | `str`       | -           | -                              | CA bundle path                                                                                                                            |
+| `REDIS_SSL_CHECK_HOSTNAME`           | `bool`      | `false`     | -                              | Verify server hostname                                                                                                                    |
+| `REDIS_MAX_CONNECTIONS`              | `int`       | -           | >= 1                           | Max pool connections; unset is redis-py's default, not unbounded                                                                          |
+| `REDIS_SOCKET_TIMEOUT`               | `float`     | -           | >= 0                           | Socket timeout (seconds)                                                                                                                  |
+| `REDIS_SOCKET_CONNECT_TIMEOUT`       | `float`     | -           | >= 0                           | Connect timeout (seconds)                                                                                                                 |
+| `REDIS_CLUSTER`                      | `bool`      | `false`     | -                              | Enable OSS Cluster mode                                                                                                                   |
+| `REDIS_CLUSTER_ERROR_RETRY_ATTEMPTS` | `int`       | -           | >= 0                           | Times the Cluster client sends a command again after a timeout or a dropped connection; `0` in a process that writes stream or run events |
+| `REDIS_SENTINEL`                     | `bool`      | `false`     | -                              | Enable Sentinel mode                                                                                                                      |
+| `REDIS_SENTINEL_NODES`               | `str`       | -           | `host[:port]`, comma-separated | Sentinel addresses (port defaults to `26379`)                                                                                             |
+| `REDIS_SENTINEL_MASTER_NAME`         | `str`       | `mymaster`  | not empty                      | Name of the primary that the Sentinels monitor                                                                                            |
+| `REDIS_SENTINEL_USERNAME`            | `str`       | -           | -                              | Sentinel username                                                                                                                         |
+| `REDIS_SENTINEL_PASSWORD`            | `SecretStr` | -           | -                              | Sentinel password (secure)                                                                                                                |
+| `REDIS_PREFIX`                       | `str`       | `rf`        | -                              | Integration-wide key prefix                                                                                                               |
+| `REDIS_DEFAULT_TTL`                  | `int`       | `0`         | >= 0                           | Default cache TTL in seconds (0 = no expiry)                                                                                              |
+| `REDIS_WARN_UNBOUNDED_CACHE`         | `bool`      | `true`      | -                              | Warn at startup when no-TTL caching meets a server that cannot evict                                                                      |
+| `REDIS_OTEL_ENABLED`                 | `bool`      | `false`     | -                              | Enable OTel cache spans/metrics                                                                                                           |
+| `REDIS_OTEL_REDIS_ENABLED`           | `bool`      | `false`     | -                              | Enable redis-py native OTel                                                                                                               |
 
 ## Production Configuration Examples
 
@@ -443,9 +443,9 @@ seconds (15 by default). So the socket timeout must be longer than the
 heartbeat; `.streams()` refuses a shorter one at setup. The pool must also
 have more connections than `REDIS_STREAM_MAX_READERS` (64 by default), or
 readers can take every connection and nothing else in the application, a
-task's producer included, can reach Redis. A pool of 50 is too small for 64
+run's producer included, can reach Redis. A pool of 50 is too small for 64
 readers, so the SDK builds one of 100 at startup and logs a warning. The same
-rules apply with `.tasks()`.
+rules apply with `.runs()`.
 
 ```bash
 # .env, in addition to the production values
