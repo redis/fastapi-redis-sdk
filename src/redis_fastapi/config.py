@@ -60,7 +60,7 @@ KEY_SEGMENTS: dict[str, str] = {
     "session-index": "si",
     "session-attr-index": "sa",
     "stream": "x",
-    "task": "t",
+    "thread": "a",
 }
 
 
@@ -169,7 +169,7 @@ class RedisSettings(BaseSettings):
         description=(
             "How many times the Cluster client sends a command again after a "
             "timeout or a dropped connection (None = redis-py's default).  "
-            "Cluster mode only.  Set 0 in a process that writes task events, "
+            "Cluster mode only.  Set 0 in a process that writes run events, "
             "or entries to a stream it serves: a write whose reply was lost "
             "is then never sent twice."
         ),
@@ -364,13 +364,13 @@ class RedisSettings(BaseSettings):
         ),
     )
 
-    # -- Redis Streams ---------------------------------------------------------
+    # -- Resumable Streams: the stream reader ----------------------------------
     stream_heartbeat_interval: int = Field(
         default=15,
         gt=0,
         description=(
             "SSE ping interval, in seconds.  Also bounds each blocking read, "
-            "and sets how often a task's producer checks its status and "
+            "and sets how often a run's producer checks its status and "
             "whether it must write a ping."
         ),
     )
@@ -414,43 +414,44 @@ class RedisSettings(BaseSettings):
         ),
     )
 
-    # -- Agent tasks -----------------------------------------------------------
-    task_max_lifetime: int = Field(
+    # -- Resumable Streams: runs -----------------------------------------------
+    run_max_lifetime: int = Field(
         default=3600,
         gt=0,
         description=(
-            "Lifetime of a task, in seconds, set when it is created, so a "
-            "producer killed mid-task leaves keys that expire by themselves.  "
-            "Waits for input count, and no write extends it."
+            "Lifetime of a run, in seconds, set when it is created and again "
+            "when it is resumed, so a producer killed mid-run leaves keys "
+            "that expire by themselves.  An interrupted run can be resumed "
+            "until it ends, and no other write extends it."
         ),
     )
-    task_done_ttl: int = Field(
+    run_done_ttl: int = Field(
         default=120,
         gt=0,
         description=(
-            "How long a task stays readable after it reaches a terminal "
-            "state, in seconds.  It never extends the task's lifetime."
+            "How long a run stays readable after it ends, in seconds.  It "
+            "never extends the run's lifetime."
         ),
     )
-    task_max_events: int = Field(
+    run_max_events: int = Field(
         default=10_000,
         gt=0,
         description=(
-            "Most events one producer may write to a task.  Past it the "
+            "Most events one producer may write to a run.  Past it the "
             "write raises, so a runaway producer stops instead of filling "
             "Redis."
         ),
     )
-    task_max_event_bytes: int = Field(
+    run_max_event_bytes: int = Field(
         default=65_536,
         gt=0,
         description="Largest accepted event, in bytes of JSON.",
     )
-    task_silence_timeout: int = Field(
+    run_silence_timeout: int = Field(
         default=60,
         gt=0,
         description=(
-            "How long a working task may go without a new entry, in seconds, "
+            "How long a running run may go without a new entry, in seconds, "
             "before a reader reports its producer as lost.  The producer "
             "pings after a third of it.  Must be at least three times "
             "stream_heartbeat_interval."

@@ -1,7 +1,7 @@
 """Reading Redis replies, whatever the client's response mode.
 
 A reply value is ``bytes`` or ``str`` depending on ``decode_responses``.
-The stream and task features read both, so the helper lives here, where
+The stream and run features read both, so the helper lives here, where
 neither has to reach into the other for it.
 """
 

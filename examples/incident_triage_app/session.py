@@ -1,10 +1,10 @@
 """Sign in, sign out, and the session subject.
 
 The subject - the handle an engineer signs in with - is the identity for two
-other features: it names the context of the engineer's tasks, which is part
-of every task ID, so an engineer reaches only their own tasks, and it is the
+other features: it names the thread of the engineer's runs, which is part
+of every run ID, so an engineer reaches only their own runs, and it is the
 rate-limit identifier for the run quota.
-``subject_of`` is the access check on every task endpoint.
+``subject_of`` is the access check on every run endpoint.
 """
 
 from __future__ import annotations

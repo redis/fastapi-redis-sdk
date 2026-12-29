@@ -21,8 +21,8 @@ from examples.incident_triage_app.tools import SERVICES, TOOL_TTL, cache_keys
 from redis_fastapi import (
     AsyncRedisDep,
     RateLimitBackendDep,
+    RunsDep,
     SessionStoreDep,
-    TasksDep,
     get_settings,
 )
 from redis_fastapi.session_layout import FIELD_CREATED
@@ -51,14 +51,14 @@ def _key(name: str, type: str, fields: dict[str, Any] | None) -> dict[str, Any]:
     return {"name": name, "type": type, "fields": fields}
 
 
-async def _task_keys(redis: Any, context_id: str, task_id: str) -> list[dict[str, Any]]:
-    """The task's Redis keys, read as they are, under the SDK's key layout.
+async def _run_keys(redis: Any, thread_id: str, run_id: str) -> list[dict[str, Any]]:
+    """The run's Redis keys, read as they are, under the SDK's key layout.
 
     The layout is the one the SDK documents: one stream of events and one
-    status hash per task, named from the SDK's prefix setting, the context ID
-    and the task ID.
+    status hash per run, named from the SDK's prefix setting, the thread ID
+    and the run ID.
     """
-    stream = f"{get_settings().pattern_prefix('task')}:{{{context_id}}}:t:{task_id}"
+    stream = f"{get_settings().pattern_prefix('thread')}:{{{thread_id}}}:r:{run_id}"
     if not await redis.exists(stream):
         return []
     last = await redis.xrevrange(stream, count=1)
@@ -80,20 +80,20 @@ async def _task_keys(redis: Any, context_id: str, task_id: str) -> list[dict[str
 @router.get("/lens")
 async def lens(
     request: Request,
-    tasks: TasksDep,
+    runs: RunsDep,
     store: SessionStoreDep,
     redis: AsyncRedisDep,
     limits: RateLimitBackendDep,
     subject: str = Depends(subject_of),
-    task_id: str | None = None,
+    run_id: str | None = None,
 ) -> dict[str, Any]:
     # One list per group of the page's Telemetry pane.
     run: list[dict[str, Any]] = []
     session: list[dict[str, Any]] = []
 
-    # The run: the task the page follows, or the engineer's current one,
+    # The run: the one the page follows, or the engineer's current one,
     # which this app keeps itself (runs.py).
-    from examples.incident_triage_app.runs import _context, _current
+    from examples.incident_triage_app.runs import _current, _thread
 
     current = _current(subject)
     current_id = text(await redis.get(current))
@@ -105,12 +105,12 @@ async def lens(
                 {"value": current_id, "TTL": await redis.ttl(current)},
             )
         )
-    # The pointer holds "<taskId> <messageId>".
-    task_id = task_id or (current_id.partition(" ")[0] if current_id else None)
-    # get_task() is the access check: another engineer's task ID finds nothing.
-    context = _context(subject)
-    if task_id and await tasks.get_task(task_id, context_id=context):
-        run.extend(await _task_keys(redis, context, task_id))
+    # The pointer holds "<runId> <messageId>".
+    run_id = run_id or (current_id.partition(" ")[0] if current_id else None)
+    # get_run() is the access check: another engineer's run ID finds nothing.
+    thread = _thread(subject)
+    if run_id and await runs.get_run(run_id, thread_id=thread):
+        run.extend(await _run_keys(redis, thread, run_id))
 
     # The session: the key's TTL is the idle clock, and the TTL of the field
     # s:created is the absolute one.
@@ -175,7 +175,7 @@ async def lens(
     ]
     return {
         "subject": subject,
-        "task_id": task_id,
+        "run_id": run_id,
         "run": run,
         "session": session,
         "cache": {"ttl": TOOL_TTL, "entries": cached},

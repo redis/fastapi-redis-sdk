@@ -1,7 +1,7 @@
 """The model planner: a short manual tool loop on Claude Haiku 5.5.
 
 A manual loop, not the SDK's tool runner, because every text delta must go to
-the task and every tool call through the app's own endpoints, where
+the run and every tool call through the app's own endpoints, where
 caching and rate limiting apply.
 
 Runs only when ``ANTHROPIC_API_KEY`` is set and the ``anthropic`` package is
@@ -24,7 +24,7 @@ from examples.incident_triage_app.planner import (
     call_tool,
 )
 from examples.incident_triage_app.tools import SERVICES
-from redis_fastapi import TaskWriter
+from redis_fastapi import RunWriter
 
 try:
     import anthropic
@@ -87,7 +87,7 @@ def _get_client() -> Any:
     return _client
 
 
-async def run_tool(task: TaskWriter, call: Any) -> dict[str, Any]:
+async def run_tool(run: RunWriter, call: Any) -> dict[str, Any]:
     if call.name not in {tool["name"] for tool in TOOLS}:
         return {
             "type": "tool_result",
@@ -95,7 +95,7 @@ async def run_tool(task: TaskWriter, call: Any) -> dict[str, Any]:
             "content": f"unknown tool {call.name}",
             "is_error": True,
         }
-    result = await call_tool(task, call.name, **call.input)
+    result = await call_tool(run, call.name, **call.input)
     return {
         "type": "tool_result",
         "tool_use_id": call.id,
@@ -103,7 +103,7 @@ async def run_tool(task: TaskWriter, call: Any) -> dict[str, Any]:
     }
 
 
-async def triage_model(req: TriageRequest, task: TaskWriter, answer: Answer) -> None:
+async def triage_model(req: TriageRequest, run: RunWriter, answer: Answer) -> None:
     client = _get_client()
     messages: list[dict[str, Any]] = [
         {"role": "user", "content": f"Service: {req.service}\n\n{req.prompt}"}
@@ -124,10 +124,10 @@ async def triage_model(req: TriageRequest, task: TaskWriter, answer: Answer) -> 
         if message.stop_reason != "tool_use":
             if message.stop_reason in ("refusal", "max_tokens"):
                 raise PlannerFailed(message.stop_reason)
-            return  # run_planner() closes the answer, and the task completes
+            return  # the run succeeds, and the SDK closes the answer
         messages.append({"role": "assistant", "content": message.content})
         calls = [b for b in message.content if b.type == "tool_use"]
-        results = await asyncio.gather(*(run_tool(task, c) for c in calls))
+        results = await asyncio.gather(*(run_tool(run, c) for c in calls))
         messages.append({"role": "user", "content": list(results)})
 
 

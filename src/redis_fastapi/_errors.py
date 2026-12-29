@@ -24,7 +24,7 @@ STORE_ERRORS: tuple[type[BaseException], ...] = (
 def refused(exc: BaseException) -> bool:
     """Whether Redis answered with *exc*, and did not just fail to answer.
 
-    Streams and tasks send a newer Redis command without asking first.  A
+    Streams and runs send a newer Redis command without asking first.  A
     server that refuses it gets the older way from then on: an older Redis,
     an ACL that does not allow the command, or a fork that lacks it.  A
     timeout or a dropped connection says nothing about the server, so it is

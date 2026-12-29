@@ -1,10 +1,10 @@
-"""OTel coverage of Redis Streams: the emitted set, not a sample of it.
+"""OTel coverage of the stream reader: the emitted set, not a sample of it.
 
 The operation and result labels the stream modules send are compared, as
 whole sets, with the lists below, and each must appear in the docstring of
 ``telemetry.record_stream_operation``.  A label added to the code without a
 row here fails, and so does a row with no caller.  (The docstring also lists
-the labels of agent tasks, which have their own tests.)  The reader gauge, the
+the labels of runs, which have their own tests.)  The reader gauge, the
 latency histogram, the spans and the counters are driven without Redis: each
 is a few lines of the SDK with the Redis call behind a stub.
 """
@@ -150,7 +150,7 @@ def test_removed_operations_are_not_documented() -> None:
 
 
 def test_the_stream_modules_time_nothing_and_open_no_span() -> None:
-    # Reads are counted only.  The timer and the spans belong to agent tasks.
+    # Reads are counted only.  The timer and the spans belong to runs.
     assert _emitted(r'timed_stream\("(\w+)"\)') == set()
     assert _emitted(r'stream_span\("([\w.]+)"\)') == set()
 
@@ -276,9 +276,9 @@ async def test_a_slow_consumer_is_counted(
 
 
 def test_spans_carry_no_key(spans: _Exporter) -> None:
-    with tel.stream_span("redis_fastapi.tasks.send"):
+    with tel.stream_span("redis_fastapi.runs.send"):
         pass
-    assert [span.name for span in spans.spans] == ["redis_fastapi.tasks.send"]
+    assert [span.name for span in spans.spans] == ["redis_fastapi.runs.send"]
     assert dict(spans.spans[0].attributes or {}) == {}
 
 
@@ -289,6 +289,6 @@ def test_everything_is_a_no_op_when_disabled() -> None:
     tel.add_stream_readers(1)
     with (
         tel.timed_stream("send"),
-        tel.stream_span("redis_fastapi.tasks.send") as span,
+        tel.stream_span("redis_fastapi.runs.send") as span,
     ):
         assert span is None

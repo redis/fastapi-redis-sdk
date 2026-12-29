@@ -2,7 +2,7 @@
 
 Provides spans and metrics for cache(), cache_evict(), cache_put() and
 CacheBackend operations, for rate-limit checks, for the session store, and for
-Redis Streams and agent tasks.
+Resumable Streams.
 All OTel imports are guarded - when the ``opentelemetry`` packages are not
 installed every helper is a silent no-op.
 
@@ -142,12 +142,12 @@ def enable_telemetry() -> None:
     )
     _state.stream_operations = _state.meter.create_counter(
         name="redis_fastapi.streams.operations",
-        description="Stream and task operations by kind and outcome",
+        description="Stream and run operations by kind and outcome",
         unit="1",
     )
     _state.stream_latency = _state.meter.create_histogram(
         name="redis_fastapi.streams.latency",
-        description="Stream and task write latency",
+        description="Stream and run write latency",
         unit="s",
     )
     _state.stream_readers = _state.meter.create_up_down_counter(
@@ -418,7 +418,7 @@ def timed_session(operation: str) -> Generator[None, None, None]:
 # Stream telemetry
 # ---------------------------------------------------------------------------
 #
-# The session rule applies here too: no key, task ID, context ID or event
+# The session rule applies here too: no key, run ID, thread ID or event
 # data may become a span attribute or a metric label.  A key usually names a
 # user or a chat, and label cardinality would grow with every stream.
 
@@ -441,7 +441,7 @@ def record_stream_operation(*, operation: str, result: str) -> None:
 
     Args:
         operation: ``read``, ``slow_consumer``, or for agent
-            tasks ``send``, ``cancel`` or ``lost``.
+            runs ``send``, ``cancel`` or ``lost``.
         result: ``ok`` or ``error``; for ``read``: ``started``, ``resumed``,
             ``waiting``, ``finished``, ``not_found``, ``wrong_type``,
             ``ahead`` or ``capacity``; for ``send``: ``created``, ``retry``,

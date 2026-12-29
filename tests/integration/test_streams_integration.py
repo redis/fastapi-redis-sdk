@@ -1,4 +1,4 @@
-"""Integration tests for Redis Streams against a real Redis server.
+"""Integration tests for the stream reader against a real Redis server.
 
 Every test runs on Redis 7.4 and later: the feature has no capability probe.
 
