@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from redis_fastapi.cache import add_redis_caching
 from redis_fastapi.lifespan import redis_lifespan
+from redis_fastapi.telemetry import enable_telemetry
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -232,16 +233,14 @@ class FastAPIRedis:
         return self
 
     def otel(self) -> FastAPIRedis:
-        """Enable OpenTelemetry instrumentation for cache operations.
+        """Enable OpenTelemetry instrumentation for the SDK's operations.
 
-        Emits spans and metrics for ``cache()``, ``cache_evict()``,
-        ``cache_put()``, and ``CacheBackend`` operations.  Composes with
+        Emits spans and metrics for caching, rate limiting, sessions and
+        resumable streams.  Composes with
         ``FastAPIInstrumentor`` (HTTP spans) and redis-py native OTel
         (command spans).
 
         Requires ``pip install fastapi-redis-sdk[otel]``.
         """
-        from redis_fastapi.telemetry import enable_telemetry
-
         enable_telemetry()
         return self

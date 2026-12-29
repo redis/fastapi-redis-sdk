@@ -836,12 +836,13 @@ transaction when it refuses one command in it, so a transaction carries
 
 Observability is layered into three independent tiers - HTTP request spans
 (FastAPI instrumentation), fastapi-redis-sdk operation spans and metrics for
-both caching and rate limiting, and redis-py's native driver metrics.  Each
+caching, rate limiting, sessions and resumable streams, and redis-py's
+native driver metrics.  Each
 tier can be enabled on its own, and the first two compose into one nested trace
 per request.  The design is deliberately **additive**: the library's own layer
 never wraps or replaces the FastAPI or redis-py instrumentation - it only slots
 between them, which is why the three can be toggled independently.
 
 See the [Observability guide](observability.md) for the layer model, the full
-span and metric reference (caching and rate limiting), and how to enable each
+span and metric reference for each feature, and how to enable each
 tier.

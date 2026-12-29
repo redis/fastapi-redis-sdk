@@ -92,7 +92,7 @@ class TestShutdownRedisOtel:
 
 
 # ===================================================================
-# Lifespan with otel_enabled (cache-layer telemetry)
+# Lifespan with otel_enabled (the SDK's own telemetry)
 # ===================================================================
 
 
@@ -105,7 +105,7 @@ class TestLifespanCacheOtelEnabled:
         with (
             patch("redis_fastapi.lifespan.get_settings", return_value=custom),
             patch("redis_fastapi.deps.get_settings", return_value=custom),
-            patch("redis_fastapi.telemetry.enable_telemetry") as mock_enable,
+            patch("redis_fastapi.lifespan.enable_telemetry") as mock_enable,
         ):
             app = FastAPI()
             FastAPIRedis(app).lifespan()
@@ -125,7 +125,7 @@ class TestLifespanCacheOtelEnabled:
         with (
             patch("redis_fastapi.lifespan.get_settings", return_value=custom),
             patch("redis_fastapi.deps.get_settings", return_value=custom),
-            patch("redis_fastapi.telemetry.enable_telemetry") as mock_enable,
+            patch("redis_fastapi.lifespan.enable_telemetry") as mock_enable,
         ):
             app = FastAPI()
             FastAPIRedis(app).lifespan()
@@ -139,7 +139,7 @@ class TestLifespanCacheOtelEnabled:
                 mock_enable.assert_not_called()
 
     def test_otel_enabled_activates_is_enabled_on_startup(self):
-        """REDIS_OTEL_ENABLED / otel_enabled=True enables cache telemetry at startup."""
+        """REDIS_OTEL_ENABLED / otel_enabled=True enables the SDK's telemetry at startup."""
         import redis_fastapi.telemetry as tel
 
         custom = RedisSettings(otel_enabled=True)

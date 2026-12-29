@@ -20,7 +20,7 @@ from redis_fastapi.telemetry import (
     cache_span,
     record_cache_request,
     record_cache_write,
-    timed_operation,
+    timed_cache,
 )
 from redis_fastapi.types import Coder, JsonCoder
 
@@ -151,7 +151,7 @@ class CacheBackend:
             "cache.backend.get",
             attributes={"cache.key": full_key, "cache.eviction_group": grp},
         ) as span:
-            with timed_operation("get", eviction_group=grp):
+            with timed_cache("get", eviction_group=grp):
                 try:
                     raw = await self._redis.get(full_key)
                 except (RedisError, OSError):
@@ -227,7 +227,7 @@ class CacheBackend:
                 "cache.eviction_group": grp,
             },
         ):
-            with timed_operation("set", eviction_group=grp):
+            with timed_cache("set", eviction_group=grp):
                 try:
                     encoded = self._coder.encode(value)
                     if ttl_seconds is not None and ttl_seconds > 0:
@@ -253,7 +253,7 @@ class CacheBackend:
             "cache.backend.delete",
             attributes={"cache.key": full_key, "cache.eviction_group": grp},
         ):
-            with timed_operation("evict", eviction_group=grp):
+            with timed_cache("evict", eviction_group=grp):
                 try:
                     return bool(await self._redis.delete(full_key))
                 except (RedisError, OSError):
@@ -321,7 +321,7 @@ class CacheBackend:
             "cache.backend.delete_group",
             attributes={"cache.eviction_group": grp},
         ) as span:
-            with timed_operation("evict", eviction_group=grp):
+            with timed_cache("evict", eviction_group=grp):
                 if not grp and isinstance(self._redis, AsyncRedisCluster):
                     # A script only sees the node it runs on; scan_iter
                     # visits every primary.

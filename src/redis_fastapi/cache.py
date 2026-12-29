@@ -49,7 +49,7 @@ from redis_fastapi.telemetry import (
     record_cache_eviction,
     record_cache_request,
     record_cache_write,
-    timed_operation,
+    timed_cache,
 )
 from redis_fastapi.types import KeyBuilder
 
@@ -964,7 +964,7 @@ def cache(
             },
         ) as span:
             # 3. Attempt cache read (handles no-cache, staleness, errors)
-            with timed_operation("get", eviction_group=eviction_group):
+            with timed_cache("get", eviction_group=eviction_group):
                 cached_data, remaining_ttl = await _read_cache_entry(
                     redis,
                     cache_key,
@@ -1042,7 +1042,7 @@ async def _evict_by_key(
             "cache.evict_type": "key",
         },
     ):
-        with timed_operation("evict", eviction_group=eviction_group):
+        with timed_cache("evict", eviction_group=eviction_group):
             await redis.delete(cache_key)
 
 
@@ -1060,7 +1060,7 @@ async def _evict_by_group(
             "cache.evict_type": "group",
         },
     ):
-        with timed_operation("evict", eviction_group=eviction_group):
+        with timed_cache("evict", eviction_group=eviction_group):
             backend = CacheBackend(redis)
             await backend.delete_group(eviction_group or None)
 
@@ -1312,7 +1312,7 @@ async def _store_cache_entry(
             "cache.set",
             attributes={"cache.key": pending.key, "cache.ttl": pending.ttl},
         ):
-            with timed_operation("set"):
+            with timed_cache("set"):
                 set_kwargs: dict[str, Any] = {}
                 if pending.ttl > 0:
                     set_kwargs["ex"] = pending.ttl

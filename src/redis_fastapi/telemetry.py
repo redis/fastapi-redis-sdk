@@ -22,6 +22,7 @@ import dataclasses
 import logging
 import time
 from collections.abc import Generator
+from contextlib import AbstractContextManager
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -77,7 +78,9 @@ def _try_import_otel() -> tuple[Any, Any] | None:
 
 
 def enable_telemetry() -> None:
-    """Activate OTel instrumentation for cache operations.
+    """Activate OTel instrumentation for the SDK's operations.
+
+    Covers caching, rate limiting, sessions and resumable streams.
 
     Safe to call multiple times - subsequent calls are no-ops.
     If the ``opentelemetry`` packages are not installed a warning is
@@ -90,7 +93,7 @@ def enable_telemetry() -> None:
     if otel is None:
         logger.warning(
             "opentelemetry-api / opentelemetry-sdk not installed; "
-            "cache telemetry will be disabled.  "
+            "fastapi-redis-sdk telemetry will be disabled.  "
             "Install with: pip install fastapi-redis-sdk[otel]"
         )
         return
@@ -126,12 +129,12 @@ def enable_telemetry() -> None:
         unit="1",
     )
     _state.session_operations = _state.meter.create_counter(
-        name="redis_fastapi.sessions.operations",
+        name="redis_fastapi.session.operations",
         description="Session store operations by kind and outcome",
         unit="1",
     )
     _state.session_latency = _state.meter.create_histogram(
-        name="redis_fastapi.sessions.latency",
+        name="redis_fastapi.session.latency",
         description="Session store operation latency",
         unit="s",
     )
@@ -141,17 +144,17 @@ def enable_telemetry() -> None:
         unit="s",
     )
     _state.stream_operations = _state.meter.create_counter(
-        name="redis_fastapi.streams.operations",
+        name="redis_fastapi.stream.operations",
         description="Stream and run operations by kind and outcome",
         unit="1",
     )
     _state.stream_latency = _state.meter.create_histogram(
-        name="redis_fastapi.streams.latency",
+        name="redis_fastapi.stream.latency",
         description="Stream and run write latency",
         unit="s",
     )
     _state.stream_readers = _state.meter.create_up_down_counter(
-        name="redis_fastapi.streams.readers",
+        name="redis_fastapi.stream.readers",
         description="Live SSE readers",
         unit="1",
     )
@@ -175,31 +178,36 @@ def is_enabled() -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Span helper
+# Span helpers
 # ---------------------------------------------------------------------------
 
 
 @contextlib.contextmanager
-def cache_span(
+def _span(
     name: str,
     attributes: dict[str, Any] | None = None,
 ) -> Generator[Any, None, None]:
-    """Create a span for a cache operation.
+    """Open a span; the one implementation behind every feature's span helper.
 
     Uses ``start_as_current_span`` so that child spans (e.g. from
     redis-py's native OTel instrumentation) are correctly nested.
 
-    No-op context manager when OTel is disabled or not installed.
+    Yields ``None`` when OTel is disabled or not installed.
     Caller exceptions propagate; the span records them automatically.
     """
     if not _state.enabled or _state.tracer is None:
         yield None
         return
-    with _state.tracer.start_as_current_span(
-        name,
-        attributes=attributes or {},
-    ) as span:
+    with _state.tracer.start_as_current_span(name, attributes=attributes or {}) as span:
         yield span
+
+
+def cache_span(
+    name: str,
+    attributes: dict[str, Any] | None = None,
+) -> AbstractContextManager[Any]:
+    """Create a span for a cache operation.  No-op when OTel is disabled."""
+    return _span(name, attributes)
 
 
 # ---------------------------------------------------------------------------
@@ -273,7 +281,7 @@ def record_cache_latency(
 
 
 @contextlib.contextmanager
-def timed_operation(
+def timed_cache(
     operation: str, eviction_group: str = ""
 ) -> Generator[None, None, None]:
     """Context manager that records latency for a cache operation."""
@@ -287,22 +295,22 @@ def timed_operation(
         )
 
 
+# The old name, kept for code that imports it.  It records cache latency
+# only, which the name did not say.
+timed_operation = timed_cache
+
+
 # ---------------------------------------------------------------------------
 # Rate-limit helpers
 # ---------------------------------------------------------------------------
 
 
-@contextlib.contextmanager
 def ratelimit_span(
     name: str,
     attributes: dict[str, Any] | None = None,
-) -> Generator[Any, None, None]:
+) -> AbstractContextManager[Any]:
     """Create a span for a rate-limit operation.  No-op when OTel is disabled."""
-    if not _state.enabled or _state.tracer is None:
-        yield None
-        return
-    with _state.tracer.start_as_current_span(name, attributes=attributes or {}) as span:
-        yield span
+    return _span(name, attributes)
 
 
 def record_rate_limit_request(*, result: str, scope: str = "") -> None:
@@ -347,17 +355,12 @@ def timed_rate_limit(scope: str = "") -> Generator[None, None, None]:
 # user ID, and a session ID is a bearer credential.
 
 
-@contextlib.contextmanager
 def session_span(
     name: str,
     attributes: dict[str, Any] | None = None,
-) -> Generator[Any, None, None]:
+) -> AbstractContextManager[Any]:
     """Create a span for a session operation.  No-op when OTel is disabled."""
-    if not _state.enabled or _state.tracer is None:
-        yield None
-        return
-    with _state.tracer.start_as_current_span(name, attributes=attributes or {}) as span:
-        yield span
+    return _span(name, attributes)
 
 
 def record_session_operation(*, operation: str, result: str) -> None:
@@ -423,17 +426,13 @@ def timed_session(operation: str) -> Generator[None, None, None]:
 # user or a chat, and label cardinality would grow with every stream.
 
 
-@contextlib.contextmanager
-def stream_span(name: str) -> Generator[Any, None, None]:
+def stream_span(name: str) -> AbstractContextManager[Any]:
     """Create a span for a stream operation.  No-op when OTel is disabled.
 
-    No attributes: the rule above leaves nothing a stream span could carry.
+    No attributes parameter, on purpose: the rule above leaves nothing a
+    stream span could carry, and a parameter would invite one.
     """
-    if not _state.enabled or _state.tracer is None:
-        yield None
-        return
-    with _state.tracer.start_as_current_span(name) as span:
-        yield span
+    return _span(name)
 
 
 def record_stream_operation(*, operation: str, result: str) -> None:
