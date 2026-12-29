@@ -31,7 +31,7 @@ src/redis_fastapi/       # Library source (single flat package)
   run_backend.py         # RunBackend, RunWriter, the watched transactions: runs (Redis only)
   runs.py                # Runs(RunBackend): the SSE response and its transform, setup
   a2a.py                 # A2A v1.0 models and the thin adapter (pure functions); import them from here
-  telemetry.py           # Optional OpenTelemetry instrumentation; the only module that imports opentelemetry
+  telemetry.py           # Optional OpenTelemetry instrumentation
   types.py               # Coder, KeyBuilder protocols
 tests/
   unit/                  # fakeredis-based, no real Redis needed

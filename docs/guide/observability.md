@@ -98,9 +98,10 @@ yet - cache span/metric naming is
 Our names may change to align once a convention is adopted.
 
 !!! warning "Renamed in 0.11"
-    Every feature name is now singular, in spans and metrics alike, and the
-    agent task spans follow the feature's new name, runs. Update dashboards
-    and alerts that use the old names:
+    Update dashboards and alerts that use the old names.
+
+    **Metrics** keep the `redis_fastapi.` prefix; the feature name is now
+    singular:
 
     | Before 0.11                         | From 0.11                          |
     |-------------------------------------|------------------------------------|
@@ -109,12 +110,18 @@ Our names may change to align once a convention is adopted.
     | `redis_fastapi.streams.operations`  | `redis_fastapi.stream.operations`  |
     | `redis_fastapi.streams.latency`     | `redis_fastapi.stream.latency`     |
     | `redis_fastapi.streams.readers`     | `redis_fastapi.stream.readers`     |
-    | `redis_fastapi.tasks.send` (span)   | `run.send`                         |
-    | `redis_fastapi.tasks.cancel` (span) | `run.cancel`                       |
 
     A Prometheus exporter turns the dots into underscores, so rename
     `redis_fastapi_sessions_*` and `redis_fastapi_streams_*` series the same
     way.
+
+    **Spans** have no prefix, like `cache.get` and `session.load`. The agent
+    task spans had one; they also take the feature's new name, runs:
+
+    | Before 0.11                  | From 0.11    |
+    |------------------------------|--------------|
+    | `redis_fastapi.tasks.send`   | `run.send`   |
+    | `redis_fastapi.tasks.cancel` | `run.cancel` |
 
 ### Caching
 
@@ -171,27 +178,27 @@ normal `allowed` / `limited` outcome.
 session ID is a bearer credential and a subject is usually a user ID, so
 neither becomes an attribute or a label.
 
-| Span                 | Source                                                                    |
-|----------------------|---------------------------------------------------------------------------|
-| `session.load`       | Reading a session                                                         |
-| `session.create`     | Writing a new session                                                     |
-| `session.save`       | Writing a changed session                                                 |
-| `session.rotate`     | Issuing a new session ID; a `session.create` span nests inside it         |
-| `session.revoke`     | Revoking the current session                                              |
-| `session.revoke_id`  | Revoking one of a subject's sessions by ID                                |
-| `session.revoke_all` | Revoking every session of a subject, or every idle session                |
-| `session.list`       | Listing a subject's sessions or the active sessions, or a search         |
-| `session.count`      | Counting a subject's sessions, or a count by search                       |
+| Span                 | Source                                                            |
+|----------------------|-------------------------------------------------------------------|
+| `session.load`       | Reading a session                                                 |
+| `session.create`     | Writing a new session                                             |
+| `session.save`       | Writing a changed session                                         |
+| `session.rotate`     | Issuing a new session ID; a `session.create` span nests inside it |
+| `session.revoke`     | Revoking the current session                                      |
+| `session.revoke_id`  | Revoking one of a subject's sessions by ID                        |
+| `session.revoke_all` | Revoking every session of a subject, or every idle session        |
+| `session.list`       | Listing a subject's sessions or the active sessions, or a search  |
+| `session.count`      | Counting a subject's sessions, or a count by search               |
 
 A touch, which restarts the idle clock when `session_refresh_on_load=False`,
 is counted but has no span.
 
 **Metrics:**
 
-| Metric                              | Type      | Labels                                                                                                                       | Description                   |
-|-------------------------------------|-----------|------------------------------------------------------------------------------------------------------------------------------|-------------------------------|
+| Metric                             | Type      | Labels                                                                                                                                                                                  | Description                   |
+|------------------------------------|-----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------|
 | `redis_fastapi.session.operations` | Counter   | `operation` (`load` / `create` / `save` / `touch` / `rotate` / `revoke` / `revoke_id` / `revoke_all` / `list` / `count`), `result` (`hit` / `miss` / `expired` / `malformed` / `error`) | Store operations by result    |
-| `redis_fastapi.session.latency`    | Histogram | `operation` (every operation above except `touch`)                                                                           | Operation duration in seconds |
+| `redis_fastapi.session.latency`    | Histogram | `operation` (every operation above except `touch`)                                                                                                                                      | Operation duration in seconds |
 
 The results mean:
 
@@ -229,11 +236,11 @@ becomes an attribute or a label.
 
 **Metrics:**
 
-| Metric                             | Type          | Labels                                                                                                                                                                                                                                                                                                                                                                   | Description                    |
-|------------------------------------|---------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------|
-| `redis_fastapi.stream.operations`  | Counter       | `operation` (`read` / `slow_consumer` / `send` / `cancel` / `lost`), `result` (for `read`: `started` / `resumed` / `waiting` / `finished` / `not_found` / `wrong_type` / `ahead` / `capacity` / `error`; for `send`: `created` / `retry` / `conflict` / `busy` / `too_large` / `not_found` / `error`; for `cancel`: `ok` / `terminal` / `not_found`; otherwise `ok`) | Operations by result           |
-| `redis_fastapi.stream.latency`     | Histogram     | `operation` (`send` / `cancel`)                                                                                                                                                                                                                                                                                                                                          | Operation duration in seconds  |
-| `redis_fastapi.stream.readers`     | UpDownCounter | none                                                                                                                                                                                                                                                                                                                                                                     | Live SSE readers               |
+| Metric                            | Type          | Labels                                                                                                                                                                                                                                                                                                                                                               | Description                   |
+|-----------------------------------|---------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------|
+| `redis_fastapi.stream.operations` | Counter       | `operation` (`read` / `slow_consumer` / `send` / `cancel` / `lost`), `result` (for `read`: `started` / `resumed` / `waiting` / `finished` / `not_found` / `wrong_type` / `ahead` / `capacity` / `error`; for `send`: `created` / `retry` / `conflict` / `busy` / `too_large` / `not_found` / `error`; for `cancel`: `ok` / `terminal` / `not_found`; otherwise `ok`) | Operations by result          |
+| `redis_fastapi.stream.latency`    | Histogram     | `operation` (`send` / `cancel`)                                                                                                                                                                                                                                                                                                                                      | Operation duration in seconds |
+| `redis_fastapi.stream.readers`    | UpDownCounter | none                                                                                                                                                                                                                                                                                                                                                                 | Live SSE readers              |
 
 `read` counts once per connection, when the read starts:
 
