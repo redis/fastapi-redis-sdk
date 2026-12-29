@@ -21,6 +21,7 @@ import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 
+import redis_fastapi.run_backend as run_backend
 import redis_fastapi.stream_backend as stream_backend
 import redis_fastapi.streams as streams
 import redis_fastapi.telemetry as tel
@@ -260,10 +261,18 @@ async def test_a_slow_consumer_is_counted(
     assert operations.labels() == [{"operation": "slow_consumer", "result": "ok"}]
 
 
+def test_runs_open_the_run_spans() -> None:
+    source = inspect.getsource(run_backend)
+    assert set(re.findall(r'stream_span\("([\w.]+)"\)', source)) == {
+        "run.send",
+        "run.cancel",
+    }
+
+
 def test_spans_carry_no_key(spans: InMemorySpanExporter) -> None:
-    with tel.stream_span("redis_fastapi.runs.send"):
+    with tel.stream_span("run.send"):
         pass
-    assert [span.name for span in spans.spans] == ["redis_fastapi.runs.send"]
+    assert [span.name for span in spans.spans] == ["run.send"]
     assert dict(spans.spans[0].attributes or {}) == {}
 
 
@@ -274,6 +283,6 @@ def test_everything_is_a_no_op_when_disabled() -> None:
     tel.add_stream_readers(1)
     with (
         tel.timed_stream("send"),
-        tel.stream_span("redis_fastapi.runs.send") as span,
+        tel.stream_span("run.send") as span,
     ):
         assert span is None

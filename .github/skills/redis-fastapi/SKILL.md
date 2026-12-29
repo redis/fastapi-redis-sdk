@@ -335,7 +335,8 @@ Layer 2 follows one pattern. Copy it for a new feature:
   `REDIS_OTEL_ENABLED=true`, the SDK emits nothing.
 - **Names.** Spans: `<feature>.<operation>`. Metrics:
   `redis_fastapi.<feature>.<noun>`, unit `"1"` for counts and `"s"` for
-  durations.
+  durations. `<feature>` is singular and has no prefix: `session.load`,
+  `redis_fastapi.session.operations`.
 - **Labels.** Every label has a closed set of values, and the helper's
   docstring lists the values it sends, not the ones intended. No key,
   session ID, subject, run ID, thread ID or event data may become a span
@@ -346,8 +347,7 @@ Layer 2 follows one pattern. Copy it for a new feature:
 - **Docs.** Each feature has its own section in
   `docs/guide/observability.md`, with a span table and a metric table like
   the ones for caching. List every label value the code sends, and say what
-  each `result` means. A feature that shares another's metrics, as agent
-  tasks share `redis_fastapi.streams.*`, still gets a section. The feature's
+  each `result` means. The feature's
   own guide has a short Telemetry section that names its metrics and links to
   the observability guide; keep the full lists in one place.
 - **Tests.** Put them in `tests/unit/test_otel_<feature>.py`, with

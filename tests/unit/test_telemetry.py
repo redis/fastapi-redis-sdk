@@ -71,6 +71,37 @@ class TestEnableTelemetry:
         assert tel._state.tracer is None
 
 
+@pytest.mark.unit
+class TestMetricNames:
+    def test_every_metric_name_is_singular(self):
+        """``redis_fastapi.<feature>.<noun>``, with the feature singular.
+
+        The feature matches the span prefix: ``session.load`` and
+        ``redis_fastapi.session.operations``.
+        """
+        meter = MagicMock()
+        metrics = MagicMock()
+        metrics.get_meter.return_value = meter
+        with patch.object(tel, "_try_import_otel", return_value=(MagicMock(), metrics)):
+            tel.enable_telemetry()
+        names = {
+            call.kwargs["name"]
+            for create in (
+                meter.create_counter,
+                meter.create_histogram,
+                meter.create_up_down_counter,
+            )
+            for call in create.call_args_list
+        }
+        assert {name.split(".")[1] for name in names} == {
+            "cache",
+            "ratelimit",
+            "session",
+            "stream",
+        }
+        assert all(name.startswith("redis_fastapi.") for name in names)
+
+
 # ===================================================================
 # _try_import_otel()
 # ===================================================================

@@ -129,12 +129,12 @@ def enable_telemetry() -> None:
         unit="1",
     )
     _state.session_operations = _state.meter.create_counter(
-        name="redis_fastapi.sessions.operations",
+        name="redis_fastapi.session.operations",
         description="Session store operations by kind and outcome",
         unit="1",
     )
     _state.session_latency = _state.meter.create_histogram(
-        name="redis_fastapi.sessions.latency",
+        name="redis_fastapi.session.latency",
         description="Session store operation latency",
         unit="s",
     )
@@ -144,17 +144,17 @@ def enable_telemetry() -> None:
         unit="s",
     )
     _state.stream_operations = _state.meter.create_counter(
-        name="redis_fastapi.streams.operations",
+        name="redis_fastapi.stream.operations",
         description="Stream and run operations by kind and outcome",
         unit="1",
     )
     _state.stream_latency = _state.meter.create_histogram(
-        name="redis_fastapi.streams.latency",
+        name="redis_fastapi.stream.latency",
         description="Stream and run write latency",
         unit="s",
     )
     _state.stream_readers = _state.meter.create_up_down_counter(
-        name="redis_fastapi.streams.readers",
+        name="redis_fastapi.stream.readers",
         description="Live SSE readers",
         unit="1",
     )

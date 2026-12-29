@@ -1092,7 +1092,7 @@ class RunBackend:
         self._sending += 1
         try:
             try:
-                with stream_span("redis_fastapi.runs.send"), timed_stream("send"):
+                with stream_span("run.send"), timed_stream("send"):
                     raw, _ = await self._retry(attempt)
             except StreamStoreError as exc:
                 record_stream_operation(operation="send", result="error")
@@ -1325,7 +1325,7 @@ class RunBackend:
         thread = self._locate(run_id, thread_id)
         if thread is None:
             raise RunNotFound(f"no run {run_id}")
-        with stream_span("redis_fastapi.runs.cancel"), timed_stream("cancel"):
+        with stream_span("run.cancel"), timed_stream("cancel"):
             change = await self._change(
                 run_id, thread, _cancelled(run_id, thread), retry=True
             )

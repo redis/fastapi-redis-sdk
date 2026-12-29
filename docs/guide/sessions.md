@@ -1487,8 +1487,8 @@ override, and takes a parameter with no annotation, as in
 
 With [telemetry](observability.md) enabled, the store opens a span for each
 operation, such as `session.load` or `session.rotate`. It counts
-`redis_fastapi.sessions.operations` by operation and result, and records
-`redis_fastapi.sessions.latency`. No session ID or subject becomes a span
+`redis_fastapi.session.operations` by operation and result, and records
+`redis_fastapi.session.latency`. No session ID or subject becomes a span
 attribute or a metric label.
 
 For every span and result value, see [Sessions](observability.md#sessions) in
