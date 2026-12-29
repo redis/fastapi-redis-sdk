@@ -396,7 +396,7 @@ password = settings.password.get_secret_value()  # → "actual_password"
 | `REDIS_PREFIX`                       | `str`       | `rf`        | -                              | Integration-wide key prefix                                                                                                               |
 | `REDIS_DEFAULT_TTL`                  | `int`       | `0`         | >= 0                           | Default cache TTL in seconds (0 = no expiry)                                                                                              |
 | `REDIS_WARN_UNBOUNDED_CACHE`         | `bool`      | `true`      | -                              | Warn at startup when no-TTL caching meets a server that cannot evict                                                                      |
-| `REDIS_OTEL_ENABLED`                 | `bool`      | `false`     | -                              | Enable OTel cache spans/metrics                                                                                                           |
+| `REDIS_OTEL_ENABLED`                 | `bool`      | `false`     | -                              | Enable OTel spans/metrics for the SDK's operations                                                                                        |
 | `REDIS_OTEL_REDIS_ENABLED`           | `bool`      | `false`     | -                              | Enable redis-py native OTel                                                                                                               |
 
 ## Production Configuration Examples
@@ -539,8 +539,8 @@ prefix = settings.pattern_prefix("cache")
 
 ## OpenTelemetry
 
-fastapi-redis-sdk can emit spans and metrics for every cache operation via
-[OpenTelemetry](https://opentelemetry.io/).  Telemetry is **opt-in** - when
+fastapi-redis-sdk can emit spans and metrics for caching, rate limiting,
+sessions and resumable streams via [OpenTelemetry](https://opentelemetry.io/).  Telemetry is **opt-in** - when
 disabled (the default) all instrumentation is a zero-cost no-op.
 
 ### Install the optional dependency
@@ -570,9 +570,9 @@ telemetry module is activated automatically at startup.
 
 ### redis-py native OTel
 
-fastapi-redis-sdk instruments the **cache layer** (hit/miss, write, eviction).  If
-you also want low-level **Redis command** spans and connection-pool metrics, enable
-the redis-py native integration:
+fastapi-redis-sdk instruments **its own operations** (a cache hit, a rate-limit
+check, a session load).  If you also want low-level **Redis command** spans and
+connection-pool metrics, enable the redis-py native integration:
 
 ```bash
 export REDIS_OTEL_REDIS_ENABLED=true
@@ -590,28 +590,19 @@ If you already use `opentelemetry-instrumentation-redis` externally, leave
 
 ### What is emitted
 
-**Spans** - one per cache operation (`cache.get`, `cache.set`, `cache.evict`,
-`cache.put`, and the `cache.backend.*` equivalents).  Each span carries
-attributes such as `cache.key`, `cache.hit`, `cache.eviction_group`, and
-`cache.ttl`.
-
-**Metrics** (counters and histograms):
-
-| Metric | Type | Description |
-|--------|------|-------------|
-| `redis_fastapi.cache.requests` | Counter | Lookups by `result` (`hit` / `miss` / `bypass`) |
-| `redis_fastapi.cache.writes` | Counter | Writes by `type` (`miss_fill` / `write_through`) |
-| `redis_fastapi.cache.evictions` | Counter | Evictions by `type` (`key` / `group`) |
-| `redis_fastapi.cache.latency` | Histogram | Operation duration by `operation` |
+Each feature emits spans, such as `cache.get` or `session.load`, and metrics,
+such as `redis_fastapi.cache.requests`. The
+[Observability guide](observability.md#layer-2-fastapi-redis-sdk-operations)
+lists every span, metric and label value.
 
 ### Non-intrusiveness guarantee
 
-A failure inside the telemetry layer **never** breaks a cache operation or HTTP
+A failure inside the telemetry layer **never** breaks an SDK operation or HTTP
 response.  All OTel calls are wrapped in `try/except` and errors are logged at
 `DEBUG` level only.
 
 For a deeper look at how the three observability layers compose - and the full
-span and metric reference for caching and rate limiting - see the
+span and metric reference for each feature - see the
 [Observability guide](observability.md).
 
 ---

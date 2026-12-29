@@ -461,7 +461,7 @@ class RedisSettings(BaseSettings):
     # -- Telemetry -------------------------------------------------------------
     otel_enabled: bool = Field(
         default=False,
-        description="Enable OpenTelemetry instrumentation for cache operations",
+        description="Enable OpenTelemetry instrumentation for the SDK's operations",
     )
     otel_redis_enabled: bool = Field(
         default=False,

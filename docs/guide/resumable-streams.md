@@ -1089,8 +1089,14 @@ reader cap, the SDK builds a larger one; see [Limits](#limits).
 
 ## Telemetry
 
-With [telemetry](observability.md) enabled, the feature emits
-`redis_fastapi.streams.operations` (by operation and result),
-`redis_fastapi.streams.latency` and the `redis_fastapi.streams.readers` gauge.
-The operations are `read`, `slow_consumer`, `send`, `cancel` and `lost`. No
-key, cursor or event data becomes a label.
+With [telemetry](observability.md) enabled, the feature counts
+`redis_fastapi.streams.operations` by operation and result, and keeps the
+`redis_fastapi.streams.readers` gauge of live readers. The operations are
+`read`, `slow_consumer`, `send`, `cancel` and `lost`. Sending a message and
+cancelling a run each open a span and record
+`redis_fastapi.streams.latency`; reads open no span and are not timed. No key,
+cursor or event data becomes a label.
+
+For every span and result value, see
+[Resumable Streams](observability.md#resumable-streams) in the observability
+guide.

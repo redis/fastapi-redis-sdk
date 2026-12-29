@@ -230,7 +230,7 @@ async def redis_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     Supports standalone, OSS Cluster and Sentinel modes based on
     ``get_settings().cluster`` and ``get_settings().sentinel``.
 
-    When ``settings.otel_enabled`` is ``True``, activates cache-layer
+    When ``settings.otel_enabled`` is ``True``, activates the SDK's own
     OpenTelemetry instrumentation (same effect as calling ``.otel()``).
 
     When ``settings.otel_redis_enabled`` is ``True``, also initializes
@@ -239,7 +239,7 @@ async def redis_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """
     settings = get_settings()
 
-    # -- cache-layer OTel (optional) ---------------------------------------
+    # -- SDK OTel, layer 2 (optional) --------------------------------------
     if settings.otel_enabled:
         from redis_fastapi.telemetry import enable_telemetry
 

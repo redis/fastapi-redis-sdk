@@ -41,7 +41,7 @@ Automatically reads from:
 | `prefix`                         | `str`               | `"rf"`        | -                                            | Key prefix                                                                  |
 | `default_ttl`                    | `int`               | `0`           | >= 0                                         | Default cache TTL (0 = no expiry)                                           |
 | `warn_unbounded_cache`           | `bool`              | `True`        | -                                            | Warn at startup when no-TTL caching meets a server that cannot evict        |
-| `otel_enabled`                   | `bool`              | `False`       | -                                            | Enable OTel cache spans/metrics                                             |
+| `otel_enabled`                   | `bool`              | `False`       | -                                            | Enable OTel spans/metrics for the SDK's operations                          |
 | `otel_redis_enabled`             | `bool`              | `False`       | -                                            | Enable redis-py native OTel                                                 |
 | `stream_heartbeat_interval`      | `int`               | `15`          | > 0                                          | SSE ping interval; bounds each blocking read                                |
 | `stream_replay_page`             | `int`               | `100`         | > 0                                          | Entries per stream read                                                     |
@@ -140,7 +140,8 @@ app.dependency_overrides[get_settings] = get_test_settings
 from redis_fastapi import enable_telemetry
 ```
 
-Activate OpenTelemetry instrumentation for cache operations.
+Activate OpenTelemetry instrumentation for the SDK's operations: caching,
+rate limiting, sessions and resumable streams.
 
 Requires `pip install fastapi-redis-sdk[otel]`.  If the `opentelemetry` packages
 are not installed, a warning is logged and telemetry remains disabled.

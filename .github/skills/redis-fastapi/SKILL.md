@@ -31,7 +31,7 @@ src/redis_fastapi/       # Library source (single flat package)
   run_backend.py         # RunBackend, RunWriter, the watched transactions: runs (Redis only)
   runs.py                # Runs(RunBackend): the SSE response and its transform, setup
   a2a.py                 # A2A v1.0 models and the thin adapter (pure functions); import them from here
-  telemetry.py           # Optional OpenTelemetry instrumentation
+  telemetry.py           # Optional OpenTelemetry instrumentation; the only module that imports opentelemetry
   types.py               # Coder, KeyBuilder protocols
 tests/
   unit/                  # fakeredis-based, no real Redis needed
@@ -300,12 +300,64 @@ Two things to know:
 Three independent OTel layers (each opt-in):
 
 1. **HTTP spans** — `opentelemetry-instrumentation-fastapi` (external).
-2. **Cache operation spans + metrics** — `FastAPIRedis(app)...otel()` or
+2. **The SDK's spans and metrics** for caching, rate limiting, sessions and
+   resumable streams — `FastAPIRedis(app)...otel()` or
    `REDIS_OTEL_ENABLED=true`. Install `fastapi-redis-sdk[otel]`.
 3. **Redis command spans** — `REDIS_OTEL_REDIS_ENABLED=true` or
    `opentelemetry-instrumentation-redis` (not both).
 
-See `docs/guide/architecture.md` § Telemetry for span names and metrics.
+See `docs/guide/observability.md` for span names and metrics.
+
+Layer 2 follows one pattern. Copy it for a new feature:
+
+- **Only `telemetry.py` imports `opentelemetry`.** A feature module imports
+  helpers from it at the top of the file, never from `opentelemetry`.
+  OpenTelemetry stays optional: `enable_telemetry()` looks for it through
+  `_try_import_otel()`, and without it every helper does nothing.
+- **Each feature gets four things in `telemetry.py`:**
+  - its instruments, as fields of `_OTelState`, created in
+    `enable_telemetry()`;
+  - a span helper, `<feature>_span(name)`, a context manager that yields
+    `None` when telemetry is off;
+  - metric helpers, `record_<feature>_<what>(*, …)` with keyword-only
+    arguments. Each returns at once unless `_state.enabled` is set and the
+    instrument exists, and catches every exception with a `debug` log.
+    Telemetry must never fail a request;
+  - a latency helper, `timed_<feature>(operation)`, which records in
+    `finally`, so a failed operation is timed too.
+- **The call site** wraps the Redis work in
+  `with <feature>_span("<feature>.<operation>"), timed_<feature>("<operation>"):`
+  and counts one outcome on every way out, failures included. See
+  `_observe` in `session_backend.py`.
+- **Everything waits for `enable_telemetry()`.** Without `.otel()` or
+  `REDIS_OTEL_ENABLED=true`, the SDK emits nothing.
+- **Names.** Spans: `<feature>.<operation>`. Metrics:
+  `redis_fastapi.<feature>.<noun>`, unit `"1"` for counts and `"s"` for
+  durations.
+- **Labels.** Every label has a closed set of values, and the helper's
+  docstring lists the values it sends, not the ones intended. No key,
+  session ID, subject, run ID, thread ID or event data may become a span
+  attribute or a metric label: they are personal data or unbounded (see the
+  comments in `telemetry.py`). The cache predates this rule: its spans carry
+  `cache.key`, and `CacheBackend` sends any `eviction_group` as a label. Do
+  not copy that.
+- **Docs.** Each feature has its own section in
+  `docs/guide/observability.md`, with a span table and a metric table like
+  the ones for caching. List every label value the code sends, and say what
+  each `result` means. A feature that shares another's metrics, as agent
+  tasks share `redis_fastapi.streams.*`, still gets a section. The feature's
+  own guide has a short Telemetry section that names its metrics and links to
+  the observability guide; keep the full lists in one place.
+- **Tests.** Put them in `tests/unit/test_otel_<feature>.py`, with in-memory
+  exporters, and reset `tel._state` with `disable_telemetry()` around each
+  test. OpenTelemetry lets a process set its global providers once, so
+  give the tracer to `tel._state` instead of setting them. To check that a
+  module counts an outcome, patch the helper in that module
+  (`patch("redis_fastapi.ratelimit.record_rate_limit_request")`): modules
+  bind the helper's name when they import it.
+
+`specs/telemetry-inconsistencies.md` lists where the code breaks this
+pattern today.
 
 ## Testing conventions
 

@@ -77,7 +77,9 @@ def _try_import_otel() -> tuple[Any, Any] | None:
 
 
 def enable_telemetry() -> None:
-    """Activate OTel instrumentation for cache operations.
+    """Activate OTel instrumentation for the SDK's operations.
+
+    Covers caching, rate limiting, sessions and resumable streams.
 
     Safe to call multiple times - subsequent calls are no-ops.
     If the ``opentelemetry`` packages are not installed a warning is
@@ -90,7 +92,7 @@ def enable_telemetry() -> None:
     if otel is None:
         logger.warning(
             "opentelemetry-api / opentelemetry-sdk not installed; "
-            "cache telemetry will be disabled.  "
+            "fastapi-redis-sdk telemetry will be disabled.  "
             "Install with: pip install fastapi-redis-sdk[otel]"
         )
         return
