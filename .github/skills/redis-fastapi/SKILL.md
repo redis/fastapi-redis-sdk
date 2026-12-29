@@ -317,8 +317,10 @@ Layer 2 follows one pattern. Copy it for a new feature:
 - **Each feature gets four things in `telemetry.py`:**
   - its instruments, as fields of `_OTelState`, created in
     `enable_telemetry()`;
-  - a span helper, `<feature>_span(name)`, a context manager that yields
-    `None` when telemetry is off;
+  - a span helper, `<feature>_span(name)`, that returns the shared
+    `_span(name, attributes)`. It yields `None` when telemetry is off. Leave
+    out the `attributes` parameter when the feature has nothing it may
+    send, as `stream_span` does;
   - metric helpers, `record_<feature>_<what>(*, …)` with keyword-only
     arguments. Each returns at once unless `_state.enabled` is set and the
     instrument exists, and catches every exception with a `debug` log.
@@ -348,8 +350,8 @@ Layer 2 follows one pattern. Copy it for a new feature:
   tasks share `redis_fastapi.streams.*`, still gets a section. The feature's
   own guide has a short Telemetry section that names its metrics and links to
   the observability guide; keep the full lists in one place.
-- **Tests.** Put them in `tests/unit/test_otel_<feature>.py`, with in-memory
-  exporters, and reset `tel._state` with `disable_telemetry()` around each
+- **Tests.** Put them in `tests/unit/test_otel_<feature>.py`, with
+  `InMemorySpanExporter` from `tests/otel_support.py`, and reset `tel._state` with `disable_telemetry()` around each
   test. OpenTelemetry lets a process set its global providers once, so
   give the tracer to `tel._state` instead of setting them. To check that a
   module counts an outcome, patch the helper in that module

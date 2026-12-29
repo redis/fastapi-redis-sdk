@@ -129,6 +129,42 @@ class TestCacheSpan:
 
 
 # ===================================================================
+# The feature span helpers share one implementation
+# ===================================================================
+
+
+_SPAN_HELPERS = [
+    lambda name: tel.cache_span(name, {"a": "b"}),
+    lambda name: tel.ratelimit_span(name, {"a": "b"}),
+    lambda name: tel.session_span(name),
+    lambda name: tel.stream_span(name),
+]
+
+
+@pytest.mark.unit
+class TestFeatureSpanHelpers:
+    @pytest.mark.parametrize("open_span", _SPAN_HELPERS)
+    def test_noop_when_disabled(self, open_span):
+        tel._state.enabled = False
+        with open_span("test.op") as span:
+            assert span is None
+
+    @pytest.mark.parametrize("open_span", _SPAN_HELPERS)
+    def test_each_helper_delegates_to_the_shared_one(self, open_span):
+        with patch.object(tel, "_span", wraps=tel._span) as shared:
+            with open_span("test.op"):
+                pass
+        assert shared.call_count == 1
+        assert shared.call_args.args[0] == "test.op"
+
+    def test_stream_span_passes_no_attributes(self):
+        with patch.object(tel, "_span", wraps=tel._span) as shared:
+            with tel.stream_span("test.op"):
+                pass
+        assert shared.call_args.args == ("test.op",)
+
+
+# ===================================================================
 # Metric recording helpers
 # ===================================================================
 
@@ -226,12 +262,12 @@ class TestRecordCacheLatency:
 
 
 @pytest.mark.unit
-class TestTimedOperation:
+class TestTimedCache:
     def test_records_duration(self):
         tel._state.enabled = True
         mock_hist = MagicMock()
         tel._state.cache_latency = mock_hist
-        with tel.timed_operation("get", eviction_group="ns"):
+        with tel.timed_cache("get", eviction_group="ns"):
             pass  # fast operation
         assert mock_hist.record.call_count == 1
         args = mock_hist.record.call_args
@@ -245,6 +281,9 @@ class TestTimedOperation:
         mock_hist = MagicMock()
         tel._state.cache_latency = mock_hist
         with pytest.raises(ValueError):
-            with tel.timed_operation("set"):
+            with tel.timed_cache("set"):
                 raise ValueError("boom")
         assert mock_hist.record.call_count == 1
+
+    def test_old_name_is_an_alias(self):
+        assert tel.timed_operation is tel.timed_cache

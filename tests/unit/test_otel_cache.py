@@ -13,42 +13,14 @@ from opentelemetry import metrics, trace
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import (
-    SimpleSpanProcessor,
-    SpanExporter,
-    SpanExportResult,
-)
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 
 import redis_fastapi.telemetry as tel
 from redis_fastapi.cache import cache, cache_evict, cache_put, default_key_builder
 from redis_fastapi.cache_backend import CacheBackend
 from redis_fastapi.deps import get_async_redis
 from redis_fastapi.setup import FastAPIRedis
-
-# ---------------------------------------------------------------------------
-# In-memory span exporter (not shipped with all OTel SDK versions)
-# ---------------------------------------------------------------------------
-
-
-class InMemorySpanExporter(SpanExporter):
-    """Collects finished spans in memory for test assertions."""
-
-    def __init__(self) -> None:
-        self._spans: list = []
-
-    def export(self, spans):  # type: ignore[override]
-        self._spans.extend(spans)
-        return SpanExportResult.SUCCESS
-
-    def get_finished_spans(self) -> list:
-        return list(self._spans)
-
-    def clear(self) -> None:
-        self._spans.clear()
-
-    def shutdown(self) -> None:
-        pass
-
+from tests.otel_support import InMemorySpanExporter
 
 # ---------------------------------------------------------------------------
 # OTel test fixtures - module-scoped providers (set once), per-test reset

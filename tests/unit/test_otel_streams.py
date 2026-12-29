@@ -19,11 +19,7 @@ from typing import Any
 
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import (
-    SimpleSpanProcessor,
-    SpanExporter,
-    SpanExportResult,
-)
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 
 import redis_fastapi.stream_backend as stream_backend
 import redis_fastapi.streams as streams
@@ -36,6 +32,7 @@ from redis_fastapi import (
     StreamSubscription,
 )
 from redis_fastapi.config import get_settings
+from tests.otel_support import InMemorySpanExporter
 
 pytestmark = pytest.mark.unit
 
@@ -92,22 +89,10 @@ def metrics(monkeypatch: pytest.MonkeyPatch) -> tuple[_Recorder, _Recorder, _Rec
     return operations, latency, readers
 
 
-class _Exporter(SpanExporter):
-    def __init__(self) -> None:
-        self.spans: list[Any] = []
-
-    def export(self, spans: Any) -> SpanExportResult:
-        self.spans.extend(spans)
-        return SpanExportResult.SUCCESS
-
-    def shutdown(self) -> None:
-        pass
-
-
 @pytest.fixture()
-def spans() -> AsyncIterator[_Exporter]:  # type: ignore[misc]
+def spans() -> AsyncIterator[InMemorySpanExporter]:  # type: ignore[misc]
     """A dedicated in-memory tracer, bypassing the set-once global provider."""
-    exporter = _Exporter()
+    exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     original = tel._state
@@ -275,7 +260,7 @@ async def test_a_slow_consumer_is_counted(
     assert operations.labels() == [{"operation": "slow_consumer", "result": "ok"}]
 
 
-def test_spans_carry_no_key(spans: _Exporter) -> None:
+def test_spans_carry_no_key(spans: InMemorySpanExporter) -> None:
     with tel.stream_span("redis_fastapi.runs.send"):
         pass
     assert [span.name for span in spans.spans] == ["redis_fastapi.runs.send"]

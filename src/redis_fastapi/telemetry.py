@@ -22,6 +22,7 @@ import dataclasses
 import logging
 import time
 from collections.abc import Generator
+from contextlib import AbstractContextManager
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -177,31 +178,36 @@ def is_enabled() -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Span helper
+# Span helpers
 # ---------------------------------------------------------------------------
 
 
 @contextlib.contextmanager
-def cache_span(
+def _span(
     name: str,
     attributes: dict[str, Any] | None = None,
 ) -> Generator[Any, None, None]:
-    """Create a span for a cache operation.
+    """Open a span; the one implementation behind every feature's span helper.
 
     Uses ``start_as_current_span`` so that child spans (e.g. from
     redis-py's native OTel instrumentation) are correctly nested.
 
-    No-op context manager when OTel is disabled or not installed.
+    Yields ``None`` when OTel is disabled or not installed.
     Caller exceptions propagate; the span records them automatically.
     """
     if not _state.enabled or _state.tracer is None:
         yield None
         return
-    with _state.tracer.start_as_current_span(
-        name,
-        attributes=attributes or {},
-    ) as span:
+    with _state.tracer.start_as_current_span(name, attributes=attributes or {}) as span:
         yield span
+
+
+def cache_span(
+    name: str,
+    attributes: dict[str, Any] | None = None,
+) -> AbstractContextManager[Any]:
+    """Create a span for a cache operation.  No-op when OTel is disabled."""
+    return _span(name, attributes)
 
 
 # ---------------------------------------------------------------------------
@@ -275,7 +281,7 @@ def record_cache_latency(
 
 
 @contextlib.contextmanager
-def timed_operation(
+def timed_cache(
     operation: str, eviction_group: str = ""
 ) -> Generator[None, None, None]:
     """Context manager that records latency for a cache operation."""
@@ -289,22 +295,22 @@ def timed_operation(
         )
 
 
+# The old name, kept for code that imports it.  It records cache latency
+# only, which the name did not say.
+timed_operation = timed_cache
+
+
 # ---------------------------------------------------------------------------
 # Rate-limit helpers
 # ---------------------------------------------------------------------------
 
 
-@contextlib.contextmanager
 def ratelimit_span(
     name: str,
     attributes: dict[str, Any] | None = None,
-) -> Generator[Any, None, None]:
+) -> AbstractContextManager[Any]:
     """Create a span for a rate-limit operation.  No-op when OTel is disabled."""
-    if not _state.enabled or _state.tracer is None:
-        yield None
-        return
-    with _state.tracer.start_as_current_span(name, attributes=attributes or {}) as span:
-        yield span
+    return _span(name, attributes)
 
 
 def record_rate_limit_request(*, result: str, scope: str = "") -> None:
@@ -349,17 +355,12 @@ def timed_rate_limit(scope: str = "") -> Generator[None, None, None]:
 # user ID, and a session ID is a bearer credential.
 
 
-@contextlib.contextmanager
 def session_span(
     name: str,
     attributes: dict[str, Any] | None = None,
-) -> Generator[Any, None, None]:
+) -> AbstractContextManager[Any]:
     """Create a span for a session operation.  No-op when OTel is disabled."""
-    if not _state.enabled or _state.tracer is None:
-        yield None
-        return
-    with _state.tracer.start_as_current_span(name, attributes=attributes or {}) as span:
-        yield span
+    return _span(name, attributes)
 
 
 def record_session_operation(*, operation: str, result: str) -> None:
@@ -425,17 +426,13 @@ def timed_session(operation: str) -> Generator[None, None, None]:
 # user or a chat, and label cardinality would grow with every stream.
 
 
-@contextlib.contextmanager
-def stream_span(name: str) -> Generator[Any, None, None]:
+def stream_span(name: str) -> AbstractContextManager[Any]:
     """Create a span for a stream operation.  No-op when OTel is disabled.
 
-    No attributes: the rule above leaves nothing a stream span could carry.
+    No attributes parameter, on purpose: the rule above leaves nothing a
+    stream span could carry, and a parameter would invite one.
     """
-    if not _state.enabled or _state.tracer is None:
-        yield None
-        return
-    with _state.tracer.start_as_current_span(name) as span:
-        yield span
+    return _span(name)
 
 
 def record_stream_operation(*, operation: str, result: str) -> None:

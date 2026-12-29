@@ -105,7 +105,7 @@ class TestLifespanCacheOtelEnabled:
         with (
             patch("redis_fastapi.lifespan.get_settings", return_value=custom),
             patch("redis_fastapi.deps.get_settings", return_value=custom),
-            patch("redis_fastapi.telemetry.enable_telemetry") as mock_enable,
+            patch("redis_fastapi.lifespan.enable_telemetry") as mock_enable,
         ):
             app = FastAPI()
             FastAPIRedis(app).lifespan()
@@ -125,7 +125,7 @@ class TestLifespanCacheOtelEnabled:
         with (
             patch("redis_fastapi.lifespan.get_settings", return_value=custom),
             patch("redis_fastapi.deps.get_settings", return_value=custom),
-            patch("redis_fastapi.telemetry.enable_telemetry") as mock_enable,
+            patch("redis_fastapi.lifespan.enable_telemetry") as mock_enable,
         ):
             app = FastAPI()
             FastAPIRedis(app).lifespan()

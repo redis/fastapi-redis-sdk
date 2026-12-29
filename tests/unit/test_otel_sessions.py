@@ -16,11 +16,7 @@ from __future__ import annotations
 
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import (
-    SimpleSpanProcessor,
-    SpanExporter,
-    SpanExportResult,
-)
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 
 import redis_fastapi.telemetry as tel
 from redis_fastapi.config import get_settings
@@ -34,6 +30,7 @@ from redis_fastapi.session_backend import (
     SessionState,
     _StoreCapabilities,
 )
+from tests.otel_support import InMemorySpanExporter
 from tests.unit.session_stubs import StubQueryEngine, install_query_engine
 
 # Every operation the store instruments, and how. Kept here as data because
@@ -90,22 +87,10 @@ def metrics(monkeypatch) -> tuple[_Recorder, _Recorder]:
     return operations, latency
 
 
-class _Exporter(SpanExporter):
-    def __init__(self) -> None:
-        self.spans: list = []
-
-    def export(self, spans):  # type: ignore[override]
-        self.spans.extend(spans)
-        return SpanExportResult.SUCCESS
-
-    def shutdown(self) -> None:
-        pass
-
-
 @pytest.fixture()
-def spans() -> _Exporter:
+def spans() -> InMemorySpanExporter:
     """A dedicated in-memory tracer, bypassing the set-once global provider."""
-    exporter = _Exporter()
+    exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     original = tel._state
@@ -378,14 +363,14 @@ class TestOutcomeLabels:
 @pytest.mark.unit
 class TestSpans:
     async def test_every_timed_operation_opens_a_span(
-        self, store: RedisSessionStore, spans: _Exporter
+        self, store: RedisSessionStore, spans: InMemorySpanExporter
     ) -> None:
         await _exercise_every_operation(store)
         opened = {span.name for span in spans.spans}
         assert opened == {f"session.{operation}" for operation in TIMED}
 
     async def test_no_span_carries_an_identifier(
-        self, store: RedisSessionStore, spans: _Exporter
+        self, store: RedisSessionStore, spans: InMemorySpanExporter
     ) -> None:
         """§10: a session ID is a bearer credential and a subject is a user ID.
 
@@ -397,7 +382,7 @@ class TestSpans:
             assert not span.attributes, f"{span.name} carried {dict(span.attributes)}"
 
     async def test_a_rotation_nests_its_create(
-        self, store: RedisSessionStore, spans: _Exporter
+        self, store: RedisSessionStore, spans: InMemorySpanExporter
     ) -> None:
         """The rotate span measures both round trips, the create span one."""
         sid = store.new_id()
@@ -418,7 +403,7 @@ class TestSpans:
 @pytest.mark.unit
 class TestUninstrumentedOnPurpose:
     async def test_delete_and_the_index_setup_emit_nothing_of_their_own(
-        self, store: RedisSessionStore, metrics, spans: _Exporter
+        self, store: RedisSessionStore, metrics, spans: InMemorySpanExporter
     ) -> None:
         """A delete is always part of another operation, already inside its
         span.  The index setup runs at startup, not for a request."""

@@ -1032,7 +1032,7 @@ class TestRedisBuilder:
         assert builder.otel() is builder
 
     def test_otel_calls_enable_telemetry(self) -> None:
-        with patch("redis_fastapi.telemetry.enable_telemetry") as mock_enable:
+        with patch("redis_fastapi.setup.enable_telemetry") as mock_enable:
             app = FastAPI()
             FastAPIRedis(app).otel()
             mock_enable.assert_called_once()

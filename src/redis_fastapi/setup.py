@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from redis_fastapi.cache import add_redis_caching
 from redis_fastapi.lifespan import redis_lifespan
+from redis_fastapi.telemetry import enable_telemetry
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -241,7 +242,5 @@ class FastAPIRedis:
 
         Requires ``pip install fastapi-redis-sdk[otel]``.
         """
-        from redis_fastapi.telemetry import enable_telemetry
-
         enable_telemetry()
         return self

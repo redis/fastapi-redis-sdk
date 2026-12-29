@@ -11,36 +11,13 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import (
-    SimpleSpanProcessor,
-    SpanExporter,
-    SpanExportResult,
-)
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 
 import redis_fastapi.telemetry as tel
 from redis_fastapi.deps import get_rate_limit_backend
 from redis_fastapi.ratelimit import add_redis_rate_limiting, rate_limit
 from redis_fastapi.ratelimit_backend import RateLimitBackend
-
-
-class InMemorySpanExporter(SpanExporter):
-    """Collects finished spans in memory for test assertions."""
-
-    def __init__(self) -> None:
-        self._spans: list = []
-
-    def export(self, spans):  # type: ignore[override]
-        self._spans.extend(spans)
-        return SpanExportResult.SUCCESS
-
-    def get_finished_spans(self) -> list:
-        return list(self._spans)
-
-    def clear(self) -> None:
-        self._spans.clear()
-
-    def shutdown(self) -> None:
-        pass
+from tests.otel_support import InMemorySpanExporter
 
 
 @pytest.fixture()
