@@ -147,6 +147,11 @@ def _route_scope(request: Request) -> str:
     """
     route = request.scope.get("route")
     template = getattr(route, "path", None)
+    # Newer FastAPI no longer copies included routes: ``route.path`` lacks the
+    # ``include_router(prefix=...)`` part, which is on the effective context.
+    context = request.scope.get("fastapi", {}).get("effective_route_context")
+    if context is not None and context.original_route is route:
+        template = context.path
     return template or request.url.path
 
 
