@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
@@ -460,6 +461,28 @@ def _entry_headers(entry: dict[str, Any]) -> list[tuple[str, str]]:
     return [(name, value) for name, value in entry["headers"]]
 
 
+_ETAG_RE = re.compile(r'(?:W/)?"[^"]*"')
+
+
+def _strip_weak_prefix(etag: str) -> str:
+    """Return *etag* without its optional RFC 9110 weak indicator ``W/``."""
+    stripped = etag.strip()
+    return stripped[2:] if stripped.startswith("W/") else stripped
+
+
+def _if_none_match_matches(header_values: list[str], etag: str) -> bool:
+    """Evaluate ``If-None-Match`` per RFC 9110 section 13.1.2 (weak comparison)."""
+    target = _strip_weak_prefix(etag)
+    for raw in header_values:
+        stripped = raw.strip()
+        if stripped == "*" or stripped == etag:
+            return True
+        for match in _ETAG_RE.finditer(raw):
+            if _strip_weak_prefix(match.group(0)) == target:
+                return True
+    return False
+
+
 def _is_not_modified(
     request: Request, etag: str, stored: list[tuple[str, str]]
 ) -> bool:
@@ -478,9 +501,9 @@ def _is_not_modified(
     Returns:
         ``True`` when the client's copy is still current.
     """
-    if_none_match = request.headers.get("if-none-match")
-    if if_none_match is not None:
-        return if_none_match == etag
+    if_none_match = request.headers.getlist("if-none-match")
+    if if_none_match:
+        return _if_none_match_matches(if_none_match, etag)
 
     since = request.headers.get("if-modified-since")
     if since is None:
